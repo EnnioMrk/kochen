@@ -464,11 +464,44 @@ export const JobState = z.enum([
 ]);
 export type JobState = z.infer<typeof JobState>;
 
+/** Wall-clock cost of each import step, written by the worker while it runs. */
+export const ImportTimings = z.object({
+  /** Time from job creation until a worker claimed it. */
+  waitMs: z.number().nonnegative().optional(),
+  /** Source download, media preparation and speech-to-text. */
+  fetchMs: z.number().nonnegative().optional(),
+  /** Time between the last source step and the model call. */
+  normalizeMs: z.number().nonnegative().optional(),
+  /** Recipe extraction, including the model call. */
+  understandMs: z.number().nonnegative().optional(),
+  /** Claim until the draft is ready for review. */
+  totalMs: z.number().nonnegative().optional(),
+  /** Detail spans such as the model call or the cache write. */
+  spans: z.record(z.string(), z.number().nonnegative()).optional(),
+});
+export type ImportTimings = z.infer<typeof ImportTimings>;
+
+/** Median step times from this member's finished imports of the same kind. */
+export const ImportEstimate = z.object({
+  waitMs: z.number().nonnegative().nullable(),
+  fetchMs: z.number().nonnegative().nullable(),
+  normalizeMs: z.number().nonnegative().nullable(),
+  understandMs: z.number().nonnegative().nullable(),
+  sampleSize: z.number().int().nonnegative(),
+});
+export type ImportEstimate = z.infer<typeof ImportEstimate>;
+
 export const ImportJob = z.object({
   id: z.string().uuid(),
   kind: UploadKind,
   state: JobState,
   position: z.number().int().nullable(),
+  /** Worker hint, 0..100. The UI renders its own smooth value around it. */
+  progress: z.number().int().min(0).max(100).default(0),
+  timings: ImportTimings.nullable().default(null),
+  estimate: ImportEstimate.nullable().default(null),
+  /** Server clock at response time, so the client can time the running step. */
+  serverNow: z.string().default(() => new Date().toISOString()),
   errorCode: z.string().nullable(),
   errorMessage: z.string().nullable(),
   draft: RecipeInput.nullable(),

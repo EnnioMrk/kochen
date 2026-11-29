@@ -1,6 +1,14 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { DEFAULT_LIMITS, ImportInput, Limits, PresignInput, RecipeInput } from "@rezeptor/contracts";
+import {
+  DEFAULT_LIMITS,
+  ImportEstimate,
+  ImportInput,
+  ImportTimings,
+  Limits,
+  PresignInput,
+  RecipeInput,
+} from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { forbidden, invalid, limitExceeded, notFound, ok } from "../errors";
@@ -51,6 +59,55 @@ function normalizeContentType(contentType: string, filename: string): string {
 }
 
 imports.get("/limits", async (c) => ok(c, await currentLimits()));
+
+/* ------------------------------------------------- measured import times */
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const even = sorted.length % 2 === 0;
+  const value = even ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!;
+  return Math.round(Math.max(0, value));
+}
+
+/**
+ * The bar on the review page moves at the speed this member's finished
+ * imports actually had. Per-kind medians first, all kinds as the fallback.
+ */
+async function stepEstimate(userId: string, kind: string): Promise<ImportEstimate> {
+  const sql = db();
+  const read = async (onlyKind: boolean) =>
+    sql<{ timings: unknown }[]>`
+      select payload->'timings' as timings
+      from jobs
+      where user_id = ${userId}
+        and state in ('needs_review', 'done')
+        and payload->'timings' is not null
+        and (${onlyKind} = false or kind = ${kind})
+      order by created_at desc
+      limit 30
+    `;
+
+  let rows = await read(true);
+  if (rows.length === 0) rows = await read(false);
+
+  const samples = rows
+    .map((row) => ImportTimings.safeParse(row.timings))
+    .filter((result) => result.success)
+    .map((result) => result.data);
+
+  const values = (key: keyof ImportTimings) =>
+    samples.flatMap((sample) => (typeof sample[key] === "number" ? [sample[key] as number] : []));
+
+  return {
+    waitMs: median(values("waitMs")),
+    fetchMs: median(values("fetchMs")),
+    normalizeMs: median(values("normalizeMs")),
+    understandMs: median(values("understandMs")),
+    sampleSize: samples.length,
+  };
+}
 
 imports.post("/uploads/presign", async (c) => {
   const user = c.get("user");
@@ -141,13 +198,14 @@ imports.get("/:id", async (c) => {
       kind: string;
       state: string;
       payload: Record<string, unknown>;
+      progress: number;
       errorCode: string | null;
       errorMessage: string | null;
       createdAt: Date;
       updatedAt: Date;
     }[]
   >`
-    select id, kind, state, payload, error_code as "errorCode", last_error as "errorMessage",
+    select id, kind, state, payload, progress, error_code as "errorCode", last_error as "errorMessage",
            created_at as "createdAt", updated_at as "updatedAt"
     from jobs where id = ${id} and user_id = ${user.id}
   `;
@@ -167,12 +225,19 @@ imports.get("/:id", async (c) => {
     signals?: unknown;
     captionWeak?: unknown;
     keys?: string[];
+    timings?: unknown;
   };
+  const timings = ImportTimings.safeParse(payload.timings);
+  const active = ["queued", "fetching", "normalizing", "understanding"].includes(job.state);
   return ok(c, {
     id: job.id,
     kind: (job.kind.replace("import_", "") as never),
     state: job.state,
     position: job.state === "queued" ? (earlier[0]?.count ?? 0) : null,
+    progress: job.progress,
+    timings: timings.success ? timings.data : null,
+    estimate: active ? await stepEstimate(user.id, job.kind) : null,
+    serverNow: new Date().toISOString(),
     errorCode: job.errorCode,
     errorMessage: job.errorMessage,
     draft: payload.draft ?? null,

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImportJob, JobState, RecipeInput } from "@rezeptor/contracts";
-import { AlertTriangle, Check, Clock, ImagePlus, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ImagePlus, RefreshCw, Trash2 } from "lucide-react";
 import { api, qk } from "../lib/api";
 import {
   Badge,
@@ -11,10 +11,10 @@ import {
   EmptyState,
   PageHeader,
   Skeleton,
-  Spinner,
   useToast,
 } from "../components/ui";
 import { DraftForm } from "../components/capture/DraftForm";
+import { ImportProgressCard } from "../components/capture/ImportProgressCard";
 import {
   formatMb,
   importErrorMessage,
@@ -24,10 +24,10 @@ import {
   uploadFiles,
 } from "../components/capture/upload";
 import { PhotoPreviewTile } from "./CapturePage";
-import { cn, formatDateTime } from "../lib/utils";
+import { formatDateTime } from "../lib/utils";
+import { formatStepMs } from "../lib/import-progress";
 
 const ACTIVE_STATES = new Set<JobState>(["queued", "fetching", "normalizing", "understanding"]);
-const STEP_ORDER: JobState[] = ["queued", "fetching", "normalizing", "understanding"];
 
 /** A screenshot of the same page can still rescue these failures. */
 const SCREENSHOT_HELPS = new Set(["extraction_failed", "source_blocked", "invalid_source", "source_unavailable"]);
@@ -176,7 +176,7 @@ export function ImportReviewPage() {
     enabled: Boolean(id),
     refetchInterval: (query) => {
       const state = query.state.data?.state;
-      return state && ACTIVE_STATES.has(state) ? 3000 : false;
+      return state && ACTIVE_STATES.has(state) ? 2000 : false;
     },
   });
 
@@ -251,8 +251,14 @@ export function ImportReviewPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title="Entwurf prüfen"
-        subtitle="Prüfe die Angaben. Erst mit „Rezept speichern“ wird das Rezept angelegt."
+        title={job.state === "needs_review" ? "Entwurf prüfen" : "Import"}
+        subtitle={
+          job.state === "needs_review"
+            ? "Prüfe die Angaben. Erst mit „Rezept speichern“ wird das Rezept angelegt."
+            : active
+              ? "Das Rezept wird im Hintergrund gelesen. Der Entwurf erscheint hier, sobald er fertig ist."
+              : undefined
+        }
         titleAddon={
           <Badge tone={job.state === "failed" ? "danger" : job.state === "needs_review" ? "gold" : "brand"}>
             {STEP_LABELS[job.state] ?? "In Arbeit"}
@@ -260,55 +266,7 @@ export function ImportReviewPage() {
         }
       />
 
-      {active && (
-        <Card className="p-5">
-          <div className="flex items-center gap-2">
-            <Loader2 className="size-4 animate-spin text-brand" />
-            <p className="text-sm font-medium text-ink">{STEP_LABELS[job.state] ?? "Wird verarbeitet"}</p>
-          </div>
-          <div className="mt-4 space-y-2">
-            {STEP_ORDER.map((step, index) => {
-              const currentIndex = STEP_ORDER.indexOf(job.state);
-              const done = currentIndex > index;
-              const current = currentIndex === index;
-              return (
-                <div key={step} className="flex items-center gap-2 text-sm">
-                  <span
-                    className={cn(
-                      "flex size-6 shrink-0 items-center justify-center rounded-full border",
-                      done
-                        ? "border-sage bg-sage-soft text-sage-text"
-                        : current
-                          ? "border-brand text-brand"
-                          : "border-line text-ink-soft/50",
-                    )}
-                  >
-                    {done ? (
-                      <Check className="size-3.5" />
-                    ) : current ? (
-                      <Spinner className="size-3" />
-                    ) : (
-                      <span className="size-1.5 rounded-full bg-current" />
-                    )}
-                  </span>
-                  <span className={done || current ? "text-ink" : "text-ink-soft/70"}>{STEP_LABELS[step]}</span>
-                </div>
-              );
-            })}
-          </div>
-          {job.state === "queued" && (
-            <p className="mt-4 flex items-center gap-2 text-sm text-ink-soft">
-              <Clock className="size-4" />
-              {job.position !== null && job.position !== undefined
-                ? `Wartet an Position ${job.position + 1}`
-                : "Wartet auf einen freien Platz"}
-            </p>
-          )}
-          <p className="mt-3 text-xs text-ink-soft">
-            Die Seite aktualisiert sich automatisch. Das dauert meist unter einer Minute.
-          </p>
-        </Card>
-      )}
+      {active && <ImportProgressCard job={job} />}
 
       {job.state === "needs_review" && job.draft && (
         <div className="space-y-4">
@@ -427,6 +385,14 @@ export function ImportReviewPage() {
       )}
 
       <div className="mt-5 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+        {job.state === "needs_review" && job.timings?.totalMs !== undefined && (
+          <>
+            <span className="tabular-nums">
+              Der Import hat {formatStepMs(job.timings.totalMs) ?? "unter 1 s"} gedauert.
+            </span>
+            <span aria-hidden>·</span>
+          </>
+        )}
         <Link
           to="/erfassen"
           className="tap-target inline-flex min-h-11 items-center underline-offset-4 hover:underline"

@@ -28,6 +28,7 @@ import { SCREENSHOT_WARNING, germanWarnings } from "../imports/warnings";
 import { MediaError } from "../media";
 import { failJob, finishJob, setState, type JobRow } from "../queue";
 import { notifyImportReady } from "./import-notify";
+import { createImportClock, msSince } from "../imports/timing";
 import { MissingToolError, ToolError } from "../tools";
 
 const MAX_TEXT = 200_000;
@@ -275,6 +276,7 @@ async function processImport(job: JobRow): Promise<void> {
   const payload = readPayload(job);
   const limits = await loadLimits();
   const warnings: string[] = [];
+  const clock = createImportClock(job.createdAt);
 
   // One link is read once. A known link skips fetch, download and the model.
   const cacheKey = payload.url ? sourceCacheKey(payload.url) : null;
@@ -282,7 +284,7 @@ async function processImport(job: JobRow): Promise<void> {
     const cached = await readAnalysisCache(cacheKey);
     const parsedCached = cached ? RecipeInput.safeParse(cached.draft) : null;
     if (cached && parsedCached?.success) {
-      await setState(job.id, "understanding", 90);
+      await setState(job.id, "understanding", 90, { timings: clock.snapshot() });
       const cachedPatch: Record<string, unknown> = {
         draft: parsedCached.data,
         warnings: cached.warnings,
@@ -294,20 +296,22 @@ async function processImport(job: JobRow): Promise<void> {
         signals: cached.signals,
         captionWeak: cached.captionWeak,
         cached: true,
+        timings: clock.finish(),
       };
       if (cached.rawText) cachedPatch.rawText = cached.rawText;
       if (cached.transcript) cachedPatch.transcript = cached.transcript;
       await finishJob(job.id, "needs_review", cachedPatch);
       await notifyImportReady(job, parsedCached.data.title);
       logger.info(
-        { jobId: job.id, kind: job.kind, state: "needs_review", cached: true },
+        { jobId: job.id, kind: job.kind, state: "needs_review", cached: true, timings: clock.timings },
         "import_finished",
       );
       return;
     }
   }
 
-  await setState(job.id, "fetching", 10);
+  await setState(job.id, "fetching", 10, { timings: clock.snapshot() });
+  const fetchStartedAt = Date.now();
 
   let audio: PreparedAudio | null = null;
   let extractionInput: ExtractionInput | null = null;
@@ -397,7 +401,11 @@ async function processImport(job: JobRow): Promise<void> {
     }
   }
 
-  await setState(job.id, "normalizing", 45);
+  clock.add("fetchMs", msSince(fetchStartedAt));
+  clock.mark();
+  await setState(job.id, "normalizing", 45, { timings: clock.snapshot() });
+  clock.add("normalizeMs", clock.lap());
+  const understandStartedAt = Date.now();
 
   let draftRaw: Record<string, unknown>;
   let providerWarnings: string[] = [];
@@ -406,9 +414,9 @@ async function processImport(job: JobRow): Promise<void> {
 
   if (jsonLdDraft) {
     draftRaw = jsonLdDraft;
-    await setState(job.id, "understanding", 65);
+    await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
   } else {
-    await setState(job.id, "understanding", 65);
+    await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
     const provider = createProvider();
 
     if (audio) {
@@ -429,12 +437,16 @@ async function processImport(job: JobRow): Promise<void> {
       throw new JobFailure("invalid_source", "Es lagen keine Daten für die Rezept-Erkennung vor.");
     }
 
+    const aiStartedAt = Date.now();
     const result = await provider.extractRecipe(extractionInput);
+    clock.span("aiMs", msSince(aiStartedAt));
     draftRaw = result.draft;
     providerWarnings = result.warnings;
     resultTranscript = truncate(result.transcript);
     resultSourceLang = result.sourceLang ?? sourceLang;
   }
+
+  clock.add("understandMs", msSince(understandStartedAt));
 
   // The spoken word is a source too: a temperature said in the video must
   // reach the detector even when no step repeats it.
@@ -481,6 +493,7 @@ async function processImport(job: JobRow): Promise<void> {
 
   // Keep the result for the next import of the same link.
   if (cacheKey && sourceUrl) {
+    const cacheStartedAt = Date.now();
     await writeAnalysisCache({
       urlKey: cacheKey,
       sourceUrl,
@@ -494,10 +507,14 @@ async function processImport(job: JobRow): Promise<void> {
       rawText: typeof patch.rawText === "string" ? patch.rawText : null,
       transcript: typeof patch.transcript === "string" ? patch.transcript : null,
     });
+    clock.span("cacheMs", msSince(cacheStartedAt));
   }
 
-  await finishJob(job.id, "needs_review", patch);
+  const timings = clock.finish();
+  await finishJob(job.id, "needs_review", { ...patch, timings });
+  const notifyStartedAt = Date.now();
   await notifyImportReady(job, parsed.data.title);
+  clock.span("notifyMs", msSince(notifyStartedAt));
 
   logger.info(
     {
@@ -506,6 +523,7 @@ async function processImport(job: JobRow): Promise<void> {
       state: "needs_review",
       warnings: allWarnings.length,
       asksForScreenshot: normalized.asksForScreenshot,
+      timings: clock.snapshot(),
     },
     "import_finished",
   );

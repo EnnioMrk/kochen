@@ -9,6 +9,8 @@ export type JobRow = {
   payload: Record<string, unknown>;
   attempts: number;
   state: string;
+  /** Creation time, so a handler can measure the queue wait. */
+  createdAt: Date;
 };
 
 export const MAX_ATTEMPTS = 3;
@@ -34,7 +36,8 @@ export async function claimNextJob(): Promise<JobRow | null> {
       limit 1
       for update skip locked
     )
-    returning id, user_id as "userId", kind, payload, attempts, state
+    returning id, user_id as "userId", kind, payload, attempts, state,
+              created_at as "createdAt"
   `;
   return rows[0] ?? null;
 }
