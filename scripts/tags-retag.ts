@@ -13,6 +13,19 @@ import { closeDb, db } from "../packages/db/src/index";
 
 type RecipeLine = { id: string; ownerId: string; title: string; description: string | null };
 
+/** A slow model call is worth one more try; a recipe without tags is not. */
+async function attempt<T>(run: () => Promise<T>, tries = 3): Promise<T> {
+  let last: unknown = null;
+  for (let index = 0; index < tries; index += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw last;
+}
+
 async function main(): Promise<void> {
   const apply = process.argv.includes("--apply");
   const sql = db();
@@ -61,8 +74,9 @@ async function main(): Promise<void> {
     }
 
     try {
-      const result = await provider.suggestTags({
-        recipe: {
+      const result = await attempt(() =>
+        provider.suggestTags({
+          recipe: {
           title: recipe.title,
           description: recipe.description,
           ingredients: ingredients.map((item) => ({
@@ -78,9 +92,10 @@ async function main(): Promise<void> {
             durationS: step.durationS,
           })),
         },
-        existingTags: [],
-        categories: categories.map((category) => category.name),
-      });
+          existingTags: [],
+          categories: categories.map((category) => category.name),
+        }),
+      );
 
       const names = [...result.existing, ...result.newTags.map((tag) => tag.name)];
       const weights = Object.fromEntries(result.newTags.map((tag) => [tag.name.toLowerCase(), tag.confidence]));

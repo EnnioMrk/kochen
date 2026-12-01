@@ -1,5 +1,5 @@
 import { FilterDsl } from "@rezeptor/contracts";
-import { MIN_TAG_CONFIDENCE, normalizeDraft, tagEntry } from "@rezeptor/core";
+import { MIN_TAG_CONFIDENCE, TAG_GENERA, normalizeDraft, tagEntry } from "@rezeptor/core";
 import {
   AiExtractionError,
   AiUnavailableError,
@@ -181,7 +181,7 @@ export class GeminiProvider implements AiProvider {
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
 ${TAG_RULES}
 Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
-Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "confidence": number}], "category": string|null}.`,
+Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": "${TAG_GENERA.map((g) => g.id).join("|")}", "confidence": number}], "category": string|null}.`,
       [
         {
           text: [
@@ -193,7 +193,7 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "confiden
           ].join("\n\n"),
         },
       ],
-      15_000,
+      90_000,
     );
     return {
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
@@ -371,7 +371,7 @@ class OpenAiProvider implements AiProvider {
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
 ${TAG_RULES}
 Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
-Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "confidence": number}], "category": string|null}.`,
+Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": "${TAG_GENERA.map((g) => g.id).join("|")}", "confidence": number}], "category": string|null}.`,
       [
         dataFence(
           `Rezept: ${input.recipe.title}\n${input.recipe.ingredients.map((i) => i.name).join(", ")}\n${input.recipe.steps
@@ -381,7 +381,7 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "confiden
         `Vorhandene Tags: ${input.existingTags.join(", ")}`,
         `Kategorien: ${input.categories.join(", ")}`,
       ].join("\n\n"),
-      30_000,
+      90_000,
     );
     return {
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
