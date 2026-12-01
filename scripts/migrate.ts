@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { db, closeDb } from "../packages/db/src/index";
+import { applyTagRules } from "./tags-migrate";
 
 const dir = join(process.cwd(), "packages", "db", "migrations");
 
@@ -28,6 +29,9 @@ async function main(): Promise<void> {
       await tx`insert into schema_migrations (name) values (${file})`;
     });
   }
+  // The rules also govern data that came in before them.
+  const tags = await applyTagRules({ apply: true });
+  console.log(`tags: ${tags.removed} of ${tags.links} links removed`);
   await closeDb();
   console.log("migrations done");
 }

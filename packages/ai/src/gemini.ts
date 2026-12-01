@@ -1,5 +1,5 @@
 import { FilterDsl } from "@rezeptor/contracts";
-import { normalizeDraft } from "@rezeptor/core";
+import { MIN_TAG_CONFIDENCE, normalizeDraft, tagEntry } from "@rezeptor/core";
 import {
   AiExtractionError,
   AiUnavailableError,
@@ -11,6 +11,7 @@ import {
   type ExtractionInput,
   type ExtractionResult,
   type SuggestInput,
+  type TagSuggestion,
 } from "./provider";
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
@@ -174,13 +175,13 @@ export class GeminiProvider implements AiProvider {
     };
   }
 
-  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: string[]; category: string | null }> {
-    const raw = await this.json<{ existing?: string[]; newTags?: string[]; category?: string | null }>(
+  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }> {
+    const raw = await this.json<{ existing?: string[]; newTags?: unknown[]; category?: string | null }>(
       this.textModel,
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
 ${TAG_RULES}
 Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
-Antworte als JSON: {"existing": string[], "newTags": string[], "category": string|null}.`,
+Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "confidence": number}], "category": string|null}.`,
       [
         {
           text: [
@@ -196,7 +197,7 @@ Antworte als JSON: {"existing": string[], "newTags": string[], "category": strin
     );
     return {
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
-      newTags: (raw.newTags ?? []).filter((tag) => !input.existingTags.includes(tag)).slice(0, 5),
+      newTags: suggestList(raw.newTags, input.existingTags),
       category: raw.category ?? null,
     };
   }
@@ -226,6 +227,23 @@ Antworte als JSON: {"existing": string[], "newTags": string[], "category": strin
     if (!parsed.success) throw new AiExtractionError("invalid_filter");
     return parsed.data;
   }
+}
+
+/** Model tag suggestions arrive as text or as {name, confidence}. Keep the sure ones. */
+function suggestList(raw: unknown, existing: string[]): TagSuggestion[] {
+  const known = new Set(existing);
+  const seen = new Set<string>();
+  const list: TagSuggestion[] = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const parsed = tagEntry(entry);
+    // A tag without a genus breaks the taxonomy, so it never leaves the model layer.
+    if (!parsed || !parsed.genus || parsed.confidence < MIN_TAG_CONFIDENCE) continue;
+    const name = parsed.name.trim();
+    if (!name || known.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    list.push({ name, genus: parsed.genus, confidence: parsed.confidence });
+  }
+  return list.sort((a, b) => b.confidence - a.confidence);
 }
 
 function stripFence(text: string): string {
@@ -348,12 +366,12 @@ class OpenAiProvider implements AiProvider {
     };
   }
 
-  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: string[]; category: string | null }> {
-    const raw = await this.json<{ existing?: string[]; newTags?: string[]; category?: string | null }>(
+  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }> {
+    const raw = await this.json<{ existing?: string[]; newTags?: unknown[]; category?: string | null }>(
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
 ${TAG_RULES}
 Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
-Antworte als JSON: {"existing": string[], "newTags": string[], "category": string|null}.`,
+Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "confidence": number}], "category": string|null}.`,
       [
         dataFence(
           `Rezept: ${input.recipe.title}\n${input.recipe.ingredients.map((i) => i.name).join(", ")}\n${input.recipe.steps
@@ -367,7 +385,7 @@ Antworte als JSON: {"existing": string[], "newTags": string[], "category": strin
     );
     return {
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
-      newTags: (raw.newTags ?? []).filter((tag) => !input.existingTags.includes(tag)).slice(0, 5),
+      newTags: suggestList(raw.newTags, input.existingTags),
       category: raw.category ?? null,
     };
   }

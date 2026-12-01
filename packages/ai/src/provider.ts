@@ -1,4 +1,5 @@
 import { FilterDsl, type RecipeDetail } from "@rezeptor/contracts";
+import { TAG_GENERA, tagRulesText, type TagGenus } from "@rezeptor/core";
 
 export type ExtractionInput = {
   /** Images as base64 JPEG/PNG, or one audio clip, or plain text. */
@@ -36,12 +37,15 @@ export type SuggestInput = {
   categories: string[];
 };
 
+/** One suggested tag: its genus and how well it fits the recipe, from 0 to 1. */
+export type TagSuggestion = { name: string; genus: TagGenus | null; confidence: number };
+
 export interface AiProvider {
   readonly name: string;
   extractRecipe(input: ExtractionInput): Promise<ExtractionResult>;
   transcribe(input: { data: string; mime: string }): Promise<{ text: string; lang: string | null }>;
   answer(input: AnswerInput): Promise<{ answer: string; kind: AnswerKind }>;
-  suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: string[]; category: string | null }>;
+  suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }>;
   parseFilter(input: {
     query: string;
     persons: string[];
@@ -84,28 +88,12 @@ const SHAPE_JSON = `{
   "bakingTime": string|null,
   "ingredients": [{"amount": number|null, "unit": "g|kg|ml|l|tl|el|stueck|prise|bund|dose|packung|zehe|scheibe|tasse"|null, "name": string, "note": string|null}],
   "steps": [{"text": string, "durationS": number|null}],
-  "tags": string[],
+  "tags": [{"name": string, "genus": "${TAG_GENERA.map((genus) => genus.id).join("|")}", "confidence": number}],
   "sourceLang": string
 }`;
 
-/**
- * Tag taxonomy: genera first, then the differentia inside a genus.
- * An ingredient never becomes a tag, so no tag repeats the shopping list.
- */
-export const TAG_RULES = `- Ein Tag ordnet das Gericht ein, er beschreibt nicht seinen Inhalt.
-- Erlaubte Gattungen (genus). Wähle in einer Gattung nur, was dieses Rezept wirklich unterscheidet:
-  - Ernährungsform: was das Gericht auslässt oder worauf es aufbaut
-  - Speisenart: die Rolle im Menü (Hauptgericht, Beilage, Dessert, Frühstück, Snack, Getränk, Soße, Gebäck)
-  - Küche: Herkunft oder Stilrichtung
-  - Anlass: Alltag, Vorbereitung, Fest, Gäste
-  - Aufwand: Zeit, Technik, Anzahl der Töpfe
-  - Saison: Jahreszeit oder Erntefenster
-  - Haltbarkeit: einfrieren, Vorrat, schneller Verbrauch
-- In jeder Gattung nennst du die unterscheidende Eigenschaft (differentia). Eine Untereigenschaft (sub-differentia) nur, wenn sie zusätzlich trennt, etwa Gattung → Eigenschaft → Feinheit.
-- Keine Gattung erfinden.
-- Nie eine Zutat, ein einzelnes Lebensmittel, eine Marke, ein Gerät, eine Menge oder ein Nährwert als Tag.
-- Nie den Rezepttitel als Tag wiederholen. Ein Tag = eine Eigenschaft.
-- 3 bis 8 Tags, klein geschrieben, deutsch, ohne Doppelung.`;
+/** Tag taxonomy: the genera live in one config in @rezeptor/core. */
+export const TAG_RULES = tagRulesText();
 
 /** Rules both providers get. */
 export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nennt. Sonst keine Einheit erfinden.

@@ -192,6 +192,10 @@ export const RecipeInput = z.object({
   originalLang: z.string().max(16).nullable().optional(),
   visibility: Visibility.default("friends"),
   tagNames: z.array(z.string().max(60)).max(30).default([]),
+  /** How well each tag fits this recipe, keyed by the name in tagNames. */
+  tagWeights: z.record(z.number().min(0).max(1)).default({}),
+  /** The genus of each tag, keyed by the name in tagNames. */
+  tagGenera: z.record(z.string().max(40)).default({}),
   categoryIds: z.array(z.string().uuid()).max(20).default([]),
 });
 export type RecipeInput = z.infer<typeof RecipeInput>;
@@ -204,6 +208,8 @@ export const RecipeSummary = z.object({
   owner: PublicUser,
   coverUrl: z.string().nullable(),
   tags: z.array(z.string()),
+  /** How well each tag fits, keyed by the tag slug. Missing means certain. */
+  tagWeights: z.record(z.number()).default({}),
   categories: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   visibility: Visibility,
   parentId: z.string().uuid().nullable(),

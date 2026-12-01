@@ -67,6 +67,7 @@ export function publicUser(row: UserRow): PublicUser {
 export type SummaryExtras = {
   coverKey?: string | null;
   tags?: string[];
+  tagWeights?: Record<string, number>;
   categories?: Array<{ id: string; name: string }>;
   avgRating?: number | null;
   ratingCount?: number;
@@ -85,6 +86,7 @@ export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSum
     owner: publicUser(row.owner),
     coverUrl: extras.coverUrl ?? extras.coverKey ?? null,
     tags: extras.tags ?? [],
+    tagWeights: extras.tagWeights ?? {},
     categories: extras.categories ?? [],
     visibility: row.visibility,
     parentId: row.parentId,

@@ -55,7 +55,7 @@ export async function createRecipe(
     const recipe = rows[0];
     if (!recipe) throw new Error("recipe_insert_failed");
     await writeLines(tx as Tx, recipe.id, input.ingredients, input.steps);
-    await attachTags(tx as Tx, recipe.id, input.tagNames, userId);
+    await attachTags(tx as Tx, recipe.id, input.tagNames, userId, input.tagWeights, input.tagGenera);
     await attachCategories(tx as Tx, recipe.id, input.categoryIds, userId);
     for (const [index, key] of imageKeys.entries()) {
       await tx`

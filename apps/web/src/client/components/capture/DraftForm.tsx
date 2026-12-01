@@ -174,6 +174,17 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
     ingredients,
     steps,
     tagNames,
+    // A tag the member left untouched keeps the fit and genus the model gave it.
+    tagWeights: Object.fromEntries(
+      tagNames
+        .map((name) => [name.toLowerCase(), draft.tagWeights?.[name.toLowerCase()]] as const)
+        .filter((entry): entry is readonly [string, number] => typeof entry[1] === "number"),
+    ),
+    tagGenera: Object.fromEntries(
+      tagNames
+        .map((name) => [name.toLowerCase(), draft.tagGenera?.[name.toLowerCase()]] as const)
+        .filter((entry): entry is readonly [string, string] => typeof entry[1] === "string"),
+    ),
   };
 }
 

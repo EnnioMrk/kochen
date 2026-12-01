@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { AiQuestion } from "@rezeptor/contracts";
-import { cleanTags } from "@rezeptor/core";
+import { cleanTags, type TagEntry } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { aiCall, rateLimit } from "../ai";
@@ -9,6 +9,15 @@ import { notFound, ok } from "../errors";
 import { requireVisible } from "../repo";
 import type { AppEnv } from "../types";
 import { body, idParam, linkToken } from "../validate";
+
+/** One suggested tag with its genus and fit, after the local guard. */
+function suggestTagsFor(tags: TagEntry[], ingredientNames: string[]): Array<{ name: string; genus: string | null; confidence: number }> {
+  const kept = new Set(cleanTags(tags, ingredientNames));
+  return tags
+    .filter((tag) => kept.has(tag.name.toLowerCase()))
+    .sort((a, b) => b.confidence - a.confidence)
+    .map((tag) => ({ name: tag.name, genus: tag.genus, confidence: tag.confidence }));
+}
 
 export const ai = new Hono<AppEnv>();
 ai.use("*", requireUser);
@@ -75,7 +84,7 @@ ai.post("/suggest-tags", async (c) => {
       label,
       usage: 0,
     })),
-    newTags: cleanTags(result.newTags, detail.ingredients.map((item) => item.name)),
+    newTags: suggestTagsFor(result.newTags, detail.ingredients.map((item) => item.name)),
     category: result.category,
   });
 });

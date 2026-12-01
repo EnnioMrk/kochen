@@ -47,6 +47,8 @@ const PatchInput = z.object({
   steps: z.array(RecipeInput.shape.steps.element).optional(),
   visibility: Visibility.optional(),
   tagNames: z.array(z.string().max(60)).max(30).optional(),
+  tagWeights: z.record(z.number().min(0).max(1)).optional(),
+  tagGenera: z.record(z.string().max(40)).optional(),
   categoryIds: z.array(z.string().uuid()).max(20).optional(),
   sourceUrl: z.string().url().nullable().optional(),
   rawText: z.string().max(200_000).nullable().optional(),
@@ -164,8 +166,14 @@ recipes.patch("/:id", async (c) => {
       await writeLines(tx, id, currentIngredients, currentSteps);
     }
     if (patch.tagNames) {
+      // Keep the fit and genus of a tag that stays on the recipe.
+      const before = await tx<{ slug: string; weight: string }[]>`
+        select t.slug, rt.weight from recipe_tags rt join tags t on t.id = rt.tag_id
+        where rt.recipe_id = ${id}
+      `;
+      const weights = Object.fromEntries(before.map((tag) => [tag.slug, Number(tag.weight)]));
       await tx`delete from recipe_tags where recipe_id = ${id}`;
-      await attachTags(tx as never, id, patch.tagNames, user.id);
+      await attachTags(tx as never, id, patch.tagNames, user.id, { ...weights, ...patch.tagWeights }, patch.tagGenera);
     }
     if (patch.categoryIds) {
       await tx`delete from recipe_categories where recipe_id = ${id}`;
@@ -340,10 +348,18 @@ recipes.post("/:id/fork", async (c) => {
         lineageKey: "lineageKey" in item ? item.lineageKey : undefined,
       })),
     );
-    const tagRows = await tx<{ slug: string }[]>`
-      select t.slug from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = ${row.id}
+    const tagRows = await tx<{ slug: string; weight: string; genus: string | null }[]>`
+      select t.slug, rt.weight, t.genus
+      from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = ${row.id}
     `;
-    await attachTags(tx as never, created.id, tagRows.map((tag) => tag.slug), user.id);
+    await attachTags(
+      tx as never,
+      created.id,
+      tagRows.map((tag) => tag.slug),
+      user.id,
+      Object.fromEntries(tagRows.map((tag) => [tag.slug, Number(tag.weight)])),
+      Object.fromEntries(tagRows.filter((tag) => tag.genus).map((tag) => [tag.slug, tag.genus as string])),
+    );
     const categoryRows = await tx<{ id: string }[]>`
       select c.id from recipe_categories rc join categories c on c.id = rc.category_id
       where rc.recipe_id = ${row.id} and c.owner_id = ${user.id}

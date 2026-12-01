@@ -17,7 +17,8 @@ import { buildShoppingList } from "../src/shopping";
 import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
 import { compileFilter, FilterValidationError, personTokens } from "../src/filter";
-import { normalizeDraft, normalizeUnit, parseAmount } from "../src/normalize";
+import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount } from "../src/normalize";
+import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
   celsiusFromFahrenheit,
   convertTemperaturesToCelsius,
@@ -328,7 +329,33 @@ describe("normalize", () => {
     expect(result.recipe.tagNames).toEqual(["hauptgericht", "ofengemüse"]);
   });
 
-  it("keeps tags short, unique and lowercase", () => {
+  it("keeps the genus a tag names and orders by fit", () => {
+    const entries = cleanTagEntries(
+      [
+        { name: "Beilage", genus: "speisenart", confidence: 0.7 },
+        { name: "Ofengemüse", genus: "garmethode", confidence: 0.9 },
+        { name: "Tomaten", genus: "garmethode", confidence: 0.9 },
+      ],
+      ["2 Tomaten"],
+    );
+    expect(entries).toEqual([
+      { name: "ofengemüse", genus: "garmethode", confidence: 0.9 },
+      { name: "beilage", genus: "speisenart", confidence: 0.7 },
+    ]);
+  });
+
+  it("drops a tag the model is not sure about", () => {
+    const entries = cleanTagEntries(
+      [
+        { name: "beilage", genus: "speisenart", confidence: 0.9 },
+        { name: "schnell", genus: "aufwand", confidence: 0.4 },
+      ],
+      [],
+    );
+    expect(entries.map((tag) => tag.name)).toEqual(["beilage"]);
+  });
+
+  it("keeps tags unique and lowercase with no cap", () => {
     const result = normalizeDraft({
       title: "X",
       ingredients: ["Mehl"],
@@ -336,8 +363,24 @@ describe("normalize", () => {
       tags: [" Herbst ", "herbst", "beilage", "", 7, ...Array.from({ length: 12 }, (_, i) => `tag-${i}`)],
     });
     expect(result.recipe.tagNames[0]).toBe("herbst");
-    expect(result.recipe.tagNames).toHaveLength(8);
-    expect(new Set(result.recipe.tagNames).size).toBe(8);
+    expect(result.recipe.tagNames).toHaveLength(14);
+    expect(new Set(result.recipe.tagNames).size).toBe(14);
+  });
+});
+
+describe("tag genera", () => {
+  it("knows every genus by id and by label", () => {
+    expect(tagGenus("Anlass")).toBe("anlass");
+    expect(tagGenus("  garmethode ")).toBe("garmethode");
+    expect(tagGenus("zutat")).toBeNull();
+    expect(TAG_GENERA.length).toBeGreaterThan(10);
+  });
+
+  it("writes the rules without an example value", () => {
+    const rules = tagRulesText();
+    for (const genus of TAG_GENERA) expect(rules).toContain(genus.label);
+    expect(rules).toContain("Nie eine Zutat");
+    expect(rules).toContain("confidence");
   });
 });
 

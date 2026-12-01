@@ -1,4 +1,5 @@
 import { RecipeInput } from "@rezeptor/contracts";
+import { normalizeTagName, tagGenus, type TagGenus } from "./tags";
 import type { Ingredient, RecipeInput as RecipeInputType, RecipeStep, Visibility } from "@rezeptor/contracts";
 import {
   convertTemperaturesToCelsius,
@@ -229,7 +230,10 @@ function normalizeStep(raw: unknown, position: number): RecipeStep | null {
 
 const MAX_INGREDIENTS = 200;
 const MAX_STEPS = 100;
-const MAX_TAGS = 8;
+/** The schema bound from RecipeInput, not a taste limit. */
+const MAX_TAGS = 30;
+/** A tag below this fit is not a tag of this recipe. */
+export const MIN_TAG_CONFIDENCE = 0.6;
 
 /** Fold one word so a tag can be compared with an ingredient name. */
 function foldWord(word: string): string {
@@ -247,25 +251,64 @@ function words(value: string): string[] {
 }
 
 /**
+ * A model tag arrives as {name, genus, confidence}. Plain text is allowed for a
+ * source that already wrote the tag (a page keyword) and carries no genus.
+ */
+export type TagEntry = { name: string; genus: TagGenus | null; confidence: number };
+
+export function tagEntry(raw: unknown): TagEntry | null {
+  if (typeof raw === "string") return { name: raw, genus: null, confidence: 1 };
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const name =
+    typeof item.name === "string"
+      ? item.name
+      : typeof item.tag === "string"
+        ? item.tag
+        : typeof item.label === "string"
+          ? item.label
+          : null;
+  if (!name) return null;
+  const given = item.confidence ?? item.sicherheit ?? item.score;
+  const number = typeof given === "number" ? given : typeof given === "string" ? Number.parseFloat(given) : 1;
+  return {
+    name,
+    genus: tagGenus(item.genus ?? item.gattung),
+    confidence: Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : 1,
+  };
+}
+
+/**
  * Tags name the place of a dish, never an ingredient.
- * A tag made only of words from one ingredient line carries no meaning, so it drops.
- * Kept tags lose duplicates, and the list stays short.
+ * A tag that only repeats an ingredient line carries no meaning, and a tag
+ * that does not really fit is dropped. The strongest tag comes first.
  */
 export function cleanTags(raw: unknown, ingredientNames: string[]): string[] {
+  return cleanTagEntries(raw, ingredientNames).map((tag) => tag.name);
+}
+
+/** The same filter, but each kept tag keeps the fit it stated. */
+export function cleanTagEntries(raw: unknown, ingredientNames: string[]): TagEntry[] {
   const ingredientWords = new Set(
     ingredientNames.flatMap((name) => words(name).map(foldWord)).filter((word) => word.length >= 3),
   );
-  const tags: string[] = [];
+  const kept = new Map<string, TagEntry>();
   for (const entry of asArray(raw)) {
-    if (typeof entry !== "string") continue;
-    const tag = entry.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 60);
-    if (!tag || tags.includes(tag)) continue;
+    const parsed = tagEntry(entry);
+    if (!parsed || parsed.confidence < MIN_TAG_CONFIDENCE) continue;
+    const tag = normalizeTagName(parsed.name);
+    if (!tag) continue;
     const tagWords = words(tag);
     if (tagWords.length > 0 && tagWords.every((word) => ingredientWords.has(foldWord(word)))) continue;
-    tags.push(tag);
-    if (tags.length >= MAX_TAGS) break;
+    const before = kept.get(tag);
+    // A stated genus wins over an empty one from an older source.
+    kept.set(tag, {
+      name: tag,
+      genus: parsed.genus ?? before?.genus ?? null,
+      confidence: Math.max(before?.confidence ?? 0, parsed.confidence),
+    });
   }
-  return tags;
+  return [...kept.values()].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_TAGS);
 }
 
 /**
@@ -313,7 +356,12 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     transcript ?? "",
   );
 
-  const tags = cleanTags(raw.tags, orderedIngredients.map((item) => item.name));
+  const tagEntries = cleanTagEntries(raw.tags, orderedIngredients.map((item) => item.name));
+  const tags = tagEntries.map((tag) => tag.name);
+  const tagWeights = Object.fromEntries(tagEntries.map((tag) => [tag.name, tag.confidence]));
+  const tagGenera = Object.fromEntries(
+    tagEntries.filter((tag) => tag.genus).map((tag) => [tag.name, tag.genus as TagGenus]),
+  );
 
   const sourceLang = typeof raw.sourceLang === "string" ? raw.sourceLang.slice(0, 16) : null;
   const asksForScreenshot = orderedIngredients.length === 0 && steps.length === 0;
@@ -336,6 +384,8 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     originalLang: sourceLang,
     visibility: options?.visibility ?? ("friends" as Visibility),
     tagNames: tags,
+    tagWeights,
+    tagGenera,
     categoryIds: [],
   };
 
