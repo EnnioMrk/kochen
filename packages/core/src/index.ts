@@ -10,3 +10,4 @@ export * from "./source-cache";
 export * from "./import-quality";
 export * from "./secrets";
 export * from "./platform-cookies";
+export * from "./source";

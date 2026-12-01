@@ -502,6 +502,21 @@ export type ImportEstimate = z.infer<typeof ImportEstimate>;
 export const ImportStepStatus = z.enum(["pending", "current", "done", "skipped"]);
 export type ImportStepStatus = z.infer<typeof ImportStepStatus>;
 
+/** Where an import comes from. The pipeline, the steps and the speed differ. */
+export const ImportSource = z.enum([
+  "instagram",
+  "tiktok",
+  "youtube",
+  "website",
+  "video-url",
+  "video-file",
+  "photo",
+  "pdf",
+  "audio",
+  "text",
+]);
+export type ImportSource = z.infer<typeof ImportSource>;
+
 /** One named step of an import, with this run and the average of past runs. */
 export const ImportStep = z.object({
   id: z.string(),
@@ -524,6 +539,8 @@ export const ImportJob = z.object({
   estimate: ImportEstimate.nullable().default(null),
   /** The steps of this import, in order, with measured and average times. */
   steps: z.array(ImportStep).default([]),
+  /** Source of the import: Instagram, TikTok, YouTube, website, file kinds. */
+  source: ImportSource.default("website"),
   /** Server time when the current step started, or null. */
   stepStartedAt: z.string().nullable().default(null),
   /** Server clock at response time, so the client can time the running step. */

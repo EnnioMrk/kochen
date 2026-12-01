@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSteps } from "./imports";
+import { buildSteps, pickStepHistory } from "./imports";
 
 const created = new Date("2026-12-01T10:00:00Z");
 const averages = { queue: 2200, fetch: 2400, read: 700, extract: 12000, save: 400 };
@@ -95,5 +95,37 @@ describe("buildSteps", () => {
     );
     expect(steps.map((step) => step.id)).toEqual(["queue", "fetch", "normalize", "understand"]);
     expect(steps.map((step) => step.status)).toEqual(["done", "current", "pending", "pending"]);
+  });
+});
+
+describe("pickStepHistory", () => {
+  const row = (kind: string, url: string | null, steps: unknown) => ({ kind, url, steps });
+
+  it("keeps Instagram runs apart from website runs", () => {
+    const rows = [
+      row("link", "https://www.chefkoch.de/rezept/1", { extract: 8000 }),
+      row("link", "https://www.instagram.com/reel/a/", { extract: 20000 }),
+      row("link", "https://www.chefkoch.de/rezept/2", { extract: 9000 }),
+    ];
+    const picked = pickStepHistory(rows, "link", "https://www.instagram.com/reel/b/");
+    expect(picked).toHaveLength(1);
+    expect(picked[0]?.steps).toEqual({ extract: 20000 });
+  });
+
+  it("falls back to the same kind, then to every run", () => {
+    const rows = [
+      row("photo", null, { extract: 7000 }),
+      row("pdf", null, { extract: 9000 }),
+    ];
+    expect(pickStepHistory(rows, "link", "https://example.com")).toEqual(rows);
+    expect(pickStepHistory(rows, "photo", null)).toEqual([rows[0]]);
+  });
+
+  it("treats a video on Instagram like a link on Instagram", () => {
+    const rows = [
+      row("video", "https://www.instagram.com/reel/a/", { meta: 5000 }),
+      row("video", null, { load: 2000 }),
+    ];
+    expect(pickStepHistory(rows, "link", "https://www.instagram.com/reel/b/")).toEqual([rows[0]]);
   });
 });

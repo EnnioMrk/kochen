@@ -12,6 +12,7 @@ import {
   type ImportStepStatus,
 } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
+import { importSource } from "@rezeptor/core";
 import { requireUser } from "../auth";
 import { forbidden, invalid, limitExceeded, notFound, ok } from "../errors";
 import { presignPut, mediaKey, signedGet, deleteObject } from "../media";
@@ -124,26 +125,53 @@ const StepTrack = z.object({
 /**
  * Average time per named step in this member's finished imports. The bar
  * gives each step a share of its length in proportion to these numbers.
+ *
+ * The same source first: an Instagram post and a recipe page keep separate
+ * speeds. When that source has no history yet, the same kind answers, and
+ * then every finished import.
  */
-async function stepAverages(userId: string, kind: string): Promise<Record<string, number>> {
-  const sql = db();
-  const read = async (onlyKind: boolean) =>
-    sql<{ steps: unknown }[]>`
-      select payload->'timings'->'steps' as steps
-      from jobs
-      where user_id = ${userId}
-        and state in ('needs_review', 'done')
-        and payload->'timings'->'steps' is not null
-        and (${onlyKind} = false or kind = ${kind})
-      order by created_at desc
-      limit 40
-    `;
+export type StepHistoryRow = { kind: string | null; url: string | null; steps: unknown };
 
-  let rows = await read(true);
-  if (rows.length === 0) rows = await read(false);
+/**
+ * The finished runs whose step times should steer this import: the same
+ * source first, then the same kind, then every finished run.
+ */
+export function pickStepHistory(
+  rows: StepHistoryRow[],
+  kind: string,
+  url: string | null,
+): StepHistoryRow[] {
+  const source = importSource(kind, url);
+  const sameSource = rows.filter(
+    (row) => importSource(row.kind ?? kind, row.url) === source,
+  );
+  if (sameSource.length > 0) return sameSource;
+  const sameKind = rows.filter((row) => (row.kind ?? kind) === kind);
+  return sameKind.length > 0 ? sameKind : rows;
+}
+
+async function stepAverages(
+  userId: string,
+  kind: string,
+  url: string | null,
+): Promise<Record<string, number>> {
+  const sql = db();
+  const rows = await sql<StepHistoryRow[]>`
+    select payload->>'kind' as kind,
+           payload->>'url' as url,
+           payload->'timings'->'steps' as steps
+    from jobs
+    where user_id = ${userId}
+      and state in ('needs_review', 'done')
+      and payload->'timings'->'steps' is not null
+    order by created_at desc
+    limit 60
+  `;
+
+  const chosen = pickStepHistory(rows, kind, url);
 
   const totals = new Map<string, { sum: number; count: number }>();
-  for (const row of rows) {
+  for (const row of chosen) {
     if (!row.steps || typeof row.steps !== "object") continue;
     for (const [id, value] of Object.entries(row.steps as Record<string, unknown>)) {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
@@ -356,13 +384,18 @@ imports.get("/:id", async (c) => {
     keys?: string[];
     timings?: unknown;
     track?: unknown;
+    kind?: unknown;
+    url?: unknown;
   };
   const timings = ImportTimings.safeParse(payload.timings);
   const timingsValue = timings.success ? timings.data : null;
   const active = ACTIVE.includes(job.state);
+  const kind = typeof payload.kind === "string" ? payload.kind : job.kind.replace(/^import_/, "");
+  const url = typeof payload.url === "string" ? payload.url : null;
+  const source = importSource(kind, url);
   const estimate = active ? await stepEstimate(user.id, job.kind) : null;
   const track = StepTrack.safeParse(payload.track);
-  const averages = active ? await stepAverages(user.id, job.kind) : {};
+  const averages = active ? await stepAverages(user.id, kind, url) : {};
   const { steps, stepStartedAt } = buildSteps(
     job.state,
     job.state === "queued" ? (earlier[0]?.count ?? 0) : null,
@@ -374,13 +407,14 @@ imports.get("/:id", async (c) => {
   );
   return ok(c, {
     id: job.id,
-    kind: (job.kind.replace("import_", "") as never),
+    kind: (kind as never),
     state: job.state,
     position: job.state === "queued" ? (earlier[0]?.count ?? 0) : null,
     progress: job.progress,
     timings: timingsValue,
     estimate,
     steps,
+    source,
     stepStartedAt,
     serverNow: new Date().toISOString(),
     errorCode: job.errorCode,

@@ -338,13 +338,24 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   cache write, and writes them into the job payload.
 - Import steps: the worker reports named steps while it runs (`fetch`, `read`,
   `meta`, `audio`, `sound`, `frames`, `speech`, `extract`, `save` and others).
-  The plan is fixed per source, and a step that cannot run is marked skipped.
-  `GET /api/imports/:id` returns every step with its status, the time this run
-  measured and the average of that step in the member's earlier imports of the
-  same kind. The review page gives each step a share of the bar in proportion
-  to its average, moves at a steady rate inside the running step, eases into
-  the next and stops at 96 % until the draft exists. Between polls the bar runs
-  on `requestAnimationFrame`; reduced motion follows the time target directly.
+  `packages/core/src/source.ts` classifies the source: Instagram, TikTok and
+  YouTube links run the video steps, every other link the page steps, an
+  uploaded video the file steps. The plan is fixed per source, and a step that
+  cannot run is marked skipped. `GET /api/imports/:id` returns every step with
+  its status, the time this run measured and the average of that step in the
+  member's earlier imports of the same source. Averages fall back to the same
+  kind, then to every finished import. First-run guesses differ by source too,
+  so an Instagram import starts with a longer bar than a recipe page. The
+  review page freezes a schedule from those expected times: every step owns a
+  time window and a bar slice, and the bar moves at a steady rate through the
+  window. A step that finishes early does not pull the bar forward; the next
+  step starts at its scheduled time. A step that runs late holds the bar inside
+  its own slice with a slower exponential creep, so it keeps moving but never
+  enters the next step. The bar may fall at most three steps behind the step
+  that is really running, and it catches up at no more than three step widths
+  per second. It stops at 96 % until the draft exists, states the source and
+  the expected total, and runs on `requestAnimationFrame` between polls;
+  reduced motion follows the time target directly.
 - Limits: values in `app_settings`, read before the job starts. A rejection
   deletes the upload and returns the limit that failed. The UI states the
   limit and the actual value.

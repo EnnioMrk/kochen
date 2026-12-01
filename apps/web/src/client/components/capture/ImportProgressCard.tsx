@@ -4,11 +4,15 @@ import { Check, Clock, Loader2 } from "lucide-react";
 import { Card } from "../ui";
 import { cn } from "../../lib/utils";
 import {
-  advance,
+  SOURCE_LABELS,
+  buildSchedule,
   clampValue,
+  defaultStepMs,
+  formatDuration,
   formatStepMs,
+  nextDisplay,
+  scheduleTarget,
   stepLabel,
-  stepProgress,
 } from "../../lib/import-progress";
 
 /** Fallback headline while no step is running (between steps, or a retry). */
@@ -57,6 +61,7 @@ function elapsedText(ms: number): string {
  */
 export function ImportProgressCard({ job }: { job: ImportJob }) {
   const steps = job.steps;
+  const source = job.source;
   const visible = steps.filter((step) => step.status !== "skipped");
   const current = steps.find((step) => step.status === "current") ?? null;
   const currentIndex = current ? visible.findIndex((step) => step.id === current.id) : -1;
@@ -67,19 +72,41 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
   const startedAt = job.stepStartedAt
     ? Date.parse(job.stepStartedAt) + offset
     : Date.parse(job.createdAt) + offset;
-  const initial = Math.max(0, Math.min(96, stepProgress(steps, Date.now() + offset - startedAt)));
+  const jobStart = Date.parse(job.createdAt) + offset;
+
+  // The schedule is frozen for this plan. Polls update the status of steps,
+  // not their expected times, so a finished step cannot move the boundaries.
+  const plan = steps.map((step) => step.id).join("|");
+  const frozen = useMemo(() => {
+    const expectedMs: Record<string, number> = {};
+    for (const step of steps) {
+      expectedMs[step.id] = step.averageMs ?? defaultStepMs(step.id, source);
+    }
+    return {
+      expectedMs,
+      schedule: buildSchedule(steps, expectedMs),
+      totalMs: Object.values(expectedMs).reduce((sum, value) => sum + value, 0),
+    };
+  }, [plan, source]);
+
+  const initial = Math.max(
+    0,
+    Math.min(96, scheduleTarget(steps, frozen.schedule, Date.now() + offset - jobStart)),
+  );
 
   const fillRef = useRef<HTMLDivElement>(null);
   const displayRef = useRef(initial);
   const stepsRef = useRef(steps);
-  const startedRef = useRef(startedAt);
+  const scheduleRef = useRef(frozen.schedule);
+  const startRef = useRef(jobStart);
   const shownRef = useRef(Math.round(initial));
   const [shown, setShown] = useState(() => Math.round(initial));
 
   useEffect(() => {
     stepsRef.current = steps;
-    startedRef.current = startedAt;
-  }, [steps, startedAt]);
+    scheduleRef.current = frozen.schedule;
+    startRef.current = jobStart;
+  }, [steps, frozen.schedule, jobStart]);
 
   useEffect(() => {
     let frame = 0;
@@ -88,9 +115,9 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     const tick = (time: number) => {
       const delta = Math.min(0.25, Math.max(0, (time - last) / 1000));
       last = time;
-      const target = stepProgress(stepsRef.current, Math.max(0, Date.now() - startedRef.current));
-      const eased = reduced ? target : advance(displayRef.current, target, delta);
-      const value = clampValue(displayRef.current, eased);
+      const current = stepsRef.current;
+      const target = scheduleTarget(current, scheduleRef.current, Math.max(0, Date.now() - startRef.current));
+      const value = nextDisplay(displayRef.current, target, delta, current.length, reduced);
       displayRef.current = value;
       if (fillRef.current) fillRef.current.style.transform = `scaleX(${(value / 100).toFixed(4)})`;
       const rounded = Math.round(value);
@@ -136,6 +163,8 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
       </div>
 
       <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
+        <span>{SOURCE_LABELS[source]}</span>
+        <span aria-hidden>·</span>
         {current?.id === "queue" ? (
           <>
             <Clock className="size-3.5" aria-hidden />
@@ -191,7 +220,8 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
       </ol>
 
       <p className="mt-4 text-xs leading-relaxed text-ink-soft">
-        Die Seite aktualisiert sich automatisch. Das dauert meist unter einer Minute.
+        <span className="tabular-nums">Etwa {formatDuration(frozen.totalMs)}.</span> Die Seite
+        aktualisiert sich automatisch.
       </p>
     </Card>
   );

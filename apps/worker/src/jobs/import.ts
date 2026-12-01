@@ -10,7 +10,7 @@ import {
   type RecipeInput as RecipeInputType,
   type SourceType,
 } from "@rezeptor/contracts";
-import { normalizeDraft, sourceCacheKey, type RawDraft } from "@rezeptor/core";
+import { importPlan, importSource, normalizeDraft, sourceCacheKey, type RawDraft } from "@rezeptor/core";
 import { logger } from "../config";
 import { JobFailure } from "../errors";
 import { assertPublicUrl } from "../fetch-source";
@@ -23,7 +23,6 @@ import {
   type PreparedAudio,
 } from "../imports/media-prepare";
 import { isSocialUrl, prepareSource, type SourceMaterial } from "../imports/social";
-import { platformOf } from "../imports/platform-login";
 import { prepareVideo, prepareVideoFile, videoSignals, type VideoMaterial } from "../imports/video";
 import { SCREENSHOT_WARNING, germanWarnings } from "../imports/warnings";
 import { MediaError } from "../media";
@@ -52,37 +51,12 @@ type ImportPayload = {
 
 const IMPORT_KINDS: ImportKind[] = ["photo", "pdf", "video", "audio", "text", "link"];
 
-/** The steps a video or social post runs through, in order. */
-function socialPlan(url: string): string[] {
-  const plan = ["meta", "captions", "audio", "sound", "video", "frames"];
-  if (platformOf(url) === "instagram") plan.push("slides");
-  plan.push("cover", "speech", "extract", "save");
-  return plan;
-}
-
 /**
  * The named steps of one import. The plan is fixed per source so the bar has
  * a stable total; a step that cannot run is marked skipped.
  */
 function planFor(payload: ImportPayload): string[] {
-  switch (payload.kind) {
-    case "link":
-      return payload.url && isSocialUrl(payload.url)
-        ? socialPlan(payload.url)
-        : ["fetch", "read", "extract", "save"];
-    case "video":
-      return payload.url
-        ? socialPlan(payload.url)
-        : ["load", "sound", "frames", "cover", "speech", "extract", "save"];
-    case "photo":
-      return ["photos", "convert", "upload", "extract", "save"];
-    case "pdf":
-      return ["load", "pdf", "upload", "extract", "save"];
-    case "audio":
-      return ["load", "convert", "speech", "extract", "save"];
-    case "text":
-      return ["extract", "save"];
-  }
+  return importPlan(importSource(payload.kind, payload.url));
 }
 
 

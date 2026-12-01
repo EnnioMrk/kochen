@@ -1,13 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openSecret } from "@rezeptor/core";
+import { openSecret, videoPlatformOf, type VideoPlatform } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import {
   hasInstagramSession,
   instagramCookiesWithSession,
 } from "./instagram-session";
 
-export type PlatformName = "youtube" | "instagram" | "tiktok";
+export type PlatformName = VideoPlatform;
 
 /** Where a signed-in visitor goes to check a login. */
 export const PLATFORM_TEST_URLS: Record<PlatformName, string> = {
@@ -17,23 +17,8 @@ export const PLATFORM_TEST_URLS: Record<PlatformName, string> = {
   tiktok: "https://www.tiktok.com/@tiktok",
 };
 
-const PLATFORM_HOSTS: Array<[PlatformName, RegExp]> = [
-  ["youtube", /(^|\.)youtube\.com$|(^|\.)youtu\.be$|(^|\.)youtube-nocookie\.com$/],
-  ["instagram", /(^|\.)instagram\.com$/],
-  ["tiktok", /(^|\.)tiktok\.com$/],
-];
-
-export function platformOf(url: string): PlatformName | null {
-  try {
-    const host = new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
-    for (const [name, pattern] of PLATFORM_HOSTS) {
-      if (pattern.test(host)) return name;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
+/** The shared host check. Kept under the worker's name for its call sites. */
+export const platformOf = videoPlatformOf;
 
 function configValue(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
