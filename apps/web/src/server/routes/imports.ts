@@ -4,10 +4,12 @@ import {
   DEFAULT_LIMITS,
   ImportEstimate,
   ImportInput,
+  ImportStep,
   ImportTimings,
   Limits,
   PresignInput,
   RecipeInput,
+  type ImportStepStatus,
 } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
@@ -107,6 +109,133 @@ async function stepEstimate(userId: string, kind: string): Promise<ImportEstimat
     understandMs: median(values("understandMs")),
     sampleSize: samples.length,
   };
+}
+
+/** The live step report the worker writes into the job payload. */
+const StepTrack = z.object({
+  plan: z.array(z.string()).default([]),
+  current: z.string().nullable().default(null),
+  /** Epoch milliseconds on the server clock. */
+  startedAt: z.number().nonnegative().nullable().default(null),
+  done: z.record(z.string(), z.number().nonnegative()).default({}),
+  skipped: z.array(z.string()).default([]),
+});
+
+/**
+ * Average time per named step in this member's finished imports. The bar
+ * gives each step a share of its length in proportion to these numbers.
+ */
+async function stepAverages(userId: string, kind: string): Promise<Record<string, number>> {
+  const sql = db();
+  const read = async (onlyKind: boolean) =>
+    sql<{ steps: unknown }[]>`
+      select payload->'timings'->'steps' as steps
+      from jobs
+      where user_id = ${userId}
+        and state in ('needs_review', 'done')
+        and payload->'timings'->'steps' is not null
+        and (${onlyKind} = false or kind = ${kind})
+      order by created_at desc
+      limit 40
+    `;
+
+  let rows = await read(true);
+  if (rows.length === 0) rows = await read(false);
+
+  const totals = new Map<string, { sum: number; count: number }>();
+  for (const row of rows) {
+    if (!row.steps || typeof row.steps !== "object") continue;
+    for (const [id, value] of Object.entries(row.steps as Record<string, unknown>)) {
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
+      const entry = totals.get(id) ?? { sum: 0, count: 0 };
+      entry.sum += value;
+      entry.count += 1;
+      totals.set(id, entry);
+    }
+  }
+  return Object.fromEntries(
+    [...totals].map(([id, entry]) => [id, Math.round(entry.sum / entry.count)]),
+  );
+}
+
+const ACTIVE = ["queued", "fetching", "normalizing", "understanding"];
+
+/**
+ * Named steps for the review page, in order, with what this run measured and
+ * what past runs averaged. The queue is always the first step.
+ */
+export function buildSteps(
+  state: string,
+  position: number | null,
+  track: z.infer<typeof StepTrack> | null,
+  timings: ImportTimings | null,
+  estimate: ImportEstimate | null,
+  averages: Record<string, number>,
+  createdAt: Date,
+): { steps: ImportStep[]; stepStartedAt: string | null } {
+  const finished = state === "needs_review" || state === "done";
+  const failed = state === "failed";
+  const step = (id: string, status: ImportStepStatus, ms: number | null): ImportStep => ({
+    id,
+    status,
+    ms,
+    averageMs: averages[id] ?? null,
+  });
+
+  if (!track || track.plan.length === 0) {
+    // A job from before the step report. Fall back to the four worker states.
+    const currentIndex =
+      state === "queued" ? 0 : state === "fetching" ? 1 : state === "normalizing" ? 2 : state === "understanding" ? 3 : -1;
+    const measured: Record<string, number | null> = {
+      queue: timings?.waitMs ?? null,
+      fetch: timings?.fetchMs ?? null,
+      normalize: timings?.normalizeMs ?? null,
+      understand: timings?.understandMs ?? null,
+    };
+    const steps = ["queue", "fetch", "normalize", "understand"].map((id, index): ImportStep => {
+      const status: ImportStepStatus =
+        currentIndex === -1
+          ? finished
+            ? "done"
+            : "pending"
+          : index < currentIndex
+            ? "done"
+            : index === currentIndex
+              ? "current"
+              : "pending";
+      return step(id, status, status === "done" ? measured[id] ?? null : null);
+    });
+    return { steps, stepStartedAt: state === "queued" ? createdAt.toISOString() : null };
+  }
+
+  const queueAverageBase = averages.queue ?? estimate?.waitMs ?? null;
+  const queueAverage =
+    queueAverageBase === null ? null : Math.round(queueAverageBase * (1 + Math.max(0, position ?? 0)));
+  const queue: ImportStep = {
+    ...step("queue", state === "queued" ? "current" : "done", state === "queued" ? null : timings?.waitMs ?? null),
+    averageMs: queueAverage,
+  };
+
+  const steps = track.plan.map((id): ImportStep => {
+    if (finished || failed) {
+      return id in track.done
+        ? step(id, "done", track.done[id] ?? null)
+        : step(id, "skipped", null);
+    }
+    if (id === track.current) return step(id, "current", track.done[id] ?? null);
+    if (id in track.done) return step(id, "done", track.done[id] ?? null);
+    if (track.skipped.includes(id)) return step(id, "skipped", null);
+    return step(id, "pending", null);
+  });
+
+  const stepStartedAt =
+    track.current && track.startedAt
+      ? new Date(track.startedAt).toISOString()
+      : state === "queued"
+        ? createdAt.toISOString()
+        : null;
+
+  return { steps: [queue, ...steps], stepStartedAt };
 }
 
 imports.post("/uploads/presign", async (c) => {
@@ -226,17 +355,33 @@ imports.get("/:id", async (c) => {
     captionWeak?: unknown;
     keys?: string[];
     timings?: unknown;
+    track?: unknown;
   };
   const timings = ImportTimings.safeParse(payload.timings);
-  const active = ["queued", "fetching", "normalizing", "understanding"].includes(job.state);
+  const timingsValue = timings.success ? timings.data : null;
+  const active = ACTIVE.includes(job.state);
+  const estimate = active ? await stepEstimate(user.id, job.kind) : null;
+  const track = StepTrack.safeParse(payload.track);
+  const averages = active ? await stepAverages(user.id, job.kind) : {};
+  const { steps, stepStartedAt } = buildSteps(
+    job.state,
+    job.state === "queued" ? (earlier[0]?.count ?? 0) : null,
+    track.success ? track.data : null,
+    timingsValue,
+    estimate,
+    averages,
+    job.createdAt,
+  );
   return ok(c, {
     id: job.id,
     kind: (job.kind.replace("import_", "") as never),
     state: job.state,
     position: job.state === "queued" ? (earlier[0]?.count ?? 0) : null,
     progress: job.progress,
-    timings: timings.success ? timings.data : null,
-    estimate: active ? await stepEstimate(user.id, job.kind) : null,
+    timings: timingsValue,
+    estimate,
+    steps,
+    stepStartedAt,
     serverNow: new Date().toISOString(),
     errorCode: job.errorCode,
     errorMessage: job.errorMessage,

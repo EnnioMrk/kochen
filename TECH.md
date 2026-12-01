@@ -335,12 +335,16 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   state in (`queued`, `running`). The UI polls every 2 s.
 - Import timings: the worker measures the queue wait, the source work, the
   handover to the model and the extraction itself, plus the model call and the
-  cache write, and writes them into the job payload. `GET /api/imports/:id`
-  returns them with the median step times of the member's finished imports of
-  the same kind. The review page renders one continuous bar: each step owns a
-  range, the bar eases through it at the measured speed, never moves backwards,
-  and stops at 96 % until the draft exists. Between polls the bar runs on
-  `requestAnimationFrame`; reduced motion follows the time target directly.
+  cache write, and writes them into the job payload.
+- Import steps: the worker reports named steps while it runs (`fetch`, `read`,
+  `meta`, `audio`, `sound`, `frames`, `speech`, `extract`, `save` and others).
+  The plan is fixed per source, and a step that cannot run is marked skipped.
+  `GET /api/imports/:id` returns every step with its status, the time this run
+  measured and the average of that step in the member's earlier imports of the
+  same kind. The review page gives each step a share of the bar in proportion
+  to its average, moves at a steady rate inside the running step, eases into
+  the next and stops at 96 % until the draft exists. Between polls the bar runs
+  on `requestAnimationFrame`; reduced motion follows the time target directly.
 - Limits: values in `app_settings`, read before the job starts. A rejection
   deletes the upload and returns the limit that failed. The UI states the
   limit and the actual value.

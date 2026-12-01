@@ -76,8 +76,25 @@ export async function setState(
   `;
 }
 
-/** Finish a job. The payload patch merges into the existing JSONB object. */
-export async function finishJob(
+/**
+ * Write live step progress without a state change. Used between the four
+ * coarse states, while one import reports its named steps.
+ */
+export async function setProgress(
+  jobId: string,
+  progress: number,
+  payloadPatch: Record<string, unknown>,
+): Promise<void> {
+  const sql = db();
+  await sql`
+    update jobs
+    set progress = greatest(progress, ${Math.max(0, Math.min(100, Math.round(progress)))}),
+        payload = payload || ${sql.json(payloadPatch as never)}
+    where id = ${jobId}
+  `;
+}
+
+/** Finish a job. The payload patch merges into the existing JSONB object. */export async function finishJob(
   jobId: string,
   state: "needs_review" | "done" = "done",
   payloadPatch?: Record<string, unknown>,

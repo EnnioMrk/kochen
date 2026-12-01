@@ -1,6 +1,7 @@
 import type { ExtractionInput } from "@rezeptor/ai";
 import { JobFailure } from "../errors";
 import { fetchPage, parseRecipeJsonLd, readableText } from "../fetch-source";
+import { traceStep, type StepTrace } from "./timing";
 
 export type LinkMaterial = {
   /** Parsed schema.org recipe; no model call needed. */
@@ -15,10 +16,14 @@ export type LinkMaterial = {
  * Fetch the page, prefer its JSON-LD recipe, fall back to Readability text.
  * The raw text is kept for the recipe record.
  */
-export async function prepareLink(url: string): Promise<LinkMaterial> {
-  const page = await fetchPage(url);
-  const jsonLd = parseRecipeJsonLd(page.html, page.finalUrl);
-  const readable = readableText(page.html, page.finalUrl);
+export async function prepareLink(url: string, trace?: StepTrace): Promise<LinkMaterial> {
+  const page = await traceStep(trace, "fetch", () => fetchPage(url));
+  const parsed = await traceStep(trace, "read", () => ({
+    jsonLd: parseRecipeJsonLd(page.html, page.finalUrl),
+    readable: readableText(page.html, page.finalUrl),
+  }));
+  const jsonLd = parsed.jsonLd;
+  const readable = parsed.readable;
 
   if (jsonLd) {
     return {

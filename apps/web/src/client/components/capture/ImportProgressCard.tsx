@@ -4,42 +4,19 @@ import { Check, Clock, Loader2 } from "lucide-react";
 import { Card } from "../ui";
 import { cn } from "../../lib/utils";
 import {
-  BANDS,
-  PHASES,
   advance,
-  bandTarget,
   clampValue,
   formatStepMs,
-  phaseExpectedMs,
-  phaseFraction,
-  phaseOf,
-  type ImportPhase,
+  stepLabel,
+  stepProgress,
 } from "../../lib/import-progress";
 
-/** Headline for the step that runs now. */
-const PHASE_TEXT: Record<ImportPhase, string> = {
+/** Fallback headline while no step is running (between steps, or a retry). */
+const FALLBACK_TITLE: Record<string, string> = {
   queued: "Der Import wartet",
   fetching: "Die Quelle wird geladen",
   normalizing: "Die Dateien werden vorbereitet",
   understanding: "Das Rezept wird erkannt",
-};
-
-/** Short label in the step list. */
-const STEP_TEXT: Record<ImportPhase, string> = {
-  queued: "Warteschlange",
-  fetching: "Quelle laden",
-  normalizing: "Dateien vorbereiten",
-  understanding: "Rezept erkennen",
-};
-
-const STEP_TIMING: Record<
-  ImportPhase,
-  "waitMs" | "fetchMs" | "normalizeMs" | "understandMs"
-> = {
-  queued: "waitMs",
-  fetching: "fetchMs",
-  normalizing: "normalizeMs",
-  understanding: "understandMs",
 };
 
 function useTick(active: boolean): number {
@@ -73,39 +50,36 @@ function elapsedText(ms: number): string {
 }
 
 /**
- * The worker reports four coarse states. Between them this card runs its own
- * value: it eases through the range that belongs to the running step at the
- * speed this member's finished imports measured, and never moves backwards.
+ * The worker reports named steps while it runs. Each step owns a share of the
+ * bar in proportion to the average time of that step in earlier imports. The
+ * bar moves through the running share at a steady rate, eases into the next
+ * step, and never moves backwards.
  */
 export function ImportProgressCard({ job }: { job: ImportJob }) {
-  const phase = phaseOf(job.state);
+  const steps = job.steps;
+  const visible = steps.filter((step) => step.status !== "skipped");
+  const current = steps.find((step) => step.status === "current") ?? null;
+  const currentIndex = current ? visible.findIndex((step) => step.id === current.id) : -1;
   const reduced = useReducedMotion();
-  const now = useTick(phase !== null);
+  const now = useTick(true);
 
   const offset = useMemo(() => Date.parse(job.serverNow) - Date.now(), [job.serverNow]);
-  const expected = phase ? phaseExpectedMs(phase, job.kind, job.estimate, job.position) : 1;
-  const startedAt = Date.parse(job.updatedAt) + offset;
-  const initial = phase ? Math.min(BANDS[phase].to, Math.max(0, job.progress)) : 0;
+  const startedAt = job.stepStartedAt
+    ? Date.parse(job.stepStartedAt) + offset
+    : Date.parse(job.createdAt) + offset;
+  const initial = Math.max(0, Math.min(96, stepProgress(steps, Date.now() + offset - startedAt)));
 
   const fillRef = useRef<HTMLDivElement>(null);
   const displayRef = useRef(initial);
-  const anchorRef = useRef(initial);
-  const phaseRef = useRef<ImportPhase | null>(null);
+  const stepsRef = useRef(steps);
   const startedRef = useRef(startedAt);
-  const expectedRef = useRef(expected);
-  const shownRef = useRef(initial);
+  const shownRef = useRef(Math.round(initial));
   const [shown, setShown] = useState(() => Math.round(initial));
 
-  // A new step starts where the bar already stands, so the change never jumps.
   useEffect(() => {
-    if (!phase) return;
-    if (phaseRef.current !== phase) {
-      phaseRef.current = phase;
-      anchorRef.current = Math.max(displayRef.current, BANDS[phase].from);
-      startedRef.current = startedAt;
-    }
-    expectedRef.current = Math.max(1, expected);
-  }, [phase, expected, startedAt]);
+    stepsRef.current = steps;
+    startedRef.current = startedAt;
+  }, [steps, startedAt]);
 
   useEffect(() => {
     let frame = 0;
@@ -114,21 +88,15 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     const tick = (time: number) => {
       const delta = Math.min(0.25, Math.max(0, (time - last) / 1000));
       last = time;
-      const current = phaseRef.current;
-      if (current) {
-        const ratio = (Date.now() - startedRef.current) / Math.max(1, expectedRef.current);
-        const target = bandTarget(anchorRef.current, current, phaseFraction(ratio));
-        const eased = reduced ? target : advance(displayRef.current, target, delta);
-        // Never draw below what is already shown, even after a retry that
-        // sends the job back to an earlier step.
-        const value = clampValue(displayRef.current, current, eased);
-        displayRef.current = value;
-        if (fillRef.current) fillRef.current.style.transform = `scaleX(${(value / 100).toFixed(4)})`;
-        const rounded = Math.round(value);
-        if (rounded !== shownRef.current) {
-          shownRef.current = rounded;
-          setShown(rounded);
-        }
+      const target = stepProgress(stepsRef.current, Math.max(0, Date.now() - startedRef.current));
+      const eased = reduced ? target : advance(displayRef.current, target, delta);
+      const value = clampValue(displayRef.current, eased);
+      displayRef.current = value;
+      if (fillRef.current) fillRef.current.style.transform = `scaleX(${(value / 100).toFixed(4)})`;
+      const rounded = Math.round(value);
+      if (rounded !== shownRef.current) {
+        shownRef.current = rounded;
+        setShown(rounded);
       }
       frame = requestAnimationFrame(tick);
     };
@@ -137,16 +105,17 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     return () => cancelAnimationFrame(frame);
   }, [reduced]);
 
-  if (!phase) return null;
-
   const elapsed = Math.max(0, now + offset - startedAt);
-  const currentIndex = PHASES.indexOf(phase);
   const position = job.position ?? null;
 
   return (
     <Card className="p-5">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-lg leading-tight">{PHASE_TEXT[phase]}</h2>
+        <h2 className="text-lg leading-tight">
+          {current
+            ? stepLabel(current.id)
+            : (FALLBACK_TITLE[job.state] ?? "Der Import läuft")}
+        </h2>
         <span className="tabular-nums text-sm font-medium text-ink-soft">{shown} %</span>
       </div>
 
@@ -166,43 +135,52 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
         />
       </div>
 
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-soft">
-        {phase === "queued" && (
+      <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
+        {current?.id === "queue" ? (
           <>
             <Clock className="size-3.5" aria-hidden />
             {position !== null ? `Wartet an Position ${position + 1}` : "Wartet auf einen freien Platz"}
           </>
+        ) : (
+          <span className="tabular-nums">{elapsedText(elapsed)}</span>
         )}
-        {phase !== "queued" && <span className="tabular-nums">{elapsedText(elapsed)}</span>}
+        {currentIndex >= 0 && (
+          <>
+            <span aria-hidden>·</span>
+            <span className="tabular-nums">
+              Schritt {currentIndex + 1} von {visible.length}
+            </span>
+          </>
+        )}
       </p>
 
-      <ol className="mt-4 space-y-2">
-        {PHASES.map((step, index) => {
-          const done = index < currentIndex;
-          const current = index === currentIndex;
-          const timing = formatStepMs(job.timings?.[STEP_TIMING[step]]);
+      <ol className="mt-4 space-y-1.5">
+        {visible.map((step) => {
+          const done = step.status === "done";
+          const running = step.status === "current";
+          const timing = formatStepMs(step.ms);
           return (
-            <li key={step} className="flex items-center gap-2 text-sm">
+            <li key={step.id} className="flex items-center gap-2 text-sm">
               <span
                 className={cn(
-                  "flex size-6 shrink-0 items-center justify-center rounded-full border",
+                  "flex size-5 shrink-0 items-center justify-center rounded-full border",
                   done
                     ? "border-sage bg-sage-soft text-sage-text"
-                    : current
+                    : running
                       ? "border-brand text-brand"
                       : "border-line text-ink-soft/50",
                 )}
               >
                 {done ? (
-                  <Check className="size-3.5" />
-                ) : current ? (
-                  <Loader2 className="size-3 animate-spin" />
+                  <Check className="size-3" />
+                ) : running ? (
+                  <Loader2 className="size-2.5 animate-spin" />
                 ) : (
-                  <span className="size-1.5 rounded-full bg-current" />
+                  <span className="size-1 rounded-full bg-current" />
                 )}
               </span>
-              <span className={cn("min-w-0 flex-1", done || current ? "text-ink" : "text-ink-soft/70")}>
-                {STEP_TEXT[step]}
+              <span className={cn("min-w-0 flex-1", done || running ? "text-ink" : "text-ink-soft/70")}>
+                {stepLabel(step.id)}
               </span>
               {done && timing && (
                 <span className="tabular-nums text-xs text-ink-soft">{timing}</span>

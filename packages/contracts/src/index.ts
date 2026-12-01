@@ -482,6 +482,8 @@ export const ImportTimings = z.object({
   understandMs: z.number().nonnegative().optional(),
   /** Claim until the draft is ready for review. */
   totalMs: z.number().nonnegative().optional(),
+  /** Measured cost per named step, for the average of the next import. */
+  steps: z.record(z.string(), z.number().nonnegative()).optional(),
   /** Detail spans such as the model call or the cache write. */
   spans: z.record(z.string(), z.number().nonnegative()).optional(),
 });
@@ -497,6 +499,20 @@ export const ImportEstimate = z.object({
 });
 export type ImportEstimate = z.infer<typeof ImportEstimate>;
 
+export const ImportStepStatus = z.enum(["pending", "current", "done", "skipped"]);
+export type ImportStepStatus = z.infer<typeof ImportStepStatus>;
+
+/** One named step of an import, with this run and the average of past runs. */
+export const ImportStep = z.object({
+  id: z.string(),
+  status: ImportStepStatus,
+  /** Measured time of this run, null while the step runs or has not started. */
+  ms: z.number().nonnegative().nullable(),
+  /** Average time of this step in the member's finished imports of this kind. */
+  averageMs: z.number().nonnegative().nullable(),
+});
+export type ImportStep = z.infer<typeof ImportStep>;
+
 export const ImportJob = z.object({
   id: z.string().uuid(),
   kind: UploadKind,
@@ -506,6 +522,10 @@ export const ImportJob = z.object({
   progress: z.number().int().min(0).max(100).default(0),
   timings: ImportTimings.nullable().default(null),
   estimate: ImportEstimate.nullable().default(null),
+  /** The steps of this import, in order, with measured and average times. */
+  steps: z.array(ImportStep).default([]),
+  /** Server time when the current step started, or null. */
+  stepStartedAt: z.string().nullable().default(null),
   /** Server clock at response time, so the client can time the running step. */
   serverNow: z.string().default(() => new Date().toISOString()),
   errorCode: z.string().nullable(),

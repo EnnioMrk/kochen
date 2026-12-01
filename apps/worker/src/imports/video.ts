@@ -12,6 +12,7 @@ import { instagramLoginProblem } from "./instagram-session";
 import { platformLabel, publicVideoInfo } from "./public-video";
 import { YTDLP_JS_ARGS } from "./ytdlp";
 import { run, runOrFail } from "../tools";
+import { traceStep, type StepTrace } from "./timing";
 
 const MB = 1024 * 1024;
 // Audio plus up to 12 frames must stay below the inline model request limit.
@@ -56,14 +57,20 @@ async function readCookies(dir: string): Promise<string | null> {
 }
 
 /** A URL source: metadata first, then the duration limit. Never cut. */
-export async function prepareVideo(url: string, limits: Limits): Promise<VideoMaterial> {
+export async function prepareVideo(
+  url: string,
+  limits: Limits,
+  trace?: StepTrace,
+): Promise<VideoMaterial> {
   const dir = await mkdtemp(join(env.tmpRoot, "rezeptor-video-"));
   try {
     const auth = await loginArgs(url, dir);
     let meta: Record<string, unknown>;
     try {
       // A carousel is a playlist. Instagram needs the entries to read slides.
-      meta = await fetchMetadata(url, dir, auth, platformOf(url) === "instagram");
+      meta = await traceStep(trace, "meta", () =>
+        fetchMetadata(url, dir, auth, platformOf(url) === "instagram"),
+      );
     } catch (error) {
       // No media access. A draft from title and description still helps.
       const cookies = await readCookies(dir);
@@ -81,6 +88,9 @@ export async function prepareVideo(url: string, limits: Limits): Promise<VideoMa
           );
         }
         throw error;
+      }
+      for (const id of ["captions", "audio", "sound", "video", "frames", "slides", "cover"]) {
+        trace?.skip(id);
       }
       const text = [info.title, info.description].filter(Boolean).join("\n\n");
       return {
@@ -110,23 +120,35 @@ export async function prepareVideo(url: string, limits: Limits): Promise<VideoMa
       typeof meta.description === "string" ? meta.description.trim().slice(0, 8000) : null;
     const title = typeof meta.title === "string" ? meta.title.slice(0, 200) : null;
 
-    const captions = await fetchCaptions(url, dir, warnings, auth);
+    const captions = await traceStep(trace, "captions", () =>
+      fetchCaptions(url, dir, warnings, auth),
+    );
 
     // The caption is enough for a draft. A refused audio stream must not lose it.
     let audio: { data: string; mime: string } | null = null;
     try {
-      const audioInput = await downloadAudio(url, dir, auth);
-      audio = await convertAudio(audioInput, dir, warnings);
+      const audioInput = await traceStep(trace, "audio", () => downloadAudio(url, dir, auth));
+      audio = await traceStep(trace, "sound", () => convertAudio(audioInput, dir, warnings));
     } catch (error) {
       if (error instanceof JobFailure && error.code === "tool_missing") throw error;
       warnings.push("Die Tonspur konnte nicht geladen werden. Der Entwurf stammt aus Text und Bildern.");
     }
+    if (!audio) trace?.skip("sound");
 
-    const videoInput = await downloadVideo(url, dir, warnings, auth);
-    const frames = videoInput ? await extractFrames(videoInput, dir, warnings) : [];
-    const slides = platformOf(url) === "instagram" ? await downloadCarouselImages(meta, warnings) : [];
+    const videoInput = await traceStep(trace, "video", () =>
+      downloadVideo(url, dir, warnings, auth),
+    );
+    const frames = videoInput
+      ? await traceStep(trace, "frames", () => extractFrames(videoInput, dir, warnings))
+      : [];
+    if (!videoInput) trace?.skip("frames");
+    const slides =
+      platformOf(url) === "instagram"
+        ? await traceStep(trace, "slides", () => downloadCarouselImages(meta, warnings))
+        : [];
+    if (platformOf(url) !== "instagram") trace?.skip("slides");
     const images = [...frames, ...slides].slice(0, MAX_FRAMES);
-    const coverKey = await saveCover(images, warnings);
+    const coverKey = await traceStep(trace, "cover", () => saveCover(images, warnings));
 
     return {
       audio,
@@ -148,11 +170,15 @@ export async function prepareVideo(url: string, limits: Limits): Promise<VideoMa
 }
 
 /** An uploaded video file (keys path). Same pipeline, no yt-dlp. */
-export async function prepareVideoFile(keys: string[], limits: Limits): Promise<VideoMaterial> {
+export async function prepareVideoFile(
+  keys: string[],
+  limits: Limits,
+  trace?: StepTrace,
+): Promise<VideoMaterial> {
   const key = keys[0];
   if (!key) throw new JobFailure("invalid_source", "Es wurde kein Video übermittelt.");
 
-  const bytes = await getObject(key);
+  const bytes = await traceStep(trace, "load", () => getObject(key));
   if (bytes.byteLength > limits.maxTotalMb * MB) {
     throw new JobFailure(
       "limit_exceeded",
@@ -177,9 +203,9 @@ export async function prepareVideoFile(keys: string[], limits: Limits): Promise<
     assertDuration(durationS, limits);
     if (durationS === null) warnings.push("Die Länge des Videos konnte nicht geprüft werden.");
 
-    const audio = await convertAudio(input, dir, warnings);
-    const frames = await extractFrames(input, dir, warnings);
-    const coverKey = await saveCover(frames, warnings);
+    const audio = await traceStep(trace, "sound", () => convertAudio(input, dir, warnings));
+    const frames = await traceStep(trace, "frames", () => extractFrames(input, dir, warnings));
+    const coverKey = await traceStep(trace, "cover", () => saveCover(frames, warnings));
 
     return {
       audio,

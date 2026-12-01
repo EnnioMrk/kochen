@@ -96,7 +96,7 @@ describe("prepareSource waterfall", () => {
       expect(result.signals).toContain("website");
       expect(result.captionWeak).toBe(true);
     }
-    expect(prepareLink).toHaveBeenCalledWith("https://example.com/rezept");
+    expect(prepareLink).toHaveBeenCalledWith("https://example.com/rezept", undefined);
   });
 
   it("resolves an Instagram share link before the post check", async () => {
@@ -109,7 +109,7 @@ describe("prepareSource waterfall", () => {
     const result = await prepareSource("https://www.instagram.com/share/BAabc/", limits);
 
     expect(result.kind).toBe("video");
-    expect(prepareVideo).toHaveBeenCalledWith("https://www.instagram.com/reel/abc/", limits);
+    expect(prepareVideo).toHaveBeenCalledWith("https://www.instagram.com/reel/abc/", limits, undefined);
   });
 
   it("imports a /reels/ link and drops its tracking parameters", async () => {
@@ -124,6 +124,7 @@ describe("prepareSource waterfall", () => {
     expect(prepareVideo).toHaveBeenCalledWith(
       "https://www.instagram.com/reel/Df2nAp7u3xm/",
       limits,
+      undefined,
     );
   });
 

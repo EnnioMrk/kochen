@@ -1,87 +1,93 @@
-import type { ImportEstimate, JobState } from "@rezeptor/contracts";
+import type { ImportStep } from "@rezeptor/contracts";
 
-/** The four states a job runs through before the draft is ready. */
-export type ImportPhase = "queued" | "fetching" | "normalizing" | "understanding";
-
-export type ImportKind = "photo" | "pdf" | "video" | "audio" | "text" | "link";
-
-export const PHASES: ImportPhase[] = ["queued", "fetching", "normalizing", "understanding"];
-
-/**
- * Percentage range each phase owns. The worker cannot report inside a phase,
- * so the bar drifts through its range at the measured speed of that phase.
- * The last range stops at 96: nothing reaches 100 before the draft exists.
- */
-export const BANDS: Record<ImportPhase, { from: number; to: number }> = {
-  queued: { from: 3, to: 10 },
-  fetching: { from: 10, to: 44 },
-  normalizing: { from: 44, to: 58 },
-  understanding: { from: 58, to: 96 },
+/** German label for every step id the worker reports. */
+export const STEP_LABELS: Record<string, string> = {
+  queue: "Warteschlange",
+  fetch: "Seite laden",
+  read: "Seite auswerten",
+  meta: "Video prüfen",
+  captions: "Untertitel lesen",
+  audio: "Tonspur laden",
+  sound: "Tonspur umwandeln",
+  video: "Videospur laden",
+  frames: "Bilder entnehmen",
+  slides: "Karussell laden",
+  cover: "Vorschaubild speichern",
+  speech: "Sprache verschriften",
+  photos: "Fotos laden",
+  convert: "Fotos umwandeln",
+  upload: "Vorschauen speichern",
+  load: "Datei laden",
+  pdf: "PDF-Seiten rendern",
+  extract: "Rezept erkennen",
+  save: "Entwurf prüfen",
+  // Four states from imports that started before the step report.
+  normalize: "Dateien vorbereiten",
+  understand: "Rezept erkennen",
 };
 
-/** First-run guesses, used until this member has measured imports. */
-const DEFAULTS: Record<ImportKind, Record<ImportPhase, number>> = {
-  link: { queued: 2500, fetching: 5000, normalizing: 600, understanding: 14000 },
-  photo: { queued: 2500, fetching: 2500, normalizing: 3000, understanding: 12000 },
-  pdf: { queued: 2500, fetching: 2500, normalizing: 6000, understanding: 14000 },
-  video: { queued: 2500, fetching: 22000, normalizing: 800, understanding: 15000 },
-  audio: { queued: 2500, fetching: 2500, normalizing: 2500, understanding: 14000 },
-  text: { queued: 2000, fetching: 300, normalizing: 300, understanding: 7000 },
-};
-
-const MIN_MS: Record<ImportPhase, number> = {
-  queued: 1200,
-  fetching: 1200,
-  normalizing: 250,
-  understanding: 3000,
-};
-
-const MAX_MS = 5 * 60 * 1000;
-
-export function phaseOf(state: JobState): ImportPhase | null {
-  return PHASES.includes(state as ImportPhase) ? (state as ImportPhase) : null;
-}
-
-/** The estimate field behind each phase. The queue is the measured wait. */
-const ESTIMATE_KEY: Record<ImportPhase, keyof ImportEstimate> = {
-  queued: "waitMs",
-  fetching: "fetchMs",
-  normalizing: "normalizeMs",
-  understanding: "understandMs",
-};
-
-/**
- * How long this phase should take: the median of this member's measured
- * imports of the same kind, the first-run guess when there is none.
- */
-export function phaseExpectedMs(
-  phase: ImportPhase,
-  kind: ImportKind,
-  estimate: ImportEstimate | null | undefined,
-  position?: number | null,
-): number {
-  const measured = estimate?.[ESTIMATE_KEY[phase]];
-  const base = typeof measured === "number" && measured > 0 ? measured : DEFAULTS[kind][phase];
-  const queued = phase === "queued" ? 1 + Math.max(0, position ?? 0) : 1;
-  return Math.min(MAX_MS, Math.max(MIN_MS[phase], base * queued));
+export function stepLabel(id: string): string {
+  return STEP_LABELS[id] ?? id;
 }
 
 /**
- * Share of the phase range to show after `ratio` of the expected time:
- * fast at the start, ~92 % of the range at the expected time, a slow creep
- * after that so a long step never looks frozen.
+ * First-run guesses in milliseconds, used until this member has measured
+ * runs. The names match the worker's step ids.
  */
-export function phaseFraction(ratio: number): number {
+export const DEFAULT_STEP_MS: Record<string, number> = {
+  queue: 2500,
+  fetch: 2500,
+  read: 700,
+  meta: 4000,
+  captions: 1500,
+  audio: 9000,
+  sound: 2500,
+  video: 4000,
+  frames: 3500,
+  slides: 2500,
+  cover: 800,
+  speech: 11000,
+  photos: 2000,
+  convert: 2500,
+  upload: 1200,
+  load: 1500,
+  pdf: 5000,
+  extract: 12000,
+  save: 400,
+  normalize: 800,
+  understand: 15000,
+};
+
+/**
+ * How much of the bar one step owns. Done steps use the measured time but
+ * never less than their average: the bar already moved through that average,
+ * so a fast step must not make the total shrink and pull the value back.
+ */
+export function stepWeight(step: ImportStep): number {
+  const average = step.averageMs ?? DEFAULT_STEP_MS[step.id] ?? 2000;
+  if (step.status === "skipped") return 0;
+  if (step.status === "done") return Math.max(step.ms ?? 0, average);
+  if (step.status === "current") return Math.max(step.ms ?? 0, average, 250);
+  return Math.max(average, 250);
+}
+
+/** Share of a step to show after `ratio` of its expected time. */
+export function stepFraction(ratio: number): number {
   const t = Math.max(0, Number.isFinite(ratio) ? ratio : 0);
-  if (t <= 1) return 0.97 * (1 - Math.exp(-3 * t));
-  return 0.97 + 0.028 * (1 - Math.exp(-1.2 * (t - 1)));
+  if (t <= 1) return 0.96 * t;
+  return 0.96 + 0.03 * (1 - Math.exp(-(t - 1) * 1.2));
 }
 
-/** Target inside the phase range. Never below the value already shown. */
-export function bandTarget(anchor: number, phase: ImportPhase, fraction: number): number {
-  const to = BANDS[phase].to;
-  const start = Math.min(Math.max(0, anchor), to);
-  return Math.min(to, start + (to - start) * Math.max(0, Math.min(1, fraction)));
+/** Bar value, 1..96, while the import runs. */
+export function stepProgress(steps: ImportStep[], elapsedMs: number): number {
+  const total = steps.reduce((sum, step) => sum + stepWeight(step), 0);
+  if (total <= 0) return 1;
+  const done = steps
+    .filter((step) => step.status === "done")
+    .reduce((sum, step) => sum + stepWeight(step), 0);
+  const current = steps.find((step) => step.status === "current");
+  const running = current ? stepWeight(current) * stepFraction(elapsedMs / stepWeight(current)) : 0;
+  return 1 + 95 * Math.min(1, (done + running) / total);
 }
 
 /**
@@ -93,13 +99,9 @@ export function advance(current: number, target: number, dtSeconds: number, tau 
   return Math.max(current, current + (target - current) * (1 - Math.exp(-dt / tau)));
 }
 
-/**
- * Final value for a frame: inside the phase range, never below the value
- * already shown. A retry sends the job back to an earlier step, and the bar
- * must not sprint backwards for it.
- */
-export function clampValue(current: number, phase: ImportPhase, value: number): number {
-  return Math.max(current, Math.min(BANDS[phase].to, value));
+/** Final value for a frame: never below the value already shown. */
+export function clampValue(current: number, value: number): number {
+  return Math.max(current, Math.min(96, value));
 }
 
 /** Step duration for the review list: "2,4 s", "1:05 min". */

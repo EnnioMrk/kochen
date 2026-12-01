@@ -8,6 +8,7 @@ import { JobFailure } from "../errors";
 import { derivedKey, getObject, putObject } from "../media";
 import { isPdf, sniffAudio, sniffImage, type ImageFormat } from "../media-inspect";
 import { runOrFail } from "../tools";
+import { traceStep, type StepTrace } from "./timing";
 
 const MB = 1024 * 1024;
 const MAX_MODEL_EDGE = 2048;
@@ -87,7 +88,11 @@ async function renderJpeg(input: Buffer, edge: number, quality: number): Promise
 }
 
 /** Download, validate, convert and derive the display variants of photos. */
-export async function preparePhotos(keys: string[], limits: Limits): Promise<PreparedImages> {
+export async function preparePhotos(
+  keys: string[],
+  limits: Limits,
+  trace?: StepTrace,
+): Promise<PreparedImages> {
   if (keys.length === 0) {
     throw new JobFailure("invalid_source", "Es wurden keine Fotos übermittelt.");
   }
@@ -104,7 +109,7 @@ export async function preparePhotos(keys: string[], limits: Limits): Promise<Pre
   let total = 0;
 
   for (const key of keys) {
-    const bytes = await readSource(key);
+    const bytes = await traceStep(trace, "photos", () => readSource(key));
     total += bytes.byteLength;
     if (bytes.byteLength > limits.maxPhotoMb * MB) {
       throw new JobFailure(
@@ -124,15 +129,19 @@ export async function preparePhotos(keys: string[], limits: Limits): Promise<Pre
       throw new JobFailure("invalid_source", "Das Foto ist keine gültige Bilddatei oder beschädigt.");
     }
 
-    const jpeg = await jpegSource(bytes, format, warnings);
-    const model = await renderJpeg(jpeg, MAX_MODEL_EDGE, 85);
+    const jpeg = await traceStep(trace, "convert", () =>
+      jpegSource(bytes, format, warnings),
+    );
+    const model = await traceStep(trace, "convert", () =>
+      renderJpeg(jpeg, MAX_MODEL_EDGE, 85),
+    );
     images.push({ data: model.toString("base64"), mime: "image/jpeg" });
 
     let displayKey: string | null = null;
     for (const width of VARIANT_WIDTHS) {
-      const variant = await renderJpeg(jpeg, width, 82);
+      const variant = await traceStep(trace, "convert", () => renderJpeg(jpeg, width, 82));
       const variantKey = derivedKey(key, String(width), "jpg");
-      await putObject(variantKey, variant, "image/jpeg");
+      await traceStep(trace, "upload", () => putObject(variantKey, variant, "image/jpeg"));
       if (width === 1600) displayKey = variantKey;
     }
     if (displayKey) imageKeys.push(displayKey);
@@ -144,11 +153,15 @@ export async function preparePhotos(keys: string[], limits: Limits): Promise<Pre
 /* --------------------------------------------------------------------- pdf */
 
 /** Render the first `limits.maxPdfPages` pages (plus one probe) at 200 DPI. */
-export async function preparePdf(keys: string[], limits: Limits): Promise<PreparedImages> {
+export async function preparePdf(
+  keys: string[],
+  limits: Limits,
+  trace?: StepTrace,
+): Promise<PreparedImages> {
   const key = keys[0];
   if (!key) throw new JobFailure("invalid_source", "Es wurde kein PDF übermittelt.");
 
-  const bytes = await readSource(key);
+  const bytes = await traceStep(trace, "load", () => readSource(key));
   if (bytes.byteLength > limits.maxTotalMb * MB) {
     throw new JobFailure(
       "limit_exceeded",
@@ -166,20 +179,24 @@ export async function preparePdf(keys: string[], limits: Limits): Promise<Prepar
     const prefix = join(dir, "page");
     const probePages = limits.maxPdfPages + 1;
     try {
-      await runOrFail(
-        "pdftoppm",
-        ["-r", "200", "-jpeg", "-f", "1", "-l", String(probePages), pdfPath, prefix],
-        "PDF-Import ist nicht verfügbar: pdftoppm (poppler-utils) fehlt auf dem Server.",
-        { timeoutMs: 180_000, maxBuffer: 8 * MB },
+      await traceStep(trace, "pdf", () =>
+        runOrFail(
+          "pdftoppm",
+          ["-r", "200", "-jpeg", "-f", "1", "-l", String(probePages), pdfPath, prefix],
+          "PDF-Import ist nicht verfügbar: pdftoppm (poppler-utils) fehlt auf dem Server.",
+          { timeoutMs: 180_000, maxBuffer: 8 * MB },
+        ),
       );
     } catch (error) {
       if (error instanceof JobFailure) throw error;
       throw new JobFailure("extraction_failed", "Aus dem PDF konnten keine Seiten gelesen werden.");
     }
 
-    const files = (await readdir(dir))
-      .filter((name) => name.toLowerCase().endsWith(".jpg"))
-      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const files = await traceStep(trace, "pdf", async () =>
+      (await readdir(dir))
+        .filter((name) => name.toLowerCase().endsWith(".jpg"))
+        .sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
+    );
     if (files.length === 0) {
       throw new JobFailure("extraction_failed", "Aus dem PDF konnten keine Seiten gelesen werden.");
     }
@@ -194,13 +211,18 @@ export async function preparePdf(keys: string[], limits: Limits): Promise<Prepar
     const warnings: string[] = [];
     let coverKey: string | null = null;
     for (const [index, file] of files.entries()) {
-      const page = await readFile(join(dir, file));
-      const model = await renderJpeg(page, MAX_MODEL_EDGE, 85);
+      const page = await traceStep(trace, "pdf", () => readFile(join(dir, file)));
+      const model = await traceStep(trace, "pdf", () =>
+        renderJpeg(page, MAX_MODEL_EDGE, 85),
+      );
       images.push({ data: model.toString("base64"), mime: "image/jpeg" });
       if (index === 0) {
-        const cover = await renderJpeg(page, 1600, 82);
-        coverKey = derivedKey(key, "cover", "jpg");
-        await putObject(coverKey, cover, "image/jpeg");
+        coverKey = await traceStep(trace, "upload", async () => {
+          const cover = await renderJpeg(page, 1600, 82);
+          const coverName = derivedKey(key, "cover", "jpg");
+          await putObject(coverName, cover, "image/jpeg");
+          return coverName;
+        });
       }
     }
     return {
@@ -217,11 +239,15 @@ export async function preparePdf(keys: string[], limits: Limits): Promise<Prepar
 /* ------------------------------------------------------------------- audio */
 
 /** Download audio, check its duration and make it fit the inline model limit. */
-export async function prepareAudio(keys: string[], limits: Limits): Promise<PreparedAudio> {
+export async function prepareAudio(
+  keys: string[],
+  limits: Limits,
+  trace?: StepTrace,
+): Promise<PreparedAudio> {
   const key = keys[0];
   if (!key) throw new JobFailure("invalid_source", "Es wurde keine Audiodatei übermittelt.");
 
-  const bytes = await readSource(key);
+  const bytes = await traceStep(trace, "load", () => readSource(key));
   if (bytes.byteLength > limits.maxTotalMb * MB) {
     throw new JobFailure(
       "limit_exceeded",
@@ -242,7 +268,7 @@ export async function prepareAudio(keys: string[], limits: Limits): Promise<Prep
     const inputPath = join(dir, `source.${info.extension}`);
     await writeFile(inputPath, bytes);
 
-    const duration = await probeDuration(inputPath);
+    const duration = await traceStep(trace, "convert", () => probeDuration(inputPath));
     if (duration !== null && duration > limits.maxAudioMinutes * 60) {
       throw new JobFailure(
         "limit_exceeded",
@@ -257,17 +283,19 @@ export async function prepareAudio(keys: string[], limits: Limits): Promise<Prep
     // provider; the ASR service rejects other sample rates.
     const wavPath = join(dir, "audio.wav");
     try {
-      await runOrFail(
-        "ffmpeg",
-        ["-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wavPath],
-        "Audio-Import ist nicht verfügbar: ffmpeg fehlt auf dem Server.",
-        { timeoutMs: 300_000, maxBuffer: 8 * MB },
+      await traceStep(trace, "convert", () =>
+        runOrFail(
+          "ffmpeg",
+          ["-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wavPath],
+          "Audio-Import ist nicht verfügbar: ffmpeg fehlt auf dem Server.",
+          { timeoutMs: 300_000, maxBuffer: 8 * MB },
+        ),
       );
     } catch (error) {
       if (error instanceof JobFailure) throw error;
       throw new JobFailure("extraction_failed", "Die Audiodatei konnte nicht verarbeitet werden.");
     }
-    const wav = await readFile(wavPath);
+    const wav = await traceStep(trace, "convert", () => readFile(wavPath));
     return {
       audio: { data: wav.toString("base64"), mime: "audio/wav" },
       sourceKeys: [key],

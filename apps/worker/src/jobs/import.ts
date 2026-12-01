@@ -23,12 +23,19 @@ import {
   type PreparedAudio,
 } from "../imports/media-prepare";
 import { isSocialUrl, prepareSource, type SourceMaterial } from "../imports/social";
+import { platformOf } from "../imports/platform-login";
 import { prepareVideo, prepareVideoFile, videoSignals, type VideoMaterial } from "../imports/video";
 import { SCREENSHOT_WARNING, germanWarnings } from "../imports/warnings";
 import { MediaError } from "../media";
-import { failJob, finishJob, setState, type JobRow } from "../queue";
+import { failJob, finishJob, setProgress, setState, type JobRow } from "../queue";
 import { notifyImportReady } from "./import-notify";
-import { createImportClock, msSince } from "../imports/timing";
+import {
+  JobStepTracker,
+  createImportClock,
+  msSince,
+  traceStep,
+  type StepTrace,
+} from "../imports/timing";
 import { MissingToolError, ToolError } from "../tools";
 
 const MAX_TEXT = 200_000;
@@ -44,6 +51,40 @@ type ImportPayload = {
 };
 
 const IMPORT_KINDS: ImportKind[] = ["photo", "pdf", "video", "audio", "text", "link"];
+
+/** The steps a video or social post runs through, in order. */
+function socialPlan(url: string): string[] {
+  const plan = ["meta", "captions", "audio", "sound", "video", "frames"];
+  if (platformOf(url) === "instagram") plan.push("slides");
+  plan.push("cover", "speech", "extract", "save");
+  return plan;
+}
+
+/**
+ * The named steps of one import. The plan is fixed per source so the bar has
+ * a stable total; a step that cannot run is marked skipped.
+ */
+function planFor(payload: ImportPayload): string[] {
+  switch (payload.kind) {
+    case "link":
+      return payload.url && isSocialUrl(payload.url)
+        ? socialPlan(payload.url)
+        : ["fetch", "read", "extract", "save"];
+    case "video":
+      return payload.url
+        ? socialPlan(payload.url)
+        : ["load", "sound", "frames", "cover", "speech", "extract", "save"];
+    case "photo":
+      return ["photos", "convert", "upload", "extract", "save"];
+    case "pdf":
+      return ["load", "pdf", "upload", "extract", "save"];
+    case "audio":
+      return ["load", "convert", "speech", "extract", "save"];
+    case "text":
+      return ["extract", "save"];
+  }
+}
+
 
 const SOURCE_TYPES: Record<ImportKind, SourceType> = {
   photo: "photo",
@@ -110,6 +151,7 @@ type AppliedSource = {
 async function applyVideoMaterial(
   video: VideoMaterial,
   url: string | null,
+  trace?: StepTrace,
 ): Promise<AppliedVideo> {
   const warnings = [...video.warnings];
   const caption = truncate(video.caption);
@@ -117,13 +159,16 @@ async function applyVideoMaterial(
   const subtitles = truncate(video.captions);
 
   let videoSpeech: string | null = null;
-  if (transcriber && video.audio) {
+  const audioInput = video.audio;
+  if (transcriber && audioInput) {
     try {
-      const speech = await transcriber.transcribe(video.audio);
+      const speech = await traceStep(trace, "speech", () => transcriber.transcribe(audioInput));
       videoSpeech = truncate(speech.text);
     } catch {
       warnings.push("Die Tonspur konnte nicht verschriftet werden.");
     }
+  } else {
+    trace?.skip("speech");
   }
 
   if (!video.audio && !subtitles && !caption && !authorComment && video.images.length === 0) {
@@ -171,7 +216,10 @@ async function applyVideoMaterial(
   };
 }
 
-async function applySourceMaterial(material: SourceMaterial): Promise<AppliedSource> {
+async function applySourceMaterial(
+  material: SourceMaterial,
+  trace?: StepTrace,
+): Promise<AppliedSource> {
   if (material.kind === "link") {
     return {
       extractionInput: material.link.extraction,
@@ -189,7 +237,7 @@ async function applySourceMaterial(material: SourceMaterial): Promise<AppliedSou
     };
   }
 
-  const applied = await applyVideoMaterial(material.video, material.sourceUrl);
+  const applied = await applyVideoMaterial(material.video, material.sourceUrl, trace);
   return {
     ...applied,
     jsonLdDraft: null,
@@ -202,8 +250,8 @@ async function applySourceMaterial(material: SourceMaterial): Promise<AppliedSou
   };
 }
 
-async function applyUploadedVideo(video: VideoMaterial): Promise<AppliedSource> {
-  const applied = await applyVideoMaterial(video, null);
+async function applyUploadedVideo(video: VideoMaterial, trace?: StepTrace): Promise<AppliedSource> {
+  const applied = await applyVideoMaterial(video, null, trace);
   return {
     ...applied,
     jsonLdDraft: null,
@@ -274,9 +322,14 @@ export async function runImportJob(job: JobRow): Promise<void> {
 
 async function processImport(job: JobRow): Promise<void> {
   const payload = readPayload(job);
+  const plan = planFor(payload);
   const limits = await loadLimits();
   const warnings: string[] = [];
   const clock = createImportClock(job.createdAt);
+  const tracker = new JobStepTracker((progress, fraction) =>
+    setProgress(job.id, 5 + Math.round(90 * fraction), { track: progress }),
+  );
+  tracker.setPlan(plan);
 
   // One link is read once. A known link skips fetch, download and the model.
   const cacheKey = payload.url ? sourceCacheKey(payload.url) : null;
@@ -284,6 +337,8 @@ async function processImport(job: JobRow): Promise<void> {
     const cached = await readAnalysisCache(cacheKey);
     const parsedCached = cached ? RecipeInput.safeParse(cached.draft) : null;
     if (cached && parsedCached?.success) {
+      for (const id of plan) tracker.skip(id);
+      await tracker.flush();
       await setState(job.id, "understanding", 90, { timings: clock.snapshot() });
       const cachedPatch: Record<string, unknown> = {
         draft: parsedCached.data,
@@ -296,11 +351,12 @@ async function processImport(job: JobRow): Promise<void> {
         signals: cached.signals,
         captionWeak: cached.captionWeak,
         cached: true,
-        timings: clock.finish(),
+        timings: { ...clock.finish(), steps: tracker.measured() },
       };
       if (cached.rawText) cachedPatch.rawText = cached.rawText;
       if (cached.transcript) cachedPatch.transcript = cached.transcript;
       await finishJob(job.id, "needs_review", cachedPatch);
+      await tracker.close();
       await notifyImportReady(job, parsedCached.data.title);
       logger.info(
         { jobId: job.id, kind: job.kind, state: "needs_review", cached: true, timings: clock.timings },
@@ -343,7 +399,7 @@ async function processImport(job: JobRow): Promise<void> {
 
   switch (payload.kind) {
     case "photo": {
-      const prepared = await preparePhotos(payload.keys, limits);
+      const prepared = await preparePhotos(payload.keys, limits, tracker);
       extractionInput = { images: prepared.images };
       imageKeys = prepared.imageKeys;
       sourceKeys = prepared.sourceKeys;
@@ -351,7 +407,7 @@ async function processImport(job: JobRow): Promise<void> {
       break;
     }
     case "pdf": {
-      const prepared = await preparePdf(payload.keys, limits);
+      const prepared = await preparePdf(payload.keys, limits, tracker);
       extractionInput = { images: prepared.images };
       imageKeys = prepared.imageKeys;
       sourceKeys = prepared.sourceKeys;
@@ -359,29 +415,36 @@ async function processImport(job: JobRow): Promise<void> {
       break;
     }
     case "audio": {
-      audio = await prepareAudio(payload.keys, limits);
+      audio = await prepareAudio(payload.keys, limits, tracker);
       sourceKeys = audio.sourceKeys;
       warnings.push(...audio.warnings);
       break;
     }
     case "video": {
       if (payload.url && isSocialUrl(payload.url)) {
-        assignSource(await applySourceMaterial(await prepareSource(payload.url, limits)));
+        assignSource(
+          await applySourceMaterial(await prepareSource(payload.url, limits, tracker), tracker),
+        );
       } else if (payload.url) {
         await assertPublicUrl(payload.url);
-        const video = await prepareVideo(payload.url, limits);
+        const video = await prepareVideo(payload.url, limits, tracker);
         assignSource(
-          await applySourceMaterial({
-            kind: "video",
-            video,
-            sourceUrl: payload.url,
-            signals: videoSignals(video),
-            warnings: [],
-            captionWeak: false,
-          }),
+          await applySourceMaterial(
+            {
+              kind: "video",
+              video,
+              sourceUrl: payload.url,
+              signals: videoSignals(video),
+              warnings: [],
+              captionWeak: false,
+            },
+            tracker,
+          ),
         );
       } else if (payload.keys.length > 0) {
-        assignSource(await applyUploadedVideo(await prepareVideoFile(payload.keys, limits)));
+        assignSource(
+          await applyUploadedVideo(await prepareVideoFile(payload.keys, limits, tracker), tracker),
+        );
       } else {
         throw new JobFailure("invalid_source", "Es wurde kein Video übermittelt.");
       }
@@ -389,7 +452,9 @@ async function processImport(job: JobRow): Promise<void> {
     }
     case "link": {
       if (!payload.url) throw new JobFailure("invalid_source", "Es wurde keine Adresse übermittelt.");
-      assignSource(await applySourceMaterial(await prepareSource(payload.url, limits)));
+      assignSource(
+        await applySourceMaterial(await prepareSource(payload.url, limits, tracker), tracker),
+      );
       break;
     }
     case "text": {
@@ -414,15 +479,16 @@ async function processImport(job: JobRow): Promise<void> {
 
   if (jsonLdDraft) {
     draftRaw = jsonLdDraft;
+    tracker.skip("extract");
     await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
   } else {
     await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
     const provider = createProvider();
 
     if (audio) {
-      const transcription = transcriber
-        ? await transcriber.transcribe(audio.audio)
-        : await provider.transcribe(audio.audio);
+      const transcription = await tracker.run("speech", () =>
+        transcriber ? transcriber.transcribe(audio.audio) : provider.transcribe(audio.audio),
+      );
       transcript = truncate(transcription.text);
       if (!transcript) {
         throw new JobFailure(
@@ -431,15 +497,21 @@ async function processImport(job: JobRow): Promise<void> {
         );
       }
       extractionInput = { text: transcript };
+    } else {
+      tracker.skip("speech");
     }
 
     if (!extractionInput) {
       throw new JobFailure("invalid_source", "Es lagen keine Daten für die Rezept-Erkennung vor.");
     }
+    const input = extractionInput;
 
-    const aiStartedAt = Date.now();
-    const result = await provider.extractRecipe(extractionInput);
-    clock.span("aiMs", msSince(aiStartedAt));
+    const result = await tracker.run("extract", async () => {
+      const aiStartedAt = Date.now();
+      const extracted = await provider.extractRecipe(input);
+      clock.span("aiMs", msSince(aiStartedAt));
+      return extracted;
+    });
     draftRaw = result.draft;
     providerWarnings = result.warnings;
     resultTranscript = truncate(result.transcript);
@@ -450,27 +522,30 @@ async function processImport(job: JobRow): Promise<void> {
 
   // The spoken word is a source too: a temperature said in the video must
   // reach the detector even when no step repeats it.
-  const normalized = normalizeDraft({
-    ...(draftRaw as RawDraft),
-    transcript: transcript ?? resultTranscript ?? (draftRaw as RawDraft).transcript,
-  });
-  const recipe: RecipeInputType = {
-    ...normalized.recipe,
-    sourceType,
-    sourceUrl: sourceUrl ?? normalized.recipe.sourceUrl ?? null,
-    rawText: truncate(rawText ?? normalized.recipe.rawText),
-    transcript: truncate(transcript ?? resultTranscript ?? normalized.recipe.transcript),
-    originalLang: truncate(normalized.sourceLang ?? resultSourceLang, 16),
-  };
+  const { normalized, parsed } = await tracker.run("save", () => {
+    const normalized = normalizeDraft({
+      ...(draftRaw as RawDraft),
+      transcript: transcript ?? resultTranscript ?? (draftRaw as RawDraft).transcript,
+    });
+    const recipe: RecipeInputType = {
+      ...normalized.recipe,
+      sourceType,
+      sourceUrl: sourceUrl ?? normalized.recipe.sourceUrl ?? null,
+      rawText: truncate(rawText ?? normalized.recipe.rawText),
+      transcript: truncate(transcript ?? resultTranscript ?? normalized.recipe.transcript),
+      originalLang: truncate(normalized.sourceLang ?? resultSourceLang, 16),
+    };
 
-  const parsed = RecipeInput.safeParse(recipe);
-  if (!parsed.success) {
-    logger.warn(
-      { jobId: job.id, issues: parsed.error.issues.map((issue) => issue.path.join(".")) },
-      "draft_schema_invalid",
-    );
-    throw new JobFailure("extraction_failed", "Das erkannte Rezept konnte nicht gespeichert werden.");
-  }
+    const parsed = RecipeInput.safeParse(recipe);
+    if (!parsed.success) {
+      logger.warn(
+        { jobId: job.id, issues: parsed.error.issues.map((issue) => issue.path.join(".")) },
+        "draft_schema_invalid",
+      );
+      throw new JobFailure("extraction_failed", "Das erkannte Rezept konnte nicht gespeichert werden.");
+    }
+    return { normalized, parsed };
+  });
 
   const allWarnings = germanWarnings([...warnings, ...providerWarnings, ...normalized.warnings]);
   if (normalized.asksForScreenshot && !allWarnings.includes(SCREENSHOT_WARNING)) {
@@ -511,7 +586,10 @@ async function processImport(job: JobRow): Promise<void> {
   }
 
   const timings = clock.finish();
+  timings.steps = tracker.measured();
+  await tracker.flush();
   await finishJob(job.id, "needs_review", { ...patch, timings });
+  await tracker.close();
   const notifyStartedAt = Date.now();
   await notifyImportReady(job, parsed.data.title);
   clock.span("notifyMs", msSince(notifyStartedAt));

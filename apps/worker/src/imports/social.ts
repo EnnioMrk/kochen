@@ -5,6 +5,7 @@ import { prepareLink, type LinkMaterial } from "./link";
 import { platformOf, type PlatformName } from "./platform-login";
 import { instagramPostUrl } from "./public-video";
 import { prepareVideo, videoSignals, type VideoMaterial } from "./video";
+import type { StepTrace } from "./timing";
 
 export type SourceMaterial =
   | {
@@ -170,11 +171,15 @@ async function resolveInstagramShare(url: string): Promise<string> {
  * starts with the public caption and the media. When the caption is thin and
  * contains a recipe link, the linked page wins: it has structured data.
  */
-export async function prepareSource(inputUrl: string, limits: Limits): Promise<SourceMaterial> {
+export async function prepareSource(
+  inputUrl: string,
+  limits: Limits,
+  trace?: StepTrace,
+): Promise<SourceMaterial> {
   const resolved = await resolveInstagramShare(inputUrl);
   const platform = platformOf(resolved);
   if (!platform) {
-    const link = await prepareLink(resolved);
+    const link = await prepareLink(resolved, trace);
     return {
       kind: "link",
       link,
@@ -196,7 +201,7 @@ export async function prepareSource(inputUrl: string, limits: Limits): Promise<S
   const url = platform === "instagram" ? (instagramPostUrl(resolved) ?? resolved) : resolved;
 
   await assertPublicUrl(url);
-  const video = await prepareVideo(url, limits);
+  const video = await prepareVideo(url, limits, trace);
   const caption = [video.caption, video.authorComment].filter(Boolean).join("\n").trim();
   const shape = captionShape(caption);
   const signals = videoSignals(video);
@@ -208,7 +213,7 @@ export async function prepareSource(inputUrl: string, limits: Limits): Promise<S
       const candidate = recipeUrls(caption)[0];
       if (candidate) {
         try {
-          const link = await prepareLink(candidate);
+          const link = await prepareLink(candidate, trace);
           if (link.jsonLd || link.extraction) {
             return {
               kind: "link",
