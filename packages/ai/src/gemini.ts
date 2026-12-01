@@ -4,6 +4,7 @@ import {
   AiExtractionError,
   AiUnavailableError,
   RECIPE_JSON_SHAPE,
+  TAG_RULES,
   dataFence,
   type AiProvider,
   type AnswerInput,
@@ -177,6 +178,8 @@ export class GeminiProvider implements AiProvider {
     const raw = await this.json<{ existing?: string[]; newTags?: string[]; category?: string | null }>(
       this.textModel,
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
+${TAG_RULES}
+Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
 Antworte als JSON: {"existing": string[], "newTags": string[], "category": string|null}.`,
       [
         {
@@ -348,6 +351,8 @@ class OpenAiProvider implements AiProvider {
   async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: string[]; category: string | null }> {
     const raw = await this.json<{ existing?: string[]; newTags?: string[]; category?: string | null }>(
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
+${TAG_RULES}
+Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
 Antworte als JSON: {"existing": string[], "newTags": string[], "category": string|null}.`,
       [
         dataFence(

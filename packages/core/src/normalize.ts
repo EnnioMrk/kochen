@@ -229,6 +229,44 @@ function normalizeStep(raw: unknown, position: number): RecipeStep | null {
 
 const MAX_INGREDIENTS = 200;
 const MAX_STEPS = 100;
+const MAX_TAGS = 8;
+
+/** Fold one word so a tag can be compared with an ingredient name. */
+function foldWord(word: string): string {
+  return word
+    .toLowerCase()
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ß/g, "ss")
+    .replace(/(en|er|es|e|n|s)$/, "");
+}
+
+function words(value: string): string[] {
+  return value.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+/**
+ * Tags name the place of a dish, never an ingredient.
+ * A tag made only of words from one ingredient line carries no meaning, so it drops.
+ * Kept tags lose duplicates, and the list stays short.
+ */
+export function cleanTags(raw: unknown, ingredientNames: string[]): string[] {
+  const ingredientWords = new Set(
+    ingredientNames.flatMap((name) => words(name).map(foldWord)).filter((word) => word.length >= 3),
+  );
+  const tags: string[] = [];
+  for (const entry of asArray(raw)) {
+    if (typeof entry !== "string") continue;
+    const tag = entry.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 60);
+    if (!tag || tags.includes(tag)) continue;
+    const tagWords = words(tag);
+    if (tagWords.length > 0 && tagWords.every((word) => ingredientWords.has(foldWord(word)))) continue;
+    tags.push(tag);
+    if (tags.length >= MAX_TAGS) break;
+  }
+  return tags;
+}
 
 /**
  * Turn one loose AI or user draft into the fixed recipe shape.
@@ -275,12 +313,7 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     transcript ?? "",
   );
 
-  const tags = [...new Set(
-    asArray(raw.tags)
-      .map((tag) => (typeof tag === "string" ? tag.trim().toLowerCase() : ""))
-      .filter(Boolean)
-      .slice(0, 30),
-  )];
+  const tags = cleanTags(raw.tags, orderedIngredients.map((item) => item.name));
 
   const sourceLang = typeof raw.sourceLang === "string" ? raw.sourceLang.slice(0, 16) : null;
   const asksForScreenshot = orderedIngredients.length === 0 && steps.length === 0;

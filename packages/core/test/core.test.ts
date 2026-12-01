@@ -317,6 +317,28 @@ describe("normalize", () => {
     expect(result.recipe.ingredients.map((i) => i.position)).toEqual([0, 1]);
     expect(result.recipe.steps.map((s) => s.position)).toEqual([0, 1]);
   });
+
+  it("drops a tag that only repeats an ingredient", () => {
+    const result = normalizeDraft({
+      title: "Ofengemüse",
+      ingredients: ["2 Tomaten", "1 Zwiebel", "200 g Kürbis"],
+      steps: ["Alles backen."],
+      tags: ["tomatEN", "zwiebel", "kürbis", "hauptgericht", "ofengemüse"],
+    });
+    expect(result.recipe.tagNames).toEqual(["hauptgericht", "ofengemüse"]);
+  });
+
+  it("keeps tags short, unique and lowercase", () => {
+    const result = normalizeDraft({
+      title: "X",
+      ingredients: ["Mehl"],
+      steps: ["Backen."],
+      tags: [" Herbst ", "herbst", "beilage", "", 7, ...Array.from({ length: 12 }, (_, i) => `tag-${i}`)],
+    });
+    expect(result.recipe.tagNames[0]).toBe("herbst");
+    expect(result.recipe.tagNames).toHaveLength(8);
+    expect(new Set(result.recipe.tagNames).size).toBe(8);
+  });
 });
 
 describe("import quality", () => {

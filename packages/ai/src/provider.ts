@@ -88,6 +88,25 @@ const SHAPE_JSON = `{
   "sourceLang": string
 }`;
 
+/**
+ * Tag taxonomy: genera first, then the differentia inside a genus.
+ * An ingredient never becomes a tag, so no tag repeats the shopping list.
+ */
+export const TAG_RULES = `- Ein Tag ordnet das Gericht ein, er beschreibt nicht seinen Inhalt.
+- Erlaubte Gattungen (genus). Wähle in einer Gattung nur, was dieses Rezept wirklich unterscheidet:
+  - Ernährungsform: was das Gericht auslässt oder worauf es aufbaut
+  - Speisenart: die Rolle im Menü (Hauptgericht, Beilage, Dessert, Frühstück, Snack, Getränk, Soße, Gebäck)
+  - Küche: Herkunft oder Stilrichtung
+  - Anlass: Alltag, Vorbereitung, Fest, Gäste
+  - Aufwand: Zeit, Technik, Anzahl der Töpfe
+  - Saison: Jahreszeit oder Erntefenster
+  - Haltbarkeit: einfrieren, Vorrat, schneller Verbrauch
+- In jeder Gattung nennst du die unterscheidende Eigenschaft (differentia). Eine Untereigenschaft (sub-differentia) nur, wenn sie zusätzlich trennt, etwa Gattung → Eigenschaft → Feinheit.
+- Keine Gattung erfinden.
+- Nie eine Zutat, ein einzelnes Lebensmittel, eine Marke, ein Gerät, eine Menge oder ein Nährwert als Tag.
+- Nie den Rezepttitel als Tag wiederholen. Ein Tag = eine Eigenschaft.
+- 3 bis 8 Tags, klein geschrieben, deutsch, ohne Doppelung.`;
+
 /** Rules both providers get. */
 export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nennt. Sonst keine Einheit erfinden.
 - Eine reine Anzahl ohne genannte Einheit ist "stueck" (z. B. "2 Äpfel").
@@ -103,5 +122,7 @@ export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nen
  * prompt text without a second constant to keep in sync.
  */
 export const RECIPE_JSON_SHAPE = `${SHAPE_JSON}
+- Für "tags" gelten diese Regeln:
+${TAG_RULES}
 ${EXTRACTION_RULES}`;
 

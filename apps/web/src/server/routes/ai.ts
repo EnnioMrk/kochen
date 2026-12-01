@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { AiQuestion } from "@rezeptor/contracts";
+import { cleanTags } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { aiCall, rateLimit } from "../ai";
@@ -74,7 +75,7 @@ ai.post("/suggest-tags", async (c) => {
       label,
       usage: 0,
     })),
-    newTags: result.newTags,
+    newTags: cleanTags(result.newTags, detail.ingredients.map((item) => item.name)),
     category: result.category,
   });
 });
