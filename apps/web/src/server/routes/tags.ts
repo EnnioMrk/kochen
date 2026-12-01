@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { CategoryInput } from "@rezeptor/contracts";
-import { slugifyTag } from "@rezeptor/core";
+import { TAG_GENERA, slugifyTag, tagGenusLabel } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { conflict, forbidden, notFound, ok } from "../errors";
@@ -11,6 +11,24 @@ import { body, idParam } from "../validate";
 
 export const tags = new Hono<AppEnv>();
 tags.use("*", requireUser);
+
+/**
+ * Tags come back with the theme they belong to. The page shows that theme as a
+ * plain word, so a member reads "Küche" beside the tag and not a code.
+ */
+type TagRow = { slug: string; label: string; usage: number; genus: string | null };
+type TagWithTheme = TagRow & { theme: string | null };
+
+function withTheme(rows: TagRow[]): TagWithTheme[] {
+  const order = new Map<string, number>(TAG_GENERA.map((genus, index) => [genus.id, index]));
+  return rows
+    .map((row) => ({ ...row, theme: row.genus ? tagGenusLabel(row.genus) : null }))
+    .sort((a, b) => {
+      const left = a.genus ? (order.get(a.genus) ?? 99) : 99;
+      const right = b.genus ? (order.get(b.genus) ?? 99) : 99;
+      return left - right || b.usage - a.usage || a.label.localeCompare(b.label, "de");
+    });
+}
 
 tags.get("/tags", async (c) => {
   const q = (c.req.query("q") ?? "").trim().toLowerCase();
@@ -28,8 +46,8 @@ tags.get("/tags", async (c) => {
     const match = q
       ? sql`and (t.slug like ${`%${q}%`} or t.label ilike ${`%${q}%`} or similarity(t.label, ${q}) > 0.35)`
       : sql``;
-    const scoped = await sql<{ slug: string; label: string; usage: number }[]>`
-      select t.slug, t.label, count(rt.recipe_id)::int as usage
+    const scoped = await sql<TagRow[]>`
+      select t.slug, t.label, t.genus, count(rt.recipe_id)::int as usage
       from tags t
       join recipe_tags rt on rt.tag_id = t.id
       join recipes r on r.id = rt.recipe_id
@@ -38,22 +56,22 @@ tags.get("/tags", async (c) => {
       order by usage desc, t.label
       limit 60
     `;
-    return ok(c, scoped);
+    return ok(c, withTheme(scoped));
   }
 
   const rows = q
-    ? await sql<{ slug: string; label: string; usage: number }[]>`
-        select t.slug, t.label, count(rt.recipe_id)::int as usage
+    ? await sql<TagRow[]>`
+        select t.slug, t.label, t.genus, count(rt.recipe_id)::int as usage
         from tags t left join recipe_tags rt on rt.tag_id = t.id
         where t.slug like ${`%${q}%`} or t.label ilike ${`%${q}%`} or similarity(t.label, ${q}) > 0.35
         group by t.id order by usage desc, t.label limit 50
       `
-    : await sql<{ slug: string; label: string; usage: number }[]>`
-        select t.slug, t.label, count(rt.recipe_id)::int as usage
+    : await sql<TagRow[]>`
+        select t.slug, t.label, t.genus, count(rt.recipe_id)::int as usage
         from tags t left join recipe_tags rt on rt.tag_id = t.id
         group by t.id order by usage desc, t.label limit 200
       `;
-  return ok(c, rows);
+  return ok(c, withTheme(rows));
 });
 
 tags.post("/tags", async (c) => {

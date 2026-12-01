@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { RecipeSummary, Tag } from "@rezeptor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Archive, BookOpen, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
@@ -7,6 +7,12 @@ import { api, qk } from "../lib/api";
 import { cn, errorText, plural } from "../lib/utils";
 import { Button, EmptyState, PageHeader } from "../components/ui";
 import { RecipeCard, RecipeCardSkeleton } from "../components/recipes/RecipeCard";
+
+/** A tag with the theme it belongs to. The theme is a plain word: "Küche", "Anlass". */
+type ListedTag = Tag & { theme?: string | null };
+
+const OTHER_THEME = "Weitere";
+const THEMES_AT_FIRST = 4;
 
 const linkButton =
   "tap inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30";
@@ -35,8 +41,24 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
   });
 
   const items = list.data?.items ?? [];
-  const visibleTags = (tags.data ?? []).slice(0, 14);
   const filtered = selectedTags.length > 0 || archived;
+
+  const allTags = (tags.data ?? []) as ListedTag[];
+  // The order from the server already follows the themes.
+  const themes = useMemo(() => {
+    const groups = new Map<string, ListedTag[]>();
+    for (const tag of allTags) {
+      const theme = tag.theme ?? OTHER_THEME;
+      const list = groups.get(theme) ?? [];
+      list.push(tag);
+      groups.set(theme, list);
+    }
+    return [...groups.entries()];
+  }, [allTags]);
+  const [showAllThemes, setShowAllThemes] = useState(false);
+  const shownThemes = showAllThemes ? themes : themes.slice(0, THEMES_AT_FIRST);
+  const hiddenThemeCount = Math.max(0, themes.length - shownThemes.length);
+  const selected = allTags.filter((tag) => selectedTags.includes(tag.slug));
 
   const toggleTag = (slug: string) => {
     setSelectedTags((current) =>
@@ -74,41 +96,59 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
         }
       />
 
-      <div className="no-scrollbar scroll-fade -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
-        <span className="mr-1 inline-flex shrink-0 items-center gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-ink-soft">
-          <SlidersHorizontal className="size-3.5" />
-          Tags
-        </span>
-        {visibleTags.length === 0 && (
-          <span className="shrink-0 text-xs text-ink-soft">Noch keine Tags.</span>
-        )}
-        {visibleTags.map((tag) => {
-          const active = selectedTags.includes(tag.slug);
-          return (
-            <button
-              key={tag.slug}
-              type="button"
-              aria-pressed={active}
-              onClick={() => toggleTag(tag.slug)}
-              className={cn(
-                "tap tap-target min-h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition",
-                active
-                  ? "border-ink bg-ink text-on-ink"
-                  : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
-              )}
-            >
-              {tag.label}
-            </button>
-          );
-        })}
-        {selectedTags.length > 0 && (
+      <div className="rounded-2xl border border-line bg-surface/60 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-ink-soft">
+            <SlidersHorizontal className="size-3.5" />
+            Nach Themen filtern
+          </p>
+          {selected.length > 0 && (
+            <Button variant="ghost" size="sm" className="text-xs" onClick={() => setSelectedTags([])}>
+              Filter zurücksetzen
+            </Button>
+          )}
+        </div>
+
+        {allTags.length === 0 && <p className="mt-2 text-xs text-ink-soft">Noch keine Tags.</p>}
+
+        <div className="mt-2 space-y-2.5">
+          {shownThemes.map(([theme, list]) => (
+            <div key={theme} className="grid gap-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-start">
+              <p className="pt-1 text-xs font-medium text-ink-soft">{theme}</p>
+              <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+                {list.map((tag) => {
+                  const active = selectedTags.includes(tag.slug);
+                  return (
+                    <button
+                      key={tag.slug}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleTag(tag.slug)}
+                      className={cn(
+                        "tap tap-target min-h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium transition",
+                        active
+                          ? "border-ink bg-ink text-on-ink"
+                          : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
+                      )}
+                    >
+                      {tag.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {(hiddenThemeCount > 0 || showAllThemes) && (
           <Button
             variant="ghost"
             size="sm"
-            className="shrink-0 text-xs"
-            onClick={() => setSelectedTags([])}
+            className="mt-2 text-xs"
+            aria-expanded={showAllThemes}
+            onClick={() => setShowAllThemes((current) => !current)}
           >
-            Filter zurücksetzen
+            {showAllThemes ? "Weniger Themen" : `Alle Themen (${themes.length})`}
           </Button>
         )}
       </div>

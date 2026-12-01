@@ -5,9 +5,8 @@
  * No example values live here: the model must find the words itself.
  */
 export const TAG_GENERA = [
-  { id: "anlass", label: "Anlass", meaning: "warum das Gericht auf den Tisch kommt" },
+  { id: "anlass", label: "Anlass", meaning: "warum das Gericht auf dem Tisch steht" },
   { id: "aufwand", label: "Aufwand", meaning: "Zeit und Arbeit, die das Kochen kostet" },
-  { id: "schwierigkeit", label: "Schwierigkeit", meaning: "das Können, das der Kochende braucht" },
   { id: "speisenart", label: "Speisenart", meaning: "die Rolle im Menü" },
   { id: "gerichtform", label: "Gerichtform", meaning: "die Gestalt des fertigen Gerichts" },
   { id: "kueche", label: "Küche", meaning: "die Herkunft des Rezepts" },
@@ -70,6 +69,7 @@ export function tagRulesText(): string {
     "- Erlaubte Gattungen (genus). Jeder Tag nennt genau eine davon:",
     ...TAG_GENERA.map((genus) => `  - ${genus.label}: ${genus.meaning}`),
     "- In einer Gattung nennst du die unterscheidende Eigenschaft (differentia). Eine Untereigenschaft (sub-differentia) nur, wenn sie zusätzlich trennt.",
+    "- Prüfe jeden Tag gegen alle Gattungen: beschreibt das Wort auch eine andere Gattung, dann beschreibt es keine von beiden. Wähle ein Wort, das nur zu seiner Gattung passt.",
     "- Keine Gattung erfinden. Kein Tag ohne Gattung.",
     "- Nie eine Zutat, ein einzelnes Lebensmittel, ein Markenname, eine Menge oder ein Nährwert als Tag.",
     "- Nie den Rezepttitel als Tag wiederholen. Ein Tag = eine Eigenschaft.",

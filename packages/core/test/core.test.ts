@@ -373,7 +373,14 @@ describe("tag genera", () => {
     expect(tagGenus("Anlass")).toBe("anlass");
     expect(tagGenus("  garmethode ")).toBe("garmethode");
     expect(tagGenus("zutat")).toBeNull();
-    expect(TAG_GENERA.length).toBeGreaterThan(10);
+    expect(TAG_GENERA.length).toBeGreaterThan(9);
+  });
+
+  it("keeps one genus per question", () => {
+    const labels = TAG_GENERA.map((genus) => genus.label.toLowerCase());
+    expect(new Set(labels).size).toBe(labels.length);
+    // Schwierigkeit duplicated Aufwand and is gone.
+    expect(tagGenus("schwierigkeit")).toBeNull();
   });
 
   it("writes the rules without an example value", () => {

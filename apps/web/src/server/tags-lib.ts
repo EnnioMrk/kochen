@@ -6,7 +6,8 @@ type Tx = postgres.TransactionSql<Record<string, unknown>>;
 /**
  * Tag reuse: a new tag appears only when no old tag fits.
  * Inside the same genus a loose similarity (0.45) reuses the row, because both
- * tags answer the same question. Across genera only the same slug does.
+ * tags answer the same question, and so does one label that contains the other
+ * ("gering" and "geringer aufwand"). Across genera only the same slug does.
  */
 export async function resolveTag(
   tx: Tx,
@@ -15,12 +16,15 @@ export async function resolveTag(
 ): Promise<{ id: string; slug: string; label: string; genus: string | null }> {
   const slug = slugifyTag(name);
   if (!slug) throw new Error("empty_tag");
+  const label = name.trim();
   const existing = await tx<{ id: string; slug: string; label: string; genus: string | null }[]>`
     select id, slug, label, genus from tags
     where (slug = ${slug} and (${genus}::text is null or genus = ${genus} or genus is null))
-       or (${genus}::text is not null and genus = ${genus} and similarity(label, ${name.trim()}) > 0.45)
-       or similarity(label, ${name.trim()}) > 0.85
-    order by (slug = ${slug}) desc, (genus = ${genus}) desc nulls last, similarity(label, ${name.trim()}) desc
+       or (${genus}::text is not null and genus = ${genus} and similarity(label, ${label}) > 0.45)
+       or (${genus}::text is not null and genus = ${genus} and least(length(label), length(${label})) >= 5
+           and (label ilike ${"%" + label + "%"} or ${label} ilike '%' || label || '%'))
+       or similarity(label, ${label}) > 0.85
+    order by (slug = ${slug}) desc, (genus = ${genus}) desc nulls last, similarity(label, ${label}) desc
     limit 1
   `;
   const found = existing[0];
