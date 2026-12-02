@@ -368,6 +368,12 @@ imports.get("/:id", async (c) => {
   `;
   const job = rows[0];
   if (!job) throw notFound();
+  // The review page polls this route, so a write here is the heartbeat that
+  // says "this import is on screen right now". It costs one row by key.
+  await sql`
+    update jobs set viewed_at = now()
+    where id = ${job.id} and (viewed_at is null or viewed_at < now() - interval '3 seconds')
+  `;
   const earlier = await sql<{ count: number }[]>`
     select count(*)::int as count from jobs
     where user_id = ${user.id} and created_at < ${job.createdAt}
