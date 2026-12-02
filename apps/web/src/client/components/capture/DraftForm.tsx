@@ -290,12 +290,12 @@ export function DraftForm({
   // offer, so nothing is lost and the member can put it back with one tap.
   const themeGroups = useMemo(() => groupTags(form.tags, form.tagIdeas), [form.tags, form.tagIdeas]);
   const [tagDrafts, setTagDrafts] = useState<Record<string, string>>({});
-  const [newTagTheme, setNewTagTheme] = useState<string>(TAG_GENERA[0]?.id ?? "");
+  const [newTagTheme, setNewTagTheme] = useState("");
   const [newTagName, setNewTagName] = useState("");
 
   const addTag = (theme: string, raw: string) => {
     const name = raw.trim().slice(0, 60);
-    if (!name) return;
+    if (!name || !theme) return;
     setForm((current) => {
       if (current.tags.some((tag) => tag.name.toLowerCase() === name.toLowerCase())) return current;
       if (current.tags.length >= 30) return current;
@@ -672,27 +672,38 @@ export function DraftForm({
           }}
         >
           <span className="text-xs text-ink-soft">Neuer Tag</span>
-          <Select
-            value={newTagTheme}
-            aria-label="Thema für den neuen Tag"
-            onChange={(event) => setNewTagTheme(event.target.value)}
-            className="h-8 w-auto text-xs"
-          >
-            {TAG_GENERA.map((genus) => (
-              <option key={genus.id} value={genus.id}>
-                {genus.label}
+          <div className="w-36 shrink-0">
+            <Select
+              value={newTagTheme}
+              aria-label="Thema für den neuen Tag"
+              onChange={(event) => setNewTagTheme(event.target.value)}
+              className="h-8 px-2.5 py-0 text-xs leading-none"
+            >
+              <option value="" disabled>
+                Thema wählen
               </option>
-            ))}
-          </Select>
+              {TAG_GENERA.map((genus) => (
+                <option key={genus.id} value={genus.id}>
+                  {genus.label}
+                </option>
+              ))}
+            </Select>
+          </div>
           <Input
             value={newTagName}
             maxLength={60}
             aria-label="Name des neuen Tags"
             placeholder="Tag"
             onChange={(event) => setNewTagName(event.target.value)}
-            className="h-8 min-w-32 flex-1 text-xs"
+            className="h-8 min-w-32 flex-1 px-2.5 py-0 text-xs"
           />
-          <Button type="submit" variant="secondary" size="sm" className="text-xs" disabled={!newTagName.trim()}>
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            className="text-xs"
+            disabled={!newTagName.trim() || !newTagTheme}
+          >
             Hinzufügen
           </Button>
         </form>
