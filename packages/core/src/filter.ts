@@ -20,6 +20,8 @@ export type FilterContext = {
   knownCategories: string[];
   /** The recipe the wish called similar, already resolved by the caller. */
   similarToId?: string | null;
+  /** Its own feature weight, so the similarity score lands between 0 and 1. */
+  similarityScale?: number | null;
 };
 
 export type CompiledFilter = {
@@ -194,15 +196,18 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     }
     if (node.ingredient) return ingredientCond(node.ingredient);
     if (node.text) return textCond(node.text);
-    return "false";
+    throw new FilterValidationError("empty_leaf");
   };
   if (dsl.logic) where.push(nodeSql(dsl.logic, 0));
 
   // A similar wish ranks by how much the recipe shares with the named one.
+  // The score is the share of the named recipe's features this one repeats:
+  // shared tags (weight 3) plus shared ingredients, divided by its own total.
+  const similarScale = Math.max(1, ctx.similarityScale ?? 1);
   const similarScore =
     dsl.similarTo && ctx.similarToId
-      ? `((select count(*) from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(ctx.similarToId)}::uuid) * 3
-          + (select count(*) from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(ctx.similarToId)}::uuid))`
+      ? `least(1.0, ((select count(*) from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(ctx.similarToId)}::uuid) * 3
+          + (select count(*) from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(ctx.similarToId)}::uuid))::numeric / ${p(similarScale)}::numeric)`
       : null;
   const similarOrder = similarScore ? `${similarScore} desc` : null;
 
@@ -223,6 +228,122 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     whereSql,
     orderBy: sort,
     scoreSql: similarOrder ? similarScore : null,
+  };
+}
+
+export type FilterProblem = { code: string; message: string };
+
+/** Checks that need the viewer's world: tags, categories, persons, a recipe. */
+export function validateFilter(dsl: FilterDsl, ctx: FilterContext): FilterProblem[] {
+  const problems: FilterProblem[] = [];
+  const knownTags = new Set(ctx.knownTags.map((tag) => tag.toLowerCase()));
+  const knownCategories = new Set(ctx.knownCategories.map((category) => category.toLowerCase()));
+  const knownPersons = new Set(Object.keys(ctx.persons).map((person) => person.toLowerCase()));
+
+  const tag = (name: string) => {
+    if (!knownTags.has(name.toLowerCase())) {
+      problems.push({ code: "unknown_tag", message: `Der Tag "${name}" existiert nicht. Nimm einen Tag aus der Liste oder ein Blatt ingredient oder text.` });
+    }
+  };
+  const category = (name: string) => {
+    if (!knownCategories.has(name.toLowerCase())) {
+      problems.push({ code: "unknown_category", message: `Die Kategorie "${name}" existiert nicht.` });
+    }
+  };
+  const person = (name: string) => {
+    const key = name.toLowerCase();
+    if (key !== "me" && key !== "ich" && !knownPersons.has(key)) {
+      problems.push({ code: "unknown_person", message: `Die Person "${name}" ist nicht bekannt.` });
+    }
+  };
+
+  for (const name of [...dsl.tagsAll, ...dsl.tagsAny, ...dsl.tagsNone]) tag(name);
+  for (const name of dsl.categories) category(name);
+  for (const rating of dsl.ratings) person(rating.person);
+  for (const name of dsl.cookedBy) person(name);
+  for (const name of dsl.neverCookedBy) person(name);
+  for (const name of dsl.authors) person(name);
+  if (dsl.similarTo && !ctx.similarToId) {
+    problems.push({ code: "unknown_recipe", message: `Das Rezept "${dsl.similarTo}" wurde nicht gefunden.` });
+  }
+
+  let nodes = 0;
+  const walk = (node: FilterNode, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      problems.push({ code: "filter_too_complex", message: `Der Filter hat zu viele Bedingungen (höchstens ${MAX_NODES}).` });
+      return;
+    }
+    if (depth > MAX_DEPTH) {
+      problems.push({ code: "filter_too_deep", message: `Der Filter ist zu tief verschachtelt (höchstens ${MAX_DEPTH} Ebenen).` });
+      return;
+    }
+    if ("not" in node) return walk(node.not, depth + 1);
+    if ("and" in node) {
+      if (node.and.length === 0) problems.push({ code: "empty_node", message: "Ein und-Knoten ist leer." });
+      node.and.forEach((child) => walk(child, depth + 1));
+      return;
+    }
+    if ("or" in node) {
+      if (node.or.length === 0) problems.push({ code: "empty_node", message: "Ein oder-Knoten ist leer." });
+      node.or.forEach((child) => walk(child, depth + 1));
+      return;
+    }
+    if (node.tag) tag(node.tag);
+    if (node.category) category(node.category);
+    if (!node.tag && !node.category && !node.ingredient && !node.text) {
+      problems.push({ code: "empty_leaf", message: "Ein Blatt nennt keinen Wert." });
+    }
+  };
+  if (dsl.logic) walk(dsl.logic, 0);
+
+  return problems;
+}
+
+/**
+ * The last resort: drop every leaf the viewer's world does not know, and any
+ * person that cannot be resolved, so one bad word cannot kill a good wish.
+ */
+export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext): FilterDsl {
+  const knownTags = new Set(ctx.knownTags.map((tag) => tag.toLowerCase()));
+  const knownCategories = new Set(ctx.knownCategories.map((category) => category.toLowerCase()));
+  const prune = (node: FilterNode): FilterNode | null => {
+    if ("not" in node) {
+      const child = prune(node.not);
+      // A not around nothing would match the whole library.
+      return child ? { not: child } : null;
+    }
+    if ("and" in node) {
+      const children = node.and.map(prune).filter((child): child is FilterNode => child !== null);
+      if (children.length === 0) return null;
+      return children.length === 1 ? (children[0] as FilterNode) : { and: children };
+    }
+    if ("or" in node) {
+      const children = node.or.map(prune).filter((child): child is FilterNode => child !== null);
+      if (children.length === 0) return null;
+      return children.length === 1 ? (children[0] as FilterNode) : { or: children };
+    }
+    if (node.tag && !knownTags.has(node.tag.toLowerCase())) return node.ingredient || node.text ? node : null;
+    if (node.category && !knownCategories.has(node.category.toLowerCase())) return node.ingredient || node.text ? node : null;
+    return node;
+  };
+  const inTree = prune;
+  const resolve = (name: string): boolean => {
+    const key = name.toLowerCase();
+    return key === "me" || key === "ich" || Object.keys(ctx.persons).some((person) => person.toLowerCase() === key);
+  };
+  return {
+    ...dsl,
+    tagsAll: dsl.tagsAll.filter((name) => knownTags.has(name.toLowerCase())),
+    tagsAny: dsl.tagsAny.filter((name) => knownTags.has(name.toLowerCase())),
+    tagsNone: dsl.tagsNone.filter((name) => knownTags.has(name.toLowerCase())),
+    categories: dsl.categories.filter((name) => knownCategories.has(name.toLowerCase())),
+    ratings: dsl.ratings.filter((rating) => resolve(rating.person)),
+    cookedBy: dsl.cookedBy.filter(resolve),
+    neverCookedBy: dsl.neverCookedBy.filter(resolve),
+    authors: dsl.authors.filter(resolve),
+    similarTo: ctx.similarToId ? dsl.similarTo : null,
+    logic: dsl.logic ? inTree(dsl.logic) : null,
   };
 }
 

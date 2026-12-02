@@ -49,9 +49,18 @@ export const RECIPE_SELECT = `
   join users u on u.id = r.owner_id
 `;
 
-/** The same select with one more column, such as the similarity score. */
-export function recipeSelectWith(extra: string): string {
-  return RECIPE_SELECT.replace("\n  from recipes r", `,\n         ${extra}\n  from recipes r`);
+/**
+ * The same select with one more column, such as the similarity score.
+ * A summary leaves the long body text home: a result card never shows it.
+ */
+export function recipeSelectWith(extra: string, summary = false): string {
+  const withExtra = extra
+    ? RECIPE_SELECT.replace("\n  from recipes r", `,\n         ${extra}\n  from recipes r`)
+    : RECIPE_SELECT;
+  if (!summary) return withExtra;
+  return withExtra
+    .replace('r.raw_text as "rawText"', 'null::text as "rawText"')
+    .replace("         r.transcript,", '         null::text as transcript,');
 }
 
 export type FlatRecipe = Omit<RecipeRow, "owner"> & {

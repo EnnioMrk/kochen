@@ -82,6 +82,12 @@ function filterChips(filter: FilterDsl): string[] {
   return chips;
 }
 
+/** The score as a share of the named recipe's features: 0 to 100 percent. */
+function similarityNote(score: number | undefined): string | undefined {
+  if (typeof score !== "number") return undefined;
+  return `Ähnlichkeit ${Math.round(score * 100)} %`;
+}
+
 function searchErrorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "ai_unavailable") {
@@ -152,6 +158,14 @@ export function SearchPage() {
             maxLength={500}
             placeholder="Zum Beispiel: schnelle vegetarische Gerichte unter 30 Minuten, die ich noch nie gekocht habe."
             onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              event.preventDefault();
+              const next = text.trim();
+              if (!next) return;
+              if (next !== query) setParams({ q: next });
+              else if (search.isError) void search.refetch();
+            }}
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-ink-soft">{text.length} von 500 Zeichen</span>
@@ -247,18 +261,16 @@ export function SearchPage() {
             ) : (
               <>
                 <p className="px-2 pb-1 pt-2 text-sm text-ink-soft">
-                  {search.data.recipes.length} {plural(search.data.recipes.length, "Rezept", "Rezepte")} gefunden
+                  {search.data.recipes.length >= 60
+                    ? `Erste 60 Rezepte`
+                    : `${search.data.recipes.length} ${plural(search.data.recipes.length, "Rezept", "Rezepte")}`} gefunden
                 </p>
                 <div className="divide-y divide-line/60">
                   {search.data.recipes.map((recipe) => (
                     <RecipeRow
                       key={recipe.id}
                       recipe={recipe}
-                      note={
-                        search.data.similarity[recipe.id] !== undefined
-                          ? `Ähnlichkeit ${search.data.similarity[recipe.id]}`
-                          : undefined
-                      }
+                      note={similarityNote(search.data.similarity[recipe.id])}
                     />
                   ))}
                 </div>

@@ -15,11 +15,14 @@ export async function aiCall<T>(fn: (provider: AiProvider) => Promise<T>): Promi
     failures = 0;
     return result;
   } catch (error) {
+    // A bad answer is not an outage. Only a provider failure opens the breaker
+    // and becomes "die KI antwortet nicht".
     if (error instanceof AiUnavailableError) {
       failures += 1;
       if (failures >= 3) openedAt = performance.now();
+      throw aiUnavailable();
     }
-    throw aiUnavailable();
+    throw error;
   }
 }
 

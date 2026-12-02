@@ -16,7 +16,7 @@ import {
 import { buildShoppingList } from "../src/shopping";
 import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
-import { compileFilter, FilterValidationError, ingredientStem, personTokens } from "../src/filter";
+import { compileFilter, FilterValidationError, ingredientStem, personTokens, pruneUnknown, validateFilter } from "../src/filter";
 import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
@@ -345,8 +345,56 @@ describe("filter", () => {
     );
     expect(sql).toContain("r.id <> ");
     expect(sql).toContain("recipe_ingredients");
-    expect(sql).toContain("order by ((select count(*) from recipe_tags");
+    expect(sql).toContain("order by least(1.0, ((select count(*) from recipe_tags");
     expect(scoreSql).toContain("select count(*) from recipe_tags");
+  });
+
+  it("refuses an empty leaf instead of matching silently", () => {
+    expect(() => compileFilter({ ...base, logic: { and: [{} as never] } }, ctx)).toThrow(FilterValidationError);
+  });
+
+  it("reports what the model must repair", () => {
+    const problems = validateFilter(
+      {
+        ...base,
+        tagsAll: ["gibt-es-nicht"],
+        authors: ["Fremd"],
+        logic: { or: [{ tag: "auch-nicht" }, { text: "Ofen" }] },
+      },
+      ctx,
+    );
+    const codes = problems.map((problem) => problem.code);
+    expect(codes).toContain("unknown_tag");
+    expect(codes).toContain("unknown_person");
+    expect(problems.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("prunes an unknown leaf and keeps the good part of the wish", () => {
+    const pruned = pruneUnknown(
+      {
+        ...base,
+        tagsAll: ["gibt-es-nicht", "vegetarisch"],
+        logic: { and: [{ tag: "auch-nicht" }, { text: "Ofen" }] },
+      },
+      ctx,
+    );
+    expect(pruned.tagsAll).toEqual(["vegetarisch"]);
+    expect(JSON.stringify(pruned.logic)).toBe(JSON.stringify({ text: "Ofen" }));
+    expect(pruned.logic).not.toBeNull();
+  });
+
+  it("keeps a not around nothing out of the query", () => {
+    const pruned = pruneUnknown({ ...base, logic: { not: { tag: "auch-nicht" } } }, ctx);
+    expect(pruned.logic).toBeNull();
+  });
+
+  it("scales the similarity score to a share of the named recipe", () => {
+    const { scoreSql, params } = compileFilter(
+      { ...base, similarTo: "Omas Kuchen" },
+      { ...ctx, similarToId: "target-id", similarityScale: 8 },
+    );
+    expect(scoreSql).toContain("least(1.0,");
+    expect(params).toContain(8);
   });
 
   it("maps German person tokens", () => {

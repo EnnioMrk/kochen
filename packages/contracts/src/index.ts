@@ -22,6 +22,7 @@ export const ERROR_CODES = [
   "limit_exceeded",
   "ai_unavailable",
   "rate_limited",
+  "busy",
   "extraction_failed",
   "conflict",
   "internal",
@@ -423,7 +424,13 @@ export const FilterMatch = z
     text: z.string().min(2).max(60).optional(),
     category: z.string().max(60).optional(),
   })
-  .strict();
+  .strict()
+  // An empty leaf matches nothing, and a "not" around it would match the whole
+  // library. A leaf must name one place a word can sit.
+  .refine(
+    (leaf) => Boolean(leaf.tag || leaf.ingredient || leaf.text || leaf.category),
+    "ein Blatt braucht tag, ingredient, text oder category",
+  );
 export type FilterMatch = z.infer<typeof FilterMatch>;
 
 /**

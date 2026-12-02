@@ -10,6 +10,7 @@ const GERMAN: Record<string, string> = {
   limit_exceeded: "Die Grenze wurde überschritten.",
   ai_unavailable: "Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen.",
   rate_limited: "Zu viele Anfragen. Bitte warte einen Moment.",
+  busy: "Gerade nutzen viele die Suche. Bitte in einem Moment erneut.",
   extraction_failed: "Das Rezept konnte nicht erkannt werden.",
   conflict: "Das kollidiert mit einem vorhandenen Eintrag.",
   internal: "Ein Fehler ist aufgetreten.",

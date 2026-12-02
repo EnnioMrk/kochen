@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { FilterDsl, SearchInput } from "@rezeptor/contracts";
-import { compileFilter, FilterValidationError, personTokens } from "@rezeptor/core";
+import { compileFilter, FilterValidationError, personTokens, pruneUnknown, validateFilter } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { aiCall, rateLimit } from "../ai";
@@ -9,6 +9,7 @@ import { friendIdsOf, mapFlat, recipeSelectWith, toSummaries, type FlatRecipe } 
 import type { AppEnv } from "../types";
 import { body } from "../validate";
 import { abortable, SingleFlight } from "../single-flight";
+import { searchQueue } from "../queue";
 
 export const search = new Hono<AppEnv>();
 search.use("*", requireUser);
@@ -53,62 +54,122 @@ search.post("/", async (c) => {
     const knownCategories = categoryRows.map((category) => category.name);
     const personNames = ["me", ...friendRows.map((friend) => friend.name)];
 
-    const ask = async (query: string): Promise<{ filter: FilterDsl; compiled: ReturnType<typeof compileFilter> }> => {
-      const parsed = await abortable(
-        aiCall((provider) => provider.parseFilter({ query, persons: personNames, tags: knownTags, categories: knownCategories })),
-        signal,
+    // "so wie Omas Kuchen" names a title, not an id. Resolve it to a recipe the
+    // viewer may see, and measure how many features that recipe has.
+    const resolveSimilar = async (title: string | null) => {
+      if (!title) return { similarToId: null, similarityScale: null };
+      const rows = await sql<{ id: string; scale: number }[]>`
+        select r.id,
+               ((select count(*)::int from recipe_tags where recipe_id = r.id) * 3
+                 + (select count(*)::int from recipe_ingredients where recipe_id = r.id)) as scale
+        from recipes r
+        where r.deleted_at is null and r.archived_at is null
+          and (r.visibility <> 'private' or r.owner_id = ${user.id})
+          and r.title ilike ${`%${title}%`}
+        order by length(r.title)
+        limit 1
+      `;
+      return { similarToId: rows[0]?.id ?? null, similarityScale: rows[0]?.scale ?? null };
+    };
+
+    /** One model answer, parsed and checked against the viewer's world. */
+    const ask = async (query: string): Promise<{ filter: FilterDsl; problems: Array<{ message: string }>; parsed: boolean }> => {
+      const parsed = await searchQueue.run(() =>
+        abortable(
+          aiCall((provider) =>
+            provider.parseFilter({ query, persons: personNames, tags: knownTags, categories: knownCategories }),
+          ),
+          signal,
+        ),
       );
-      // The model may answer with keys outside the schema; validate again here.
-      const filter = FilterDsl.parse(parsed);
-
-      // "so wie Omas Kuchen" names a title, not an id. Resolve it to a recipe
-      // the viewer may see, so the compiler can compare tags and ingredients.
-      let similarToId: string | null = null;
-      if (filter.similarTo) {
-        const similar = await sql<{ id: string }[]>`
-          select id from recipes
-          where deleted_at is null and archived_at is null
-            and (visibility <> 'private' or owner_id = ${user.id})
-            and title ilike ${`%${filter.similarTo}%`}
-          order by length(title)
-          limit 1
-        `;
-        similarToId = similar[0]?.id ?? null;
+      const checked = FilterDsl.safeParse(parsed);
+      if (!checked.success) {
+        return {
+          filter: FilterDsl.parse({}),
+          problems: checked.error.issues.slice(0, 5).map((issue) => ({
+            message: `${issue.path.join(".") || "Filter"}: ${issue.message}`,
+          })),
+          parsed: false,
+        };
       }
+      const filter = checked.data;
+      const { similarToId, similarityScale } = await resolveSimilar(filter.similarTo);
+      return {
+        filter,
+        problems: validateFilter(filter, {
+          viewerId: user.id,
+          friendIds: friends,
+          persons,
+          knownTags,
+          knownCategories,
+          similarToId,
+          similarityScale,
+        }),
+        parsed: true,
+      };
+    };
 
-      const compiled = compileFilter(filter, {
+    // Ask, check, and let the model repair its own answer. Two repairs at
+    // most, then the unknown parts are dropped so the wish still runs.
+    let query = input.query;
+    let answer = await ask(query);
+    for (let round = 0; round < 2 && answer.problems.length > 0; round += 1) {
+      const list = answer.problems.map((problem) => `- ${problem.message}`).join("\n");
+      query = `${input.query}\n\nDeine letzte Antwort war ungültig:\n${list}\nAntworte erneut und nutze nur Werte aus den Listen.`;
+      answer = await ask(query);
+    }
+
+    if (!answer.parsed) throw invalid("Die Suche konnte den Wunsch nicht lesen.");
+
+    let filter = answer.filter;
+    let { similarToId, similarityScale } = await resolveSimilar(filter.similarTo);
+    let compiled;
+    try {
+      compiled = compileFilter(filter, {
         viewerId: user.id,
         friendIds: friends,
         persons,
         knownTags,
         knownCategories,
         similarToId,
+        similarityScale,
       });
-      return { filter, compiled };
-    };
-
-    let answer;
-    try {
-      answer = await ask(input.query);
     } catch (error) {
-      // A word that is not a tag or a person stops the search. Name it once and
-      // let the model place the word where it belongs.
-      if (!(error instanceof FilterValidationError) || !error.message.startsWith("unknown_")) throw error;
-      answer = await ask(
-        `${input.query}\n\nDeine letzte Antwort war ungültig: ${error.message}. Nutze nur vorhandene Tags, Kategorien und Personen.`,
-      ).catch((again) => {
+      if (!(error instanceof FilterValidationError)) throw error;
+      // Last resort: drop the unknown leaves and keep the rest of the wish.
+      filter = pruneUnknown(filter, {
+        viewerId: user.id,
+        friendIds: friends,
+        persons,
+        knownTags,
+        knownCategories,
+        similarToId,
+        similarityScale,
+      });
+      ({ similarToId, similarityScale } = await resolveSimilar(filter.similarTo));
+      try {
+        compiled = compileFilter(filter, {
+          viewerId: user.id,
+          friendIds: friends,
+          persons,
+          knownTags,
+          knownCategories,
+          similarToId,
+          similarityScale,
+        });
+      } catch (again) {
         if (again instanceof FilterValidationError) throw invalid(again.message);
         throw again;
-      });
+      }
     }
 
-    const { filter, compiled } = answer;
-
-    const select = compiled.scoreSql
-      ? recipeSelectWith(`${compiled.scoreSql} as similarity`)
-      : recipeSelectWith("");
+    const select = recipeSelectWith(compiled.scoreSql ? `${compiled.scoreSql} as similarity` : "", true);
     const text = `${select} where ${compiled.whereSql} order by ${compiled.orderBy} limit 60`;
-    const rows = await sql.unsafe<(FlatRecipe & { similarity?: number })[]>(text, compiled.params);
+    // A heavy wish must not hold a database connection until the pool is empty.
+    const rows = await sql.begin(async (tx) => {
+      await tx`set local statement_timeout = '5000ms'`;
+      return tx.unsafe<(FlatRecipe & { similarity?: number })[]>(text, compiled.params);
+    });
     const recipes = await toSummaries(rows.map(mapFlat), user.id);
     // The score tells the page how close a dish is to the named recipe.
     const similarity = Object.fromEntries(
