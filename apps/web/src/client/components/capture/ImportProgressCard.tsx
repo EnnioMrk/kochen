@@ -3,6 +3,7 @@ import type { ImportJob } from "@rezeptor/contracts";
 import { Check, Clock, Loader2 } from "lucide-react";
 import { Card } from "../ui";
 import { cn } from "../../lib/utils";
+import { ImportPushHint } from "./ImportPushHint";
 import {
   SOURCE_LABELS,
   defaultStepMs,
@@ -108,6 +109,8 @@ export function ImportProgressCard({
   );
 
   const fillRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const percentRef = useRef<HTMLSpanElement>(null);
   const displayRef = useRef(initial);
   const stepsRef = useRef(steps);
   const expectedRef = useRef(expected.expectedMs);
@@ -149,11 +152,15 @@ export function ImportProgressCard({
             ? 100
             : Math.min(100, start.from + (100 - start.from) * ((time - start.at) / 100));
         displayRef.current = value;
+        // The closing fill writes straight to the DOM. A React state update
+        // for every percent would re-render the whole step list each frame.
         if (fillRef.current) fillRef.current.style.transform = `scaleX(${(value / 100).toFixed(4)})`;
         const rounded = Math.round(value);
         if (rounded !== shownRef.current) {
           shownRef.current = rounded;
-          setShown(rounded);
+          if (percentRef.current) percentRef.current.textContent = `${rounded} %`;
+          barRef.current?.setAttribute("aria-valuenow", String(rounded));
+          barRef.current?.setAttribute("aria-valuetext", `${rounded} Prozent`);
         }
         frame = requestAnimationFrame(tick);
         return;
@@ -198,17 +205,20 @@ export function ImportProgressCard({
               ? stepLabel(current.id)
               : (FALLBACK_TITLE[job.state] ?? "Der Import läuft")}
         </h2>
-        <span className="tabular-nums text-sm font-medium text-ink-soft">{shown} %</span>
+        <span ref={percentRef} className="tabular-nums text-sm font-medium text-ink-soft">
+          {complete ? 100 : shown} %
+        </span>
       </div>
 
       <div
+        ref={barRef}
         className="relative mt-3 h-2 overflow-hidden rounded-full bg-ink/10"
         role="progressbar"
         aria-label="Import-Fortschritt"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={shown}
-        aria-valuetext={`${shown} Prozent`}
+        aria-valuenow={complete ? 100 : shown}
+        aria-valuetext={`${complete ? 100 : shown} Prozent`}
       >
         <div
           ref={fillRef}
@@ -278,6 +288,8 @@ export function ImportProgressCard({
         <span className="tabular-nums">Etwa {formatDuration(expected.totalMs)}.</span> Die Seite
         aktualisiert sich automatisch.
       </p>
+
+      <ImportPushHint />
     </Card>
   );
 }

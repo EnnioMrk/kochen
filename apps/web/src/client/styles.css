@@ -246,14 +246,16 @@ button, input, select, textarea {
   to { opacity: 1; transform: none; }
 }
 
-/* Import review: the draft fades in after the progress card has gone. */
-.import-fade-in {
-  animation: import-fade-in 200ms ease-out both;
+/* Import review: the closing card drops its blur and becomes solid before it
+   fades, so the fade stays a cheap compositor step. */
+.import-leaving {
+  will-change: opacity;
 }
 
-@keyframes import-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.import-leaving > * {
+  background-color: var(--color-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -289,16 +289,18 @@ export function ImportReviewPage() {
   }
 
   const active = ACTIVE_STATES.has(job.state);
-  const outroRunning = outro !== "idle";
   const showCard = active || outro === "fill" || outro === "out";
-  const showBody = !showCard;
+  // The draft is mounted during the closing card, so its first render is not
+  // part of the fade. Hidden, it costs nothing on screen.
+  const bodyMounted = !active;
+  const bodyVisible = outro === "in" || outro === "idle";
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title={showBody && job.state === "needs_review" ? "Entwurf prüfen" : "Import"}
+        title={bodyVisible && job.state === "needs_review" ? "Entwurf prüfen" : "Import"}
         subtitle={
-          showBody && job.state === "needs_review"
+          bodyVisible && job.state === "needs_review"
             ? "Prüfe die Angaben. Erst mit „Rezept speichern“ wird das Rezept angelegt."
             : active || showCard
               ? "Das Rezept wird im Hintergrund gelesen. Der Entwurf erscheint hier, sobald er fertig ist."
@@ -314,16 +316,23 @@ export function ImportReviewPage() {
       {showCard && (
         <div
           className={cn(
-            "transition-opacity duration-200 ease-out",
-            outro === "out" ? "opacity-0" : "opacity-100",
+            "transition-opacity duration-200 ease-out [will-change:opacity]",
+            outro === "out" ? "import-leaving opacity-0" : "opacity-100",
           )}
         >
           <ImportProgressCard job={job} complete={!active} />
         </div>
       )}
 
-      {showBody && (
-        <div className={cn(!outroRunning && "contents", outro === "in" && "import-fade-in")}>
+      {bodyMounted && (
+        <div
+          className={cn(
+            "transition-opacity duration-200 ease-out",
+            bodyVisible ? "opacity-100" : "pointer-events-none opacity-0",
+          )}
+          aria-hidden={!bodyVisible}
+          inert={!bodyVisible}
+        >
       {job.state === "needs_review" && job.draft && (
         <div className="space-y-4">
           {job.draftMeta?.asksForScreenshot && (

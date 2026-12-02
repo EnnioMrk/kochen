@@ -354,7 +354,10 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   widths per second. It states the source and the expected total, and runs on
   `requestAnimationFrame` between polls; reduced motion follows the time
   position directly. When the draft is ready, the bar fills to 100 % in
-  100 ms, the card fades into the page colour, and the draft fades in.
+  100 ms, the card fades into the page colour, and the draft fades in. The
+  card says that the app may be closed: with push it promises a notification,
+  without it offers the enable button, and a blocked or unsupported browser
+  asks the member to keep the app open.
 - Limits: values in `app_settings`, read before the job starts. A rejection
   deletes the upload and returns the limit that failed. The UI states the
   limit and the actual value.
