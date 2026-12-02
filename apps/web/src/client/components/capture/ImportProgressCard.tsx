@@ -57,7 +57,14 @@ function elapsedText(ms: number): string {
  * bar moves through the running share at a steady rate, eases into the next
  * step, and never moves backwards.
  */
-export function ImportProgressCard({ job }: { job: ImportJob }) {
+export function ImportProgressCard({
+  job,
+  complete = false,
+}: {
+  job: ImportJob;
+  /** The draft is ready: fill the rest of the bar to 100 in 100 ms. */
+  complete?: boolean;
+}) {
   const steps = job.steps;
   const source = job.source;
   const visible = steps.filter((step) => step.status !== "skipped");
@@ -109,6 +116,15 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
   const stepStartRef = useRef(stepStart);
   const shownRef = useRef(Math.round(initial));
   const [shown, setShown] = useState(() => Math.round(initial));
+  const completeRef = useRef(complete);
+  const fillStartRef = useRef<{ at: number; from: number } | null>(null);
+
+  useEffect(() => {
+    completeRef.current = complete;
+    fillStartRef.current = complete
+      ? { at: performance.now(), from: displayRef.current }
+      : null;
+  }, [complete]);
 
   useEffect(() => {
     stepsRef.current = steps;
@@ -125,6 +141,24 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     const tick = (time: number) => {
       const delta = Math.min(0.25, Math.max(0, (time - last) / 1000));
       last = time;
+
+      if (completeRef.current) {
+        const start = fillStartRef.current;
+        const value =
+          !start || reduced
+            ? 100
+            : Math.min(100, start.from + (100 - start.from) * ((time - start.at) / 100));
+        displayRef.current = value;
+        if (fillRef.current) fillRef.current.style.transform = `scaleX(${(value / 100).toFixed(4)})`;
+        const rounded = Math.round(value);
+        if (rounded !== shownRef.current) {
+          shownRef.current = rounded;
+          setShown(rounded);
+        }
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+
       const nowServer = Date.now() + offsetRef.current;
       const elapsed = Math.max(0, nowServer - jobStartRef.current);
       const local = Math.max(0, nowServer - stepStartRef.current);
@@ -158,9 +192,11 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     <Card className="p-5">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-lg leading-tight">
-          {current
-            ? stepLabel(current.id)
-            : (FALLBACK_TITLE[job.state] ?? "Der Import läuft")}
+          {complete
+            ? "Fertig"
+            : current
+              ? stepLabel(current.id)
+              : (FALLBACK_TITLE[job.state] ?? "Der Import läuft")}
         </h2>
         <span className="tabular-nums text-sm font-medium text-ink-soft">{shown} %</span>
       </div>

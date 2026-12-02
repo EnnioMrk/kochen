@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImportJob, JobState, RecipeInput } from "@rezeptor/contracts";
@@ -24,7 +24,7 @@ import {
   uploadFiles,
 } from "../components/capture/upload";
 import { PhotoPreviewTile } from "./CapturePage";
-import { formatDateTime } from "../lib/utils";
+import { cn, formatDateTime } from "../lib/utils";
 import { formatStepMs } from "../lib/import-progress";
 
 const ACTIVE_STATES = new Set<JobState>(["queued", "fetching", "normalizing", "understanding"]);
@@ -182,6 +182,48 @@ export function ImportReviewPage() {
 
   const job = jobQuery.data;
 
+  // When a running import becomes a draft, hold the card for a short closing
+  // sequence: fill to 100 %, fade the card to the page colour, then fade the
+  // draft in. A job opened directly in the review state skips it.
+  const [outro, setOutro] = useState<"idle" | "fill" | "out" | "in">("idle");
+  const previousState = useRef<JobState | null>(null);
+  const reduceMotion = useRef(
+    typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+
+  useEffect(() => {
+    if (!job || reduceMotion.current) return;
+    const before = previousState.current;
+    previousState.current = job.state;
+    if (before === null) return;
+    if (
+      ACTIVE_STATES.has(before) &&
+      (job.state === "needs_review" || job.state === "done") &&
+      outro === "idle"
+    ) {
+      setOutro("fill");
+    }
+  }, [job?.state, outro]);
+
+  useEffect(() => {
+    if (outro !== "fill") return;
+    const id = window.setTimeout(() => setOutro("out"), 120);
+    return () => window.clearTimeout(id);
+  }, [outro]);
+
+  useEffect(() => {
+    if (outro !== "out") return;
+    const id = window.setTimeout(() => setOutro("in"), 200);
+    return () => window.clearTimeout(id);
+  }, [outro]);
+
+  useEffect(() => {
+    if (outro !== "in") return;
+    const id = window.setTimeout(() => setOutro("idle"), 220);
+    return () => window.clearTimeout(id);
+  }, [outro]);
+
   const confirm = async (input: RecipeInput) => {
     if (!id) return;
     setConfirming(true);
@@ -247,15 +289,18 @@ export function ImportReviewPage() {
   }
 
   const active = ACTIVE_STATES.has(job.state);
+  const outroRunning = outro !== "idle";
+  const showCard = active || outro === "fill" || outro === "out";
+  const showBody = !showCard;
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title={job.state === "needs_review" ? "Entwurf prüfen" : "Import"}
+        title={showBody && job.state === "needs_review" ? "Entwurf prüfen" : "Import"}
         subtitle={
-          job.state === "needs_review"
+          showBody && job.state === "needs_review"
             ? "Prüfe die Angaben. Erst mit „Rezept speichern“ wird das Rezept angelegt."
-            : active
+            : active || showCard
               ? "Das Rezept wird im Hintergrund gelesen. Der Entwurf erscheint hier, sobald er fertig ist."
               : undefined
         }
@@ -266,8 +311,19 @@ export function ImportReviewPage() {
         }
       />
 
-      {active && <ImportProgressCard job={job} />}
+      {showCard && (
+        <div
+          className={cn(
+            "transition-opacity duration-200 ease-out",
+            outro === "out" ? "opacity-0" : "opacity-100",
+          )}
+        >
+          <ImportProgressCard job={job} complete={!active} />
+        </div>
+      )}
 
+      {showBody && (
+        <div className={cn(!outroRunning && "contents", outro === "in" && "import-fade-in")}>
       {job.state === "needs_review" && job.draft && (
         <div className="space-y-4">
           {job.draftMeta?.asksForScreenshot && (
@@ -413,6 +469,8 @@ export function ImportReviewPage() {
           </>
         )}
       </div>
+        </div>
+      )}
     </div>
   );
 }

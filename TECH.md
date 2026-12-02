@@ -353,7 +353,8 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   step makes it slow down but keep moving. It may cross at most three step
   widths per second. It states the source and the expected total, and runs on
   `requestAnimationFrame` between polls; reduced motion follows the time
-  position directly.
+  position directly. When the draft is ready, the bar fills to 100 % in
+  100 ms, the card fades into the page colour, and the draft fades in.
 - Limits: values in `app_settings`, read before the job starts. A rejection
   deletes the upload and returns the limit that failed. The UI states the
   limit and the actual value.
