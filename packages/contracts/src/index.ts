@@ -196,6 +196,18 @@ export const RecipeInput = z.object({
   tagWeights: z.record(z.number().min(0).max(1)).default({}),
   /** The genus of each tag, keyed by the name in tagNames. */
   tagGenera: z.record(z.string().max(40)).default({}),
+  /** Tags the model found but is not sure about. The member may add them. */
+  tagSuggestions: z
+    .array(
+      z.object({
+        name: z.string().max(60),
+        /** A theme name, or a tag group the member typed. */
+        theme: z.string().max(40).nullable().default(null),
+        confidence: z.number().min(0).max(1).default(0),
+      }),
+    )
+    .max(60)
+    .default([]),
   categoryIds: z.array(z.string().uuid()).max(20).default([]),
 });
 export type RecipeInput = z.infer<typeof RecipeInput>;

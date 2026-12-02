@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { RecipeInput, UnitKey } from "@rezeptor/contracts";
-import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { TAG_GENERA, tagGenus, tagGenusLabel } from "@rezeptor/core";
+import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { Badge, Button, Card, Field, IconButton, Input, Select, Textarea } from "../ui";
 
 const UNITS: Array<{ value: UnitKey; label: string }> = [
@@ -25,6 +26,11 @@ type IngredientForm = { amount: string; unit: UnitKey | ""; name: string; note: 
 /** A row carries its own id so reordering and deleting never target a stale index. */
 type IngredientRow = IngredientForm & { id: string };
 type StepForm = { text: string; minutes: string };
+/** A tag waits in a theme. The theme is a plain word; the value is its id or its own text. */
+type TagItem = { name: string; theme: string };
+/** A tag the model found but did not dare to apply: a plus button, not a tag. */
+type TagIdea = { name: string; theme: string; confidence: number };
+type ThemeGroup = { theme: string; label: string; tags: TagItem[]; ideas: TagIdea[] };
 type FormState = {
   title: string;
   description: string;
@@ -33,8 +39,43 @@ type FormState = {
   bakingTime: string;
   ingredients: IngredientRow[];
   steps: StepForm[];
-  tags: string;
+  tags: TagItem[];
+  tagIdeas: TagIdea[];
+  /** Themes the member typed that hold no tag yet. */
+  extraThemes: string[];
+  newTheme: string;
 };
+
+const OTHER_THEME = "weitere";
+
+/** The theme of a tag as its stored value: a genus id, or the member's own word. */
+function themeValue(value: string): string {
+  const id = tagGenus(value);
+  return id ?? value.trim();
+}
+
+function themeLabel(theme: string): string {
+  if (!theme) return "Weitere";
+  return tagGenusLabel(theme);
+}
+
+/** Tags and ideas under their theme, in the order the themes are defined. */
+function groupTags(tags: TagItem[], ideas: TagIdea[], extraThemes: string[]): ThemeGroup[] {
+  const order = new Map<string, number>(TAG_GENERA.map((genus, index) => [genus.id, index]));
+  const rank = (theme: string) => (theme ? (order.get(theme) ?? 50) : 99);
+  const groups = new Map<string, ThemeGroup>();
+  const group = (theme: string) => {
+    const found = groups.get(theme) ?? { theme, label: themeLabel(theme), tags: [], ideas: [] };
+    groups.set(theme, found);
+    return found;
+  };
+  for (const tag of tags) group(tag.theme).tags.push(tag);
+  for (const idea of ideas) group(idea.theme).ideas.push(idea);
+  for (const theme of extraThemes) if (theme) group(theme);
+  return [...groups.values()].sort(
+    (a, b) => rank(a.theme) - rank(b.theme) || a.label.localeCompare(b.label, "de"),
+  );
+}
 
 function newIngredientRow(): IngredientRow {
   return { id: rowId(), amount: "", unit: "", name: "", note: "" };
@@ -82,7 +123,17 @@ function toForm(draft: RecipeInput): FormState {
       text: step.text,
       minutes: step.durationS ? String(Math.round((step.durationS / 60) * 10) / 10).replace(".", ",") : "",
     })),
-    tags: draft.tagNames.join(", "),
+    tags: draft.tagNames.map((name) => ({
+      name,
+      theme: themeValue(draft.tagGenera?.[name.toLowerCase()] ?? ""),
+    })),
+    tagIdeas: (draft.tagSuggestions ?? []).map((idea) => ({
+      name: idea.name,
+      theme: themeValue(idea.theme ?? ""),
+      confidence: idea.confidence,
+    })),
+    extraThemes: [],
+    newTheme: "",
   };
 }
 
@@ -135,13 +186,16 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
   }
 
   const tagNames: string[] = [];
-  for (const raw of form.tags.split(",")) {
-    const tag = raw.trim();
-    if (!tag) continue;
-    if (tag.length > 60) return "Ein Tag ist zu lang (höchstens 60 Zeichen).";
-    if (!tagNames.includes(tag)) tagNames.push(tag);
+  for (const tag of form.tags) {
+    const name = tag.name.trim();
+    if (!name) continue;
+    if (name.length > 60) return "Ein Tag ist zu lang (höchstens 60 Zeichen).";
+    if (!tagNames.includes(name)) tagNames.push(name);
   }
   if (tagNames.length > 30) return "Es sind höchstens 30 Tags erlaubt.";
+  if (form.extraThemes.length + form.tags.length + form.tagIdeas.length > 80) {
+    return "Es sind zu viele Tags und Themen.";
+  }
 
   const ingredients = form.ingredients
     .filter((ingredient) => ingredient.name.trim().length > 0)
@@ -174,16 +228,16 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
     ingredients,
     steps,
     tagNames,
-    // A tag the member left untouched keeps the fit and genus the model gave it.
+    // A tag the member left untouched keeps the fit the model gave it.
     tagWeights: Object.fromEntries(
-      tagNames
-        .map((name) => [name.toLowerCase(), draft.tagWeights?.[name.toLowerCase()]] as const)
-        .filter((entry): entry is readonly [string, number] => typeof entry[1] === "number"),
+      form.tags
+        .filter((tag) => tagNames.includes(tag.name))
+        .map((tag) => [tag.name.toLowerCase(), draft.tagWeights?.[tag.name.toLowerCase()] ?? 1] as const),
     ),
     tagGenera: Object.fromEntries(
-      tagNames
-        .map((name) => [name.toLowerCase(), draft.tagGenera?.[name.toLowerCase()]] as const)
-        .filter((entry): entry is readonly [string, string] => typeof entry[1] === "string"),
+      form.tags
+        .filter((tag) => tagNames.includes(tag.name) && tag.theme)
+        .map((tag) => [tag.name.toLowerCase(), tag.theme] as const),
     ),
   };
 }
@@ -236,6 +290,60 @@ export function DraftForm({
     setForm((current) => ({
       ...current,
       ingredients: current.ingredients.filter((ingredient) => ingredient.id !== id),
+    }));
+  };
+
+  // Tags live under their theme. A removed tag goes back to its theme as an
+  // offer, so nothing is lost and the member can put it back with one tap.
+  const themeGroups = useMemo(
+    () => groupTags(form.tags, form.tagIdeas, form.extraThemes),
+    [form.tags, form.tagIdeas, form.extraThemes],
+  );
+  const [tagDrafts, setTagDrafts] = useState<Record<string, string>>({});
+
+  const addTag = (theme: string, raw: string) => {
+    const name = raw.trim().slice(0, 60);
+    if (!name) return;
+    setForm((current) => {
+      if (current.tags.some((tag) => tag.name.toLowerCase() === name.toLowerCase())) return current;
+      if (current.tags.length >= 30) return current;
+      return {
+        ...current,
+        tags: [...current.tags, { name, theme }],
+        tagIdeas: current.tagIdeas.filter((idea) => idea.name.toLowerCase() !== name.toLowerCase()),
+      };
+    });
+    setTagDrafts((current) => ({ ...current, [theme]: "" }));
+  };
+
+  const removeTag = (tag: TagItem) => {
+    setForm((current) => ({
+      ...current,
+      tags: current.tags.filter((item) => item.name !== tag.name),
+      tagIdeas: current.tagIdeas.some((idea) => idea.name === tag.name)
+        ? current.tagIdeas
+        : [{ name: tag.name, theme: tag.theme, confidence: 1 }, ...current.tagIdeas],
+    }));
+  };
+
+  const addIdea = (idea: TagIdea) => {
+    setForm((current) => ({
+      ...current,
+      tagIdeas: current.tagIdeas.filter((item) => item.name !== idea.name),
+      tags: current.tags.some((tag) => tag.name === idea.name)
+        ? current.tags
+        : [...current.tags, { name: idea.name, theme: idea.theme }],
+    }));
+  };
+
+  const addTheme = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const theme = themeValue(form.newTheme);
+    if (!theme) return;
+    setForm((current) => ({
+      ...current,
+      extraThemes: current.extraThemes.includes(theme) ? current.extraThemes : [...current.extraThemes, theme],
+      newTheme: "",
     }));
   };
 
@@ -494,14 +602,92 @@ export function DraftForm({
       </Card>
 
       <Card className="space-y-3 p-4 sm:p-5">
-        <Field label="Tags" hint="Mehrere Tags mit Komma trennen, z. B. vegetarisch, schnell">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="text-sm font-medium text-ink">Tags</h2>
+          <p className="text-xs text-ink-soft">
+            Jeder Tag steht in einem Thema. Ein Tag beschreibt das Gericht, keine Zutat.
+          </p>
+        </div>
+
+        {themeGroups.map((group) => (
+          <div key={group.theme || "weitere"} className="rounded-xl border border-line/70 bg-paper/40 p-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.1em] text-ink-soft">{group.label}</p>
+
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {group.tags.length === 0 && (
+                <span className="text-xs text-ink-soft">Noch kein Tag in diesem Thema.</span>
+              )}
+              {group.tags.map((tag) => (
+                <span
+                  key={tag.name}
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface py-1 pl-2.5 pr-1 text-xs text-ink"
+                >
+                  {tag.name}
+                  <button
+                    type="button"
+                    aria-label={`Tag ${tag.name} entfernen`}
+                    onClick={() => removeTag(tag)}
+                    className="tap inline-flex size-5 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/10 hover:text-ink"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            {group.ideas.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] uppercase tracking-[0.08em] text-ink-soft">Vorschläge</span>
+                {group.ideas.map((idea) => (
+                  <button
+                    key={idea.name}
+                    type="button"
+                    onClick={() => addIdea(idea)}
+                    title={`Von der KI vorgeschlagen, Sicherheit ${Math.round(idea.confidence * 100)} %`}
+                    className="tap inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-xs text-ink-soft transition hover:border-ink/30 hover:text-ink"
+                  >
+                    <Plus className="size-3" />
+                    {idea.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form
+              className="mt-2 flex items-center gap-1.5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                addTag(group.theme, tagDrafts[group.theme] ?? "");
+              }}
+            >
+              <Input
+                value={tagDrafts[group.theme] ?? ""}
+                maxLength={60}
+                aria-label={`Tag zu ${group.label} hinzufügen`}
+                placeholder="Tag hinzufügen"
+                onChange={(event) => setTagDrafts((current) => ({ ...current, [group.theme]: event.target.value }))}
+                className="h-8 text-xs"
+              />
+              <Button type="submit" variant="ghost" size="sm" className="text-xs">
+                Hinzufügen
+              </Button>
+            </form>
+          </div>
+        ))}
+
+        <form onSubmit={addTheme} className="flex items-center gap-1.5 border-t border-line/70 pt-3">
           <Input
-            value={form.tags}
-            maxLength={1900}
-            onChange={(event) => update({ tags: event.target.value })}
-            placeholder="vegetarisch, schnell"
+            value={form.newTheme}
+            maxLength={40}
+            aria-label="Neues Thema"
+            placeholder="Neues Thema, zum Beispiel Wetter"
+            onChange={(event) => update({ newTheme: event.target.value })}
+            className="h-8 text-xs"
           />
-        </Field>
+          <Button type="submit" variant="secondary" size="sm" className="text-xs" disabled={!form.newTheme.trim()}>
+            Thema anlegen
+          </Button>
+        </form>
       </Card>
 
       {(localError || error) && (

@@ -17,7 +17,7 @@ import { buildShoppingList } from "../src/shopping";
 import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
 import { compileFilter, FilterValidationError, personTokens } from "../src/filter";
-import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount } from "../src/normalize";
+import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
   celsiusFromFahrenheit,
@@ -344,15 +344,17 @@ describe("normalize", () => {
     ]);
   });
 
-  it("drops a tag the model is not sure about", () => {
-    const entries = cleanTagEntries(
+  it("offers a weak tag instead of applying it", () => {
+    const plan = tagPlan(
       [
         { name: "beilage", genus: "speisenart", confidence: 0.9 },
         { name: "schnell", genus: "aufwand", confidence: 0.4 },
+        { name: "Tomaten", genus: "garmethode", confidence: 0.4 },
       ],
-      [],
+      ["Tomaten"],
     );
-    expect(entries.map((tag) => tag.name)).toEqual(["beilage"]);
+    expect(plan.kept.map((tag) => tag.name)).toEqual(["beilage"]);
+    expect(plan.suggestions.map((tag) => tag.name)).toEqual(["schnell"]);
   });
 
   it("keeps tags unique and lowercase with no cap", () => {

@@ -1,5 +1,5 @@
 import { RecipeInput } from "@rezeptor/contracts";
-import { normalizeTagName, tagGenus, type TagGenus } from "./tags";
+import { normalizeTagName, tagGenus, tagGenusLabel, type TagGenus } from "./tags";
 import type { Ingredient, RecipeInput as RecipeInputType, RecipeStep, Visibility } from "@rezeptor/contracts";
 import {
   convertTemperaturesToCelsius,
@@ -234,6 +234,8 @@ const MAX_STEPS = 100;
 const MAX_TAGS = 30;
 /** A tag below this fit is not a tag of this recipe. */
 export const MIN_TAG_CONFIDENCE = 0.6;
+/** How many weak tags the form may offer. */
+const MAX_SUGGESTIONS = 20;
 
 /** Fold one word so a tag can be compared with an ingredient name. */
 function foldWord(word: string): string {
@@ -287,28 +289,49 @@ export function cleanTags(raw: unknown, ingredientNames: string[]): string[] {
   return cleanTagEntries(raw, ingredientNames).map((tag) => tag.name);
 }
 
+/** Kept tags plus the weak ones the member may still add. */
+export type TagPlan = {
+  kept: TagEntry[];
+  suggestions: Array<{ name: string; genus: TagGenus | null; confidence: number }>;
+};
+
 /** The same filter, but each kept tag keeps the fit it stated. */
 export function cleanTagEntries(raw: unknown, ingredientNames: string[]): TagEntry[] {
+  return tagPlan(raw, ingredientNames).kept;
+}
+
+/** A tag the model found but is not sure about: never applied, always offered. */
+export function tagPlan(raw: unknown, ingredientNames: string[]): TagPlan {
   const ingredientWords = new Set(
     ingredientNames.flatMap((name) => words(name).map(foldWord)).filter((word) => word.length >= 3),
   );
   const kept = new Map<string, TagEntry>();
+  const weak = new Map<string, TagEntry>();
   for (const entry of asArray(raw)) {
     const parsed = tagEntry(entry);
-    if (!parsed || parsed.confidence < MIN_TAG_CONFIDENCE) continue;
+    if (!parsed) continue;
     const tag = normalizeTagName(parsed.name);
     if (!tag) continue;
     const tagWords = words(tag);
     if (tagWords.length > 0 && tagWords.every((word) => ingredientWords.has(foldWord(word)))) continue;
     const before = kept.get(tag);
     // A stated genus wins over an empty one from an older source.
-    kept.set(tag, {
+    const value: TagEntry = {
       name: tag,
       genus: parsed.genus ?? before?.genus ?? null,
       confidence: Math.max(before?.confidence ?? 0, parsed.confidence),
-    });
+    };
+    if (value.confidence >= MIN_TAG_CONFIDENCE) {
+      kept.set(tag, value);
+      weak.delete(tag);
+    } else if (!kept.has(tag)) {
+      weak.set(tag, value);
+    }
   }
-  return [...kept.values()].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_TAGS);
+  return {
+    kept: [...kept.values()].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_TAGS),
+    suggestions: [...weak.values()].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_SUGGESTIONS),
+  };
 }
 
 /**
@@ -356,12 +379,18 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     transcript ?? "",
   );
 
-  const tagEntries = cleanTagEntries(raw.tags, orderedIngredients.map((item) => item.name));
+  const plan = tagPlan(raw.tags, orderedIngredients.map((item) => item.name));
+  const tagEntries = plan.kept;
   const tags = tagEntries.map((tag) => tag.name);
   const tagWeights = Object.fromEntries(tagEntries.map((tag) => [tag.name, tag.confidence]));
   const tagGenera = Object.fromEntries(
     tagEntries.filter((tag) => tag.genus).map((tag) => [tag.name, tag.genus as TagGenus]),
   );
+  const tagSuggestions = plan.suggestions.map((tag) => ({
+    name: tag.name,
+    theme: tag.genus ? tagGenusLabel(tag.genus) : null,
+    confidence: tag.confidence,
+  }));
 
   const sourceLang = typeof raw.sourceLang === "string" ? raw.sourceLang.slice(0, 16) : null;
   const asksForScreenshot = orderedIngredients.length === 0 && steps.length === 0;
@@ -386,6 +415,7 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     tagNames: tags,
     tagWeights,
     tagGenera,
+    tagSuggestions,
     categoryIds: [],
   };
 
