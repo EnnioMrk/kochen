@@ -442,14 +442,23 @@ imports.post("/:id/confirm", async (c) => {
   const id = idParam(c);
   const input = await body(c, RecipeInput);
   const sql = db();
-  const rows = await sql<{ payload: { keys?: string[] }; state: string }[]>`
+  const rows = await sql<{ payload: { keys?: string[]; sourceKeys?: string[] }; state: string }[]>`
     select payload, state from jobs where id = ${id} and user_id = ${user.id}
   `;
   const job = rows[0];
   if (!job) throw notFound();
   if (job.state === "done") throw invalid("already_confirmed");
 
-  const recipeId = await createRecipe(user.id, input, job.payload.keys ?? []);
+  const imageKeys = job.payload.keys ?? [];
+  const recipeId = await createRecipe(user.id, input, imageKeys);
+  // The upload was the working copy: frames, covers and variants are stored
+  // now, so the original goes. A PDF or a video must not stay forever.
+  const keep = new Set(imageKeys);
+  await Promise.all(
+    (job.payload.sourceKeys ?? [])
+      .filter((key) => !keep.has(key))
+      .map((key) => deleteObject(key).catch(() => {})),
+  );
   await sql`update jobs set state = 'done', payload = payload || ${sql.json({ recipeId } as never)} where id = ${id}`;
   const row = await requireRecipeRow(recipeId);
   const summary = toSummary(row);

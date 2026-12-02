@@ -1,3 +1,5 @@
+import { readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { closeDb } from "@rezeptor/db";
 import { env, logger } from "./config";
 import { runExportPdfJob } from "./jobs/export-pdf";
@@ -11,6 +13,25 @@ let stopping = false;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * A job that dies mid-run leaves its scratch folder behind: a video, a PDF,
+ * a page render. These folders are copies, so a stale one is safe to remove.
+ */
+async function sweepScratch(): Promise<void> {
+  const cutoff = Date.now() - 6 * 60 * 60_000;
+  const entries = await readdir(env.tmpRoot, { withFileTypes: true }).catch(() => []);
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith("rezeptor-")) continue;
+    const path = join(env.tmpRoot, entry.name);
+    const info = await stat(path).catch(() => null);
+    if (!info || info.mtimeMs >= cutoff) continue;
+    await rm(path, { recursive: true, force: true }).catch(() => {});
+    removed += 1;
+  }
+  if (removed > 0) logger.info({ removed, root: env.tmpRoot }, "scratch_swept");
 }
 
 async function dispatch(job: JobRow): Promise<void> {
@@ -53,6 +74,8 @@ async function main(): Promise<void> {
   if (!env.aiConfigured) {
     logger.warn({ provider: env.aiProvider }, "No AI key is configured; import jobs will fail with ai_unavailable");
   }
+
+  await sweepScratch();
 
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.on(signal, () => {
