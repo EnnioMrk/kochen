@@ -14,10 +14,13 @@ export function recipeMeta(recipe: RecipeSummary): string {
 export function RecipeRow({
   recipe,
   showOwner = true,
+  note,
   className,
 }: {
   recipe: RecipeSummary;
   showOwner?: boolean;
+  /** A short line from the page, such as the similarity score. */
+  note?: string;
   className?: string;
 }) {
   return (
@@ -56,6 +59,7 @@ export function RecipeRow({
           ) : (
             <span>Noch keine Bewertung</span>
           )}
+          {note && <span className="rounded-full bg-brand/10 px-2 py-0.5 font-medium text-brand">{note}</span>}
           {recipe.tags.slice(0, 2).map((tag) => (
             <span key={tag} className="rounded-full bg-ink/5 px-2 py-0.5">
               {tag}

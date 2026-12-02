@@ -49,6 +49,11 @@ export const RECIPE_SELECT = `
   join users u on u.id = r.owner_id
 `;
 
+/** The same select with one more column, such as the similarity score. */
+export function recipeSelectWith(extra: string): string {
+  return RECIPE_SELECT.replace("\n  from recipes r", `,\n         ${extra}\n  from recipes r`);
+}
+
 export type FlatRecipe = Omit<RecipeRow, "owner"> & {
   owner_id: string;
   owner_name: string;

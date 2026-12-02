@@ -27,6 +27,8 @@ export type CompiledFilter = {
   params: unknown[];
   whereSql: string;
   orderBy: string;
+  /** The similarity score, when the wish named a recipe to compare with. */
+  scoreSql: string | null;
 };
 
 /**
@@ -197,11 +199,12 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   if (dsl.logic) where.push(nodeSql(dsl.logic, 0));
 
   // A similar wish ranks by how much the recipe shares with the named one.
-  const similarOrder =
+  const similarScore =
     dsl.similarTo && ctx.similarToId
       ? `((select count(*) from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(ctx.similarToId)}::uuid) * 3
-          + (select count(*) from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(ctx.similarToId)}::uuid)) desc`
+          + (select count(*) from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(ctx.similarToId)}::uuid))`
       : null;
+  const similarOrder = similarScore ? `${similarScore} desc` : null;
 
   const sort =
     similarOrder
@@ -219,6 +222,7 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     params,
     whereSql,
     orderBy: sort,
+    scoreSql: similarOrder ? similarScore : null,
   };
 }
 

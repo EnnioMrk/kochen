@@ -339,13 +339,14 @@ describe("filter", () => {
 
   it("needs a resolved recipe for a similar wish and ranks by the shared parts", () => {
     expect(() => compileFilter({ ...base, similarTo: "Omas Kuchen" }, ctx)).toThrow(FilterValidationError);
-    const { sql } = compileFilter(
+    const { sql, scoreSql } = compileFilter(
       { ...base, similarTo: "Omas Kuchen" },
       { ...ctx, similarToId: "target-id" },
     );
     expect(sql).toContain("r.id <> ");
     expect(sql).toContain("recipe_ingredients");
     expect(sql).toContain("order by ((select count(*) from recipe_tags");
+    expect(scoreSql).toContain("select count(*) from recipe_tags");
   });
 
   it("maps German person tokens", () => {

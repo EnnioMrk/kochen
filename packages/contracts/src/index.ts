@@ -485,6 +485,8 @@ export const SearchInput = z.object({ query: z.string().min(1).max(500) });
 export const SearchResult = z.object({
   filter: FilterDsl,
   recipes: z.array(RecipeSummary),
+  /** How close each recipe is to the named one, keyed by recipe id. */
+  similarity: z.record(z.number()).default({}),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
 

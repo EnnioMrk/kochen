@@ -251,7 +251,15 @@ export function SearchPage() {
                 </p>
                 <div className="divide-y divide-line/60">
                   {search.data.recipes.map((recipe) => (
-                    <RecipeRow key={recipe.id} recipe={recipe} />
+                    <RecipeRow
+                      key={recipe.id}
+                      recipe={recipe}
+                      note={
+                        search.data.similarity[recipe.id] !== undefined
+                          ? `Ähnlichkeit ${search.data.similarity[recipe.id]}`
+                          : undefined
+                      }
+                    />
                   ))}
                 </div>
               </>

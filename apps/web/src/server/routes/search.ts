@@ -5,7 +5,7 @@ import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { aiCall, rateLimit } from "../ai";
 import { ApiError, invalid, ok } from "../errors";
-import { RECIPE_SELECT, friendIdsOf, mapFlat, toSummaries, type FlatRecipe } from "../repo";
+import { friendIdsOf, mapFlat, recipeSelectWith, toSummaries, type FlatRecipe } from "../repo";
 import type { AppEnv } from "../types";
 import { body } from "../validate";
 import { abortable, SingleFlight } from "../single-flight";
@@ -104,10 +104,19 @@ search.post("/", async (c) => {
 
     const { filter, compiled } = answer;
 
-    const text = `${RECIPE_SELECT} where ${compiled.whereSql} order by ${compiled.orderBy} limit 60`;
-    const rows = await sql.unsafe<FlatRecipe[]>(text, compiled.params);
+    const select = compiled.scoreSql
+      ? recipeSelectWith(`${compiled.scoreSql} as similarity`)
+      : recipeSelectWith("");
+    const text = `${select} where ${compiled.whereSql} order by ${compiled.orderBy} limit 60`;
+    const rows = await sql.unsafe<(FlatRecipe & { similarity?: number })[]>(text, compiled.params);
     const recipes = await toSummaries(rows.map(mapFlat), user.id);
-    return ok(c, { filter, recipes });
+    // The score tells the page how close a dish is to the named recipe.
+    const similarity = Object.fromEntries(
+      rows
+        .filter((row) => row.similarity !== undefined && row.similarity !== null)
+        .map((row) => [row.id, Number(row.similarity)]),
+    );
+    return ok(c, { filter, recipes, similarity });
   } catch (error) {
     if (signal.aborted) {
       throw new ApiError("conflict", 409, "Eine neue Suche hat diese Anfrage ersetzt.");
