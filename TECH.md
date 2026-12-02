@@ -343,17 +343,17 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   its status, the time this run measured and the average of that step in the
   member's earlier imports of the same source. Averages fall back to the same
   kind, then to every finished import. First-run guesses differ by source too,
-  so an Instagram import starts with a longer bar than a recipe page. The
-  review page freezes a schedule from those expected times: every step owns a
-  time window and a bar slice, and the bar moves at a steady rate through the
-  window. A step that finishes early does not pull the bar forward; the next
-  step starts at its scheduled time. A step that runs late holds the bar inside
-  its own slice with a slower exponential creep, so it keeps moving but never
-  enters the next step. The bar may fall at most three steps behind the step
-  that is really running, and it catches up at no more than three step widths
-  per second. It stops at 96 % until the draft exists, states the source and
-  the expected total, and runs on `requestAnimationFrame` between polls;
-  reduced motion follows the time target directly.
+  so an Instagram import starts with a longer bar than a recipe page.
+  The review page computes the expected time left: the running step counts
+  down to its expected end, an overrun counts up again (bounded to one more
+  expected duration), and the later steps keep their expected time. The bar
+  moves toward 96 % at a rate that uses that time up, plus a quarter of the
+  running step's expected time as slack. A step change only changes the rate,
+  never the position: an early step makes the bar speed up smoothly, a late
+  step makes it slow down but keep moving. It may cross at most three step
+  widths per second. It states the source and the expected total, and runs on
+  `requestAnimationFrame` between polls; reduced motion follows the time
+  position directly.
 - Limits: values in `app_settings`, read before the job starts. A rejection
   deletes the upload and returns the limit that failed. The UI states the
   limit and the actual value.

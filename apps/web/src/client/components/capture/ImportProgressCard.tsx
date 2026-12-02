@@ -5,13 +5,11 @@ import { Card } from "../ui";
 import { cn } from "../../lib/utils";
 import {
   SOURCE_LABELS,
-  buildSchedule,
-  clampValue,
   defaultStepMs,
   formatDuration,
   formatStepMs,
-  nextDisplay,
-  scheduleTarget,
+  nextProgress,
+  progressAtTime,
   stepLabel,
 } from "../../lib/import-progress";
 
@@ -68,45 +66,57 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
   const reduced = useReducedMotion();
   const now = useTick(true);
 
+  // Server timestamps stay in the server's clock. `offset` turns the local
+  // clock into server time, so a phone whose clock is off still sees the
+  // right elapsed time.
   const offset = useMemo(() => Date.parse(job.serverNow) - Date.now(), [job.serverNow]);
-  const startedAt = job.stepStartedAt
-    ? Date.parse(job.stepStartedAt) + offset
-    : Date.parse(job.createdAt) + offset;
-  const jobStart = Date.parse(job.createdAt) + offset;
+  const jobStart = Date.parse(job.createdAt);
+  const stepStart = job.stepStartedAt ? Date.parse(job.stepStartedAt) : jobStart;
 
-  // The schedule is frozen for this plan. Polls update the status of steps,
-  // not their expected times, so a finished step cannot move the boundaries.
+  // The expected times are frozen for this plan. Polls update the status of
+  // steps, not their expected times, so a finished step cannot move them.
   const plan = steps.map((step) => step.id).join("|");
-  const frozen = useMemo(() => {
+  const expected = useMemo(() => {
     const expectedMs: Record<string, number> = {};
     for (const step of steps) {
       expectedMs[step.id] = step.averageMs ?? defaultStepMs(step.id, source);
     }
     return {
       expectedMs,
-      schedule: buildSchedule(steps, expectedMs),
       totalMs: Object.values(expectedMs).reduce((sum, value) => sum + value, 0),
     };
   }, [plan, source]);
 
   const initial = Math.max(
     0,
-    Math.min(96, scheduleTarget(steps, frozen.schedule, Date.now() + offset - jobStart)),
+    Math.min(
+      96,
+      progressAtTime(
+        steps,
+        expected.expectedMs,
+        Math.max(0, Date.now() + offset - jobStart),
+        Math.max(0, Date.now() + offset - stepStart),
+      ),
+    ),
   );
 
   const fillRef = useRef<HTMLDivElement>(null);
   const displayRef = useRef(initial);
   const stepsRef = useRef(steps);
-  const scheduleRef = useRef(frozen.schedule);
-  const startRef = useRef(jobStart);
+  const expectedRef = useRef(expected.expectedMs);
+  const offsetRef = useRef(offset);
+  const jobStartRef = useRef(jobStart);
+  const stepStartRef = useRef(stepStart);
   const shownRef = useRef(Math.round(initial));
   const [shown, setShown] = useState(() => Math.round(initial));
 
   useEffect(() => {
     stepsRef.current = steps;
-    scheduleRef.current = frozen.schedule;
-    startRef.current = jobStart;
-  }, [steps, frozen.schedule, jobStart]);
+    expectedRef.current = expected.expectedMs;
+    offsetRef.current = offset;
+    jobStartRef.current = jobStart;
+    stepStartRef.current = stepStart;
+  }, [steps, expected.expectedMs, offset, jobStart, stepStart]);
 
   useEffect(() => {
     let frame = 0;
@@ -115,9 +125,18 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     const tick = (time: number) => {
       const delta = Math.min(0.25, Math.max(0, (time - last) / 1000));
       last = time;
-      const current = stepsRef.current;
-      const target = scheduleTarget(current, scheduleRef.current, Math.max(0, Date.now() - startRef.current));
-      const value = nextDisplay(displayRef.current, target, delta, current.length, reduced);
+      const nowServer = Date.now() + offsetRef.current;
+      const elapsed = Math.max(0, nowServer - jobStartRef.current);
+      const local = Math.max(0, nowServer - stepStartRef.current);
+      const value = nextProgress(
+        displayRef.current,
+        stepsRef.current,
+        expectedRef.current,
+        local,
+        delta,
+        reduced,
+        elapsed,
+      );
       displayRef.current = value;
       if (fillRef.current) fillRef.current.style.transform = `scaleX(${(value / 100).toFixed(4)})`;
       const rounded = Math.round(value);
@@ -132,7 +151,7 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
     return () => cancelAnimationFrame(frame);
   }, [reduced]);
 
-  const elapsed = Math.max(0, now + offset - startedAt);
+  const elapsed = Math.max(0, now + offset - stepStart);
   const position = job.position ?? null;
 
   return (
@@ -220,7 +239,7 @@ export function ImportProgressCard({ job }: { job: ImportJob }) {
       </ol>
 
       <p className="mt-4 text-xs leading-relaxed text-ink-soft">
-        <span className="tabular-nums">Etwa {formatDuration(frozen.totalMs)}.</span> Die Seite
+        <span className="tabular-nums">Etwa {formatDuration(expected.totalMs)}.</span> Die Seite
         aktualisiert sich automatisch.
       </p>
     </Card>

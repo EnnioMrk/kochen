@@ -3,16 +3,15 @@ import type { ImportStep } from "@rezeptor/contracts";
 import {
   SOURCE_LABELS,
   advance,
-  buildSchedule,
   clampValue,
+  currentStepIndex,
   defaultStepMs,
-  expectedTotalMs,
+  expectedRemainingMs,
   formatDuration,
   formatStepMs,
-  nextDisplay,
-  scheduleTarget,
+  nextProgress,
+  progressAtTime,
   stepLabel,
-  stepWeight,
 } from "./import-progress";
 
 const step = (
@@ -33,178 +32,104 @@ describe("stepLabel", () => {
   });
 });
 
-describe("stepWeight", () => {
-  it("gives a skipped step no share", () => {
-    expect(stepWeight(step("audio", "skipped", null, 9000), "instagram")).toBe(0);
+describe("currentStepIndex", () => {
+  it("finds the running step", () => {
+    const steps = [step("a", "done"), step("b", "current"), step("c", "pending")];
+    expect(currentStepIndex(steps)).toBe(1);
   });
 
-  it("uses the measured time of a done step, never below its average", () => {
-    expect(stepWeight(step("extract", "done", 18000, 12000), "website")).toBe(18000);
-    expect(stepWeight(step("extract", "done", 2000, 12000), "website")).toBe(12000);
-  });
-
-  it("keeps a fast done step at the share the bar already showed", () => {
-    // No history: the website guess for extract is 11 s, so the bar may have
-    // shown 96 % of it. The step must not shrink the total below that.
-    expect(stepWeight(step("extract", "done", 2000, null), "website")).toBeCloseTo(10560, 0);
-  });
-
-  it("uses the average for the current and pending steps", () => {
-    expect(stepWeight(step("speech", "current", null, 11000), "youtube")).toBe(11000);
-    expect(stepWeight(step("speech", "pending", null, 11000), "youtube")).toBe(11000);
-  });
-
-  it("has a first-run guess when no average exists", () => {
-    expect(stepWeight(step("captions", "pending"), "instagram")).toBeGreaterThan(0);
-    expect(stepWeight(step("unknown", "pending"), "website")).toBe(2000);
+  it("falls back to the last done step, then to the first", () => {
+    expect(currentStepIndex([step("a", "done"), step("b", "pending")])).toBe(0);
+    expect(currentStepIndex([step("a", "pending")])).toBe(0);
+    expect(currentStepIndex([])).toBe(-1);
   });
 });
 
-describe("buildSchedule", () => {
-  it("gives every step a time slice and a bar slice", () => {
-    const steps = [step("fetch", "pending"), step("extract", "pending")];
-    const schedule = buildSchedule(steps, { fetch: 10000, extract: 10000 });
-    expect(schedule.totalMs).toBe(20000);
-    expect(schedule.timeStart).toEqual([0, 10000]);
-    expect(schedule.barStart[0]).toBe(1);
-    expect(schedule.barStart[1]).toBeCloseTo(48.5, 5);
-    expect(schedule.barEnd[1]).toBeCloseTo(96, 5);
+describe("expectedRemainingMs", () => {
+  const steps = [step("a", "done"), step("b", "current"), step("c", "pending")];
+  const expected = { a: 10000, b: 10000, c: 5000 };
+
+  it("counts down the running step and adds the later steps", () => {
+    expect(expectedRemainingMs(steps, expected, 0)).toBe(15000);
+    expect(expectedRemainingMs(steps, expected, 4000)).toBe(11000);
   });
 
-  it("still works when every expected time is zero", () => {
-    const schedule = buildSchedule([step("save", "pending")], { save: 0 });
-    expect(schedule.totalMs).toBeGreaterThan(0);
-    expect(schedule.barEnd[0]).toBeCloseTo(96, 5);
+  it("counts up once the running step runs over, but stays bounded", () => {
+    const early = expectedRemainingMs(steps, expected, 15000);
+    const late = expectedRemainingMs(steps, expected, 25000);
+    expect(late).toBeGreaterThan(early);
+    expect(late).toBeGreaterThan(5000);
+    expect(late).toBeLessThan(5000 + 10000 + 10000);
+  });
+
+  it("sums the pending steps when none runs", () => {
+    const idle = [step("a", "done"), step("b", "pending"), step("c", "pending")];
+    expect(expectedRemainingMs(idle, expected, 0)).toBe(15000);
   });
 });
 
-describe("scheduleTarget", () => {
-  const twoSteps = () => [step("fetch", "pending"), step("extract", "pending")];
-  const schedule = () => buildSchedule(twoSteps(), { fetch: 10000, extract: 10000 });
+describe("progressAtTime", () => {
+  const steps = [step("a", "current"), step("b", "pending")];
+  const expected = { a: 10000, b: 10000 };
 
   it("starts at the base", () => {
-    const steps = twoSteps().map((item, index) =>
-      index === 0 ? { ...item, status: "current" as const } : item,
-    );
-    expect(scheduleTarget(steps, schedule(), 0)).toBeCloseTo(1, 5);
+    expect(progressAtTime(steps, expected, 0, 0)).toBeCloseTo(1, 5);
   });
 
-  it("moves at a steady rate toward the end of the running step", () => {
-    const steps = [step("fetch", "current"), step("extract", "pending")];
-    const half = scheduleTarget(steps, schedule(), 5000);
-    const quarter = scheduleTarget(steps, schedule(), 2500);
+  it("grows with the elapsed time and stops at 96", () => {
+    const quarter = progressAtTime(steps, expected, 5000, 5000);
+    const half = progressAtTime(steps, expected, 10000, 10000);
     expect(half).toBeGreaterThan(quarter);
-    expect(half).toBeCloseTo(1 + 47.5 * 0.5 * 0.99, 3);
-  });
-
-  it("does not jump when the step finishes early", () => {
-    const before = [step("fetch", "current"), step("extract", "pending")];
-    const after = [step("fetch", "done", 4000), step("extract", "current")];
-    expect(scheduleTarget(after, schedule(), 4000)).toBeCloseTo(
-      scheduleTarget(before, schedule(), 4000),
-      5,
-    );
-  });
-
-  it("keeps moving while late but never enters the next step", () => {
-    const steps = [step("fetch", "current"), step("extract", "pending")];
-    const early = scheduleTarget(steps, schedule(), 20000);
-    const late = scheduleTarget(steps, schedule(), 45000);
-    const end = buildSchedule(twoSteps(), { fetch: 10000, extract: 10000 }).barEnd[0]!;
-    expect(late).toBeGreaterThan(early);
-    expect(late).toBeLessThan(end);
-  });
-
-  it("reaches the top of the bar at the expected total", () => {
-    const steps = [step("fetch", "done", 9000), step("extract", "done", 11000)];
-    expect(scheduleTarget(steps, schedule(), 20000)).toBeGreaterThan(94);
-  });
-
-  it("falls at most three steps behind the running step", () => {
-    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
-    const steps = ids.map((id, index) => step(id, index === 8 ? "current" : index < 8 ? "done" : "pending"));
-    const expected = Object.fromEntries(ids.map((id) => [id, 10000]));
-    const plan = buildSchedule(steps, expected);
-    expect(scheduleTarget(steps, plan, 1000)).toBeGreaterThanOrEqual(plan.barStart[5]! - 0.001);
-  });
-
-  it("never leaves the bar range", () => {
-    const steps = [step("fetch", "current"), step("extract", "pending")];
-    for (const elapsed of [0, 1, 10000, 100000, 1000000]) {
-      const value = scheduleTarget(steps, schedule(), elapsed);
-      expect(value).toBeGreaterThanOrEqual(1);
-      expect(value).toBeLessThanOrEqual(96);
-    }
-  });
-
-  it("stays smooth when every step finishes early", () => {
-    const ids = ["a", "b", "c", "d"];
-    const expected = Object.fromEntries(ids.map((id) => [id, 10000]));
-    const plan = buildSchedule(ids.map((id) => step(id, "pending")), expected);
-    let last = 0;
-    for (let time = 0; time <= 40000; time += 250) {
-      const actual = Math.min(3, Math.floor(time / 2500));
-      const steps = ids.map((id, index) =>
-        step(id, index < actual ? "done" : index === actual ? "current" : "pending"),
-      );
-      const value = scheduleTarget(steps, plan, time);
-      expect(value).toBeGreaterThanOrEqual(last);
-      expect(value - last).toBeLessThan(2);
-      last = value;
-    }
-  });
-
-  it("crosses at most three step starts when the state jumps ahead", () => {
-    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
-    const expected = Object.fromEntries(ids.map((id) => [id, 10000]));
-    const steps = ids.map((id, index) =>
-      step(id, index < 8 ? "done" : index === 8 ? "current" : "pending"),
-    );
-    const plan = buildSchedule(steps, expected);
-    const target = scheduleTarget(steps, plan, 1000);
-    expect(target).toBeGreaterThanOrEqual(plan.barStart[5]! - 0.001);
-    expect(target).toBeLessThan(plan.barStart[6]!);
+    expect(progressAtTime(steps, expected, 10 * 60_000, 10 * 60_000)).toBeGreaterThan(90);
   });
 });
 
-describe("advance", () => {
-  it("never goes backwards", () => {
-    expect(advance(30, 20, 0.05)).toBe(30);
-  });
+describe("nextProgress", () => {
+  const steps = [step("a", "current"), step("b", "pending")];
+  const expected = { a: 10000, b: 10000 };
 
-  it("closes most of a gap in a few frames", () => {
-    let value = 40;
-    for (let frame = 0; frame < 60; frame += 1) value = advance(value, 58, 1 / 60);
-    expect(value).toBeGreaterThan(57);
-    expect(value).toBeLessThanOrEqual(58);
-  });
-});
-
-describe("nextDisplay", () => {
-  it("crosses at most three step widths in one second", () => {
+  it("moves forward every frame", () => {
     let value = 10;
+    for (let frame = 0; frame < 120; frame += 1) {
+      const next = nextProgress(value, steps, expected, 1000, 1 / 60, false, 1000);
+      expect(next).toBeGreaterThan(value);
+      value = next;
+    }
+  });
+
+  it("slows down while the running step runs over", () => {
+    const atStart = nextProgress(50, steps, expected, 1000, 0.5, false, 1000) - 50;
+    const overrun = nextProgress(50, steps, expected, 100000, 0.5, false, 100000) - 50;
+    expect(overrun).toBeGreaterThan(0);
+    expect(overrun).toBeLessThan(atStart);
+  });
+
+  it("crosses at most three step widths in one second", () => {
+    const many = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].map((id) =>
+      step(id, id === "a" ? "current" : "pending"),
+    );
+    const map = Object.fromEntries(many.map((item) => [item.id, 1000]));
+    let value = 1;
     for (let frame = 0; frame < 60; frame += 1) {
-      value = nextDisplay(value, 80, 1 / 60, 10);
+      value = nextProgress(value, many, map, 0, 1 / 60, false, 0);
     }
-    expect(value - 10).toBeLessThanOrEqual(3 * (95 / 10) + 0.5);
-    expect(value - 10).toBeGreaterThan(20);
+    expect(value - 1).toBeLessThanOrEqual(3 * (95 / 10) + 0.5);
   });
 
-  it("reaches a near target without overshooting", () => {
-    let value = 40;
-    for (let frame = 0; frame < 600; frame += 1) {
-      value = nextDisplay(value, 58, 1 / 60, 10);
-    }
-    expect(value).toBeGreaterThan(57.5);
-    expect(value).toBeLessThanOrEqual(58);
+  it("does not jump when a step finishes early", () => {
+    const before = [step("a", "current"), step("b", "pending")];
+    const after = [step("a", "done"), step("b", "current")];
+    const value = 40;
+    const nextBefore = nextProgress(value, before, expected, 4000, 1 / 60, false, 4000);
+    const nextAfter = nextProgress(value, after, expected, 0, 1 / 60, false, 4000);
+    expect(nextAfter - value).toBeLessThan(3 * (95 / 2) / 60 + 0.1);
+    expect(Math.abs(nextAfter - nextBefore)).toBeLessThan(3 * (95 / 2) / 60 + 0.1);
   });
 
-  it("never moves backwards", () => {
-    expect(nextDisplay(30, 20, 0.05, 10)).toBe(30);
-  });
-
-  it("follows the target directly with reduced motion", () => {
-    expect(nextDisplay(10, 50, 0.016, 10, true)).toBe(50);
+  it("follows the timeline with reduced motion", () => {
+    expect(nextProgress(10, steps, expected, 5000, 1 / 60, true, 5000)).toBe(
+      progressAtTime(steps, expected, 5000, 5000),
+    );
   });
 });
 
@@ -245,11 +170,12 @@ describe("source defaults", () => {
       "extract",
       "save",
     ];
-    const instagram = instagramPlan.map((id) => step(id, "pending"));
-    const website = ["fetch", "read", "extract", "save"].map((id) => step(id, "pending"));
-    expect(expectedTotalMs(instagram, "instagram")).toBeGreaterThan(
-      expectedTotalMs(website, "website") * 2,
+    const instagram = instagramPlan.reduce((sum, id) => sum + defaultStepMs(id, "instagram"), 0);
+    const website = ["fetch", "read", "extract", "save"].reduce(
+      (sum, id) => sum + defaultStepMs(id, "website"),
+      0,
     );
+    expect(instagram).toBeGreaterThan(website * 2);
   });
 
   it("takes the source average over the shared default", () => {

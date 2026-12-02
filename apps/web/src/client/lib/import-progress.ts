@@ -139,129 +139,73 @@ export function defaultStepMs(id: string, source: ImportSource): number {
   return SOURCE_STEP_MS[source]?.[id] ?? BASE_STEP_MS[id] ?? 2000;
 }
 
-/**
- * How much of the bar one step owns. Done steps use the measured time but
- * never less than their average: the bar already moved through that average,
- * so a fast step must not make the total shrink and pull the value back.
- */
-export function stepWeight(step: ImportStep, source: ImportSource): number {
-  const fallback = defaultStepMs(step.id, source);
-  if (step.status === "skipped") return 0;
-  if (step.status === "done") {
-    // Without history, keep only the share the bar may already have shown
-    // (96 % of the guess), so a fast step cannot pull the value back.
-    return Math.max(step.ms ?? 0, step.averageMs ?? fallback * 0.96);
-  }
-  if (step.status === "current") {
-    return Math.max(step.ms ?? 0, step.averageMs ?? fallback, 250);
-  }
-  return Math.max(step.averageMs ?? fallback, 250);
-}
-
-/** The expected end-to-end time: the sum of the step shares. */
-export function expectedTotalMs(steps: ImportStep[], source: ImportSource): number {
-  return steps.reduce((sum, step) => sum + stepWeight(step, source), 0);
+/** The step that runs now, or the last one that finished. */
+export function currentStepIndex(steps: ImportStep[]): number {
+  if (steps.length === 0) return -1;
+  const current = steps.findIndex((step) => step.status === "current");
+  if (current >= 0) return current;
+  let lastDone = -1;
+  steps.forEach((step, index) => {
+    if (step.status === "done") lastDone = index;
+  });
+  return lastDone >= 0 ? lastDone : 0;
 }
 
 /**
- * Fixed schedule of one import: every step owns a slice of time and a slice
- * of the bar, in proportion to its expected duration. The schedule is built
- * once per job, so a step that finishes early or late cannot move the
- * boundaries of the others.
+ * Expected time left in the whole import. The running step counts down to its
+ * expected end; once it runs over, that overrun counts up again, so the bar
+ * slows down instead of sitting on a finished slice. Later steps keep their
+ * expected time.
  */
-export type StepSchedule = {
-  totalMs: number;
-  timeStart: number[];
-  timeEnd: number[];
-  barStart: number[];
-  barEnd: number[];
-};
-
-export function buildSchedule(
+export function expectedRemainingMs(
   steps: ImportStep[],
   expectedMs: Record<string, number>,
-): StepSchedule {
-  const weights = steps.map((step) => Math.max(0, expectedMs[step.id] ?? 0));
-  let totalMs = weights.reduce((sum, weight) => sum + weight, 0);
-  if (totalMs <= 0) {
-    for (let index = 0; index < weights.length; index += 1) weights[index] = 1000;
-    totalMs = weights.length * 1000;
+  localMs: number,
+): number {
+  const index = currentStepIndex(steps);
+  if (index < 0) return 0;
+  const step = steps[index];
+  if (!step) return 0;
+
+  if (step.status !== "current") {
+    return steps
+      .filter((item) => item.status === "pending")
+      .reduce((sum, item) => sum + (expectedMs[item.id] ?? 0), 0);
   }
 
-  const timeStart: number[] = [];
-  const timeEnd: number[] = [];
-  const barStart: number[] = [];
-  const barEnd: number[] = [];
-  let time = 0;
-  let bar = 1;
-  for (const weight of weights) {
-    timeStart.push(time);
-    time += weight;
-    timeEnd.push(time);
-    barStart.push(bar);
-    bar += (95 * weight) / totalMs;
-    barEnd.push(bar);
+  const base = Math.max(0, expectedMs[step.id] ?? 0);
+  const local = Math.max(0, localMs);
+  const own = Math.max(0, base - local);
+  // An overrun adds time to the estimate, but only up to one more expected
+  // duration: the bar must keep moving toward the end, not stall halfway.
+  const overrun = Math.max(0, local - base);
+  const extra = base * (1 - Math.exp(-overrun / Math.max(1, base)));
+  let later = 0;
+  for (let next = index + 1; next < steps.length; next += 1) {
+    const item = steps[next];
+    if (item) later += Math.max(0, expectedMs[item.id] ?? 0);
   }
-  return { totalMs, timeStart, timeEnd, barStart, barEnd };
+  return own + extra + later;
 }
 
 /**
- * The bar value for a fixed schedule.
- *
- * - On time, the bar reaches the end of the running step when the expected
- *   time is over. It moves at a steady rate over the whole import.
- * - A step that finishes early does not pull the bar forward: the schedule
- *   keeps the pace until the next step is due, so the next step starts on
- *   time instead of with a jump.
- * - A step that runs late holds the bar inside its own slice with a slower
- *   exponential creep, so it moves but never enters the next step.
- * - The bar never falls more than three steps behind the step that is really
- *   running. The caller limits the catch-up speed.
+ * Position on the expected timeline: where the bar should stand right now.
+ * A quarter of the running step's expected time is kept as slack, so a step
+ * that runs over still has room to move.
  */
-export function scheduleTarget(
+export function progressAtTime(
   steps: ImportStep[],
-  schedule: StepSchedule,
+  expectedMs: Record<string, number>,
   elapsedMs: number,
+  localMs: number,
 ): number {
-  if (steps.length === 0) return 1;
-  const time = Math.max(0, elapsedMs);
-
-  let scheduled = steps.length - 1;
-  for (let index = 0; index < steps.length; index += 1) {
-    if (time < (schedule.timeEnd[index] ?? 0)) {
-      scheduled = index;
-      break;
-    }
-  }
-
-  let actual = steps.length - 1;
-  const current = steps.findIndex((step) => step.status === "current");
-  if (current >= 0) {
-    actual = current;
-  } else {
-    let lastDone = -1;
-    steps.forEach((step, index) => {
-      if (step.status === "done") lastDone = index;
-    });
-    actual = lastDone >= 0 ? lastDone : 0;
-  }
-  actual = Math.max(0, Math.min(actual, steps.length - 1));
-
-  const focus = Math.min(scheduled, actual);
-  const startTime = schedule.timeStart[focus] ?? 0;
-  const endTime = schedule.timeEnd[focus] ?? startTime + 1;
-  const spanMs = Math.max(1, endTime - startTime);
-  const local = Math.max(0, time - startTime);
-  const share =
-    local <= spanMs
-      ? 0.99 * (local / spanMs)
-      : 0.99 + 0.009 * (1 - Math.exp(-(local - spanMs) / (0.5 * spanMs)));
-
-  const barStart = schedule.barStart[focus] ?? 1;
-  const barEnd = schedule.barEnd[focus] ?? barStart;
-  const target = barStart + (barEnd - barStart) * share;
-  const floor = schedule.barStart[Math.max(0, actual - 3)] ?? 1;
-  return Math.min(96, Math.max(1, target, floor));
+  const remaining = expectedRemainingMs(steps, expectedMs, localMs);
+  const index = currentStepIndex(steps);
+  const base = index >= 0 ? Math.max(0, expectedMs[steps[index]?.id ?? ""] ?? 0) : 0;
+  const slack = remaining + 0.25 * base;
+  if (slack <= 0) return 96;
+  const elapsed = Math.max(0, elapsedMs);
+  return Math.max(1, Math.min(96, 1 + 94 * (elapsed / (elapsed + slack))));
 }
 
 /**
@@ -279,23 +223,30 @@ export function clampValue(current: number, value: number): number {
 }
 
 /**
- * One rendered frame. The bar eases toward the schedule target, but it may
- * cross at most three step widths in one second. A jump in the state (several
- * steps reported at once, a retry) becomes a short sweep, not a leap.
+ * One rendered frame. The bar moves toward 96 at a rate that would use up the
+ * expected time left: fast when much is left, slower when a step runs over.
+ * A state change only changes the rate, never the position. The bar may cover
+ * at most three step widths in one second.
  */
-export function nextDisplay(
+export function nextProgress(
   current: number,
-  target: number,
+  steps: ImportStep[],
+  expectedMs: Record<string, number>,
+  localMs: number,
   dtSeconds: number,
-  stepCount: number,
   reduced = false,
+  elapsedMs = 0,
 ): number {
-  if (reduced) return clampValue(current, target);
-  const stepWidth = 95 / Math.max(1, stepCount);
+  if (reduced) return progressAtTime(steps, expectedMs, elapsedMs, localMs);
   const dt = Math.max(0, Math.min(0.25, dtSeconds));
+  const remaining = expectedRemainingMs(steps, expectedMs, localMs);
+  const index = currentStepIndex(steps);
+  const base = index >= 0 ? Math.max(0, expectedMs[steps[index]?.id ?? ""] ?? 0) : 0;
+  const effective = Math.max(remaining + 0.25 * base, 800);
+  const increment = ((96 - current) * (dt * 1000)) / effective;
+  const stepWidth = 95 / Math.max(1, steps.length);
   const maxDelta = 3 * stepWidth * dt;
-  const eased = Math.min(advance(current, target, dt), current + maxDelta);
-  return clampValue(current, eased);
+  return clampValue(current, current + Math.min(increment, maxDelta));
 }
 
 /** Step duration for the review list: "2,4 s", "1:05 min". */
