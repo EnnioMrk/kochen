@@ -442,8 +442,8 @@ imports.post("/:id/confirm", async (c) => {
   const id = idParam(c);
   const input = await body(c, RecipeInput);
   const sql = db();
-  const rows = await sql<{ payload: { keys?: string[]; sourceKeys?: string[] }; state: string }[]>`
-    select payload, state from jobs where id = ${id} and user_id = ${user.id}
+  const rows = await sql<{ kind: string; payload: { kind?: string; keys?: string[]; sourceKeys?: string[] }; state: string }[]>`
+    select kind, payload, state from jobs where id = ${id} and user_id = ${user.id}
   `;
   const job = rows[0];
   if (!job) throw notFound();
@@ -451,14 +451,17 @@ imports.post("/:id/confirm", async (c) => {
 
   const imageKeys = job.payload.keys ?? [];
   const recipeId = await createRecipe(user.id, input, imageKeys);
-  // The upload was the working copy: frames, covers and variants are stored
-  // now, so the original goes. A PDF or a video must not stay forever.
-  const keep = new Set(imageKeys);
-  await Promise.all(
-    (job.payload.sourceKeys ?? [])
-      .filter((key) => !keep.has(key))
-      .map((key) => deleteObject(key).catch(() => {})),
-  );
+  // Only a sound or video file is a working copy: the frames and the cover are
+  // stored now, so the big original goes. A photo or a PDF stays as the source.
+  const source = String(job.payload.kind ?? job.kind.replace(/^import_/, ""));
+  if (source === "video" || source === "audio") {
+    const keep = new Set(imageKeys);
+    await Promise.all(
+      (job.payload.sourceKeys ?? [])
+        .filter((key) => !keep.has(key))
+        .map((key) => deleteObject(key).catch(() => {})),
+    );
+  }
   await sql`update jobs set state = 'done', payload = payload || ${sql.json({ recipeId } as never)} where id = ${id}`;
   const row = await requireRecipeRow(recipeId);
   const summary = toSummary(row);
