@@ -96,6 +96,9 @@ function searchErrorText(error: unknown): string {
     if (error.code === "rate_limited") {
       return "Zu viele Suchanfragen. Bitte warte einen Moment.";
     }
+    if (error.code === "busy") {
+      return "Gerade suchen viele Leute. Bitte in einem Moment erneut.";
+    }
     if (error.code === "conflict") {
       return "Eine neue Suche hat diese Anfrage abgelöst. Bitte erneut suchen.";
     }
