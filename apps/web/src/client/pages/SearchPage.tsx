@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { Category, FilterDsl, SearchResult, Tag } from "@rezeptor/contracts";
+import type { Category, FilterDsl, SearchResult } from "@rezeptor/contracts";
 import { AlertTriangle, Plus, Search, Sparkles, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import {
@@ -15,7 +15,21 @@ import {
 } from "../components/ui";
 import { RecipeRow } from "../components/social/RecipeRow";
 import { plural } from "../lib/utils";
-import { decodeFilter, encodeFilter, searchChips } from "../lib/searchFilter";
+import {
+  addTagCondition,
+  decodeFilter,
+  encodeFilter,
+  groupTagsByGenus,
+  searchChips,
+  type TagCondition,
+  type TaxonomyTag,
+} from "../lib/searchFilter";
+
+const CONDITIONS: Array<{ id: TagCondition; label: string; hint: string }> = [
+  { id: "must", label: "muss sein", hint: "Das Rezept trägt diese Eigenschaft." },
+  { id: "mustNot", label: "darf nicht", hint: "Das Rezept trägt sie nicht." },
+  { id: "oneOf", label: "eines von", hint: "Eine der Eigenschaften dieser Gattung genügt." },
+];
 
 const EXAMPLES = [
   "Schnelle vegetarische Gerichte unter 30 Minuten",
@@ -63,6 +77,8 @@ export function SearchPage() {
   const urlFilter = useMemo(() => decodeFilter(params.get("f")), [params]);
   const [text, setText] = useState(query);
   const [adding, setAdding] = useState(false);
+  const [genus, setGenus] = useState("");
+  const [tagSlug, setTagSlug] = useState("");
   const adopted = useRef<string | null>(null);
 
   useEffect(() => {
@@ -137,7 +153,7 @@ export function SearchPage() {
 
   const tags = useQuery({
     queryKey: qk.tags("search-scope"),
-    queryFn: () => api<Tag[]>("/api/tags?scope=all"),
+    queryFn: () => api<TaxonomyTag[]>("/api/tags?scope=all"),
     enabled: adding,
     staleTime: 10 * 60_000,
   });
@@ -148,6 +164,19 @@ export function SearchPage() {
     staleTime: 10 * 60_000,
   });
 
+  const genera = useMemo(() => groupTagsByGenus(tags.data ?? []), [tags.data]);
+  const chosenGenus = genera.find((group) => group.id === genus) ?? null;
+  const chosenTag = chosenGenus?.tags.find((tag) => tag.slug === tagSlug) ?? null;
+  const existingCondition = chosenTag && filter
+    ? filter.tagsAll.includes(chosenTag.slug)
+      ? "muss sein"
+      : filter.tagsNone.includes(chosenTag.slug)
+        ? "darf nicht"
+        : filter.tagsAny.includes(chosenTag.slug)
+          ? "eines von"
+          : null
+    : null;
+
   const addCondition = (kind: "tag" | "category", value: string) => {
     if (!filter || !value) return;
     setAdding(false);
@@ -156,6 +185,19 @@ export function SearchPage() {
         ? { ...filter, tagsAll: [...new Set([...filter.tagsAll, value])] }
         : { ...filter, categories: [...new Set([...filter.categories, value])] },
     );
+  };
+
+  /** Genus, then differentia, then how the condition should hold. */
+  const applyTagCondition = (condition: TagCondition) => {
+    if (!filter || !chosenTag) return;
+    setAdding(false);
+    refine(addTagCondition(filter, chosenTag.slug, condition));
+  };
+
+  const openAdder = () => {
+    setGenus("");
+    setTagSlug("");
+    setAdding((open) => !open);
   };
 
   return (
@@ -268,7 +310,8 @@ export function SearchPage() {
               </h2>
               <button
                 type="button"
-                onClick={() => setAdding((open) => !open)}
+                aria-expanded={adding}
+                onClick={openAdder}
                 className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-ink-soft transition hover:border-ink/25 hover:text-ink"
               >
                 <Plus className="size-3.5" />
@@ -295,43 +338,97 @@ export function SearchPage() {
               ))}
             </ul>
             {adding && filter && (
-              <div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-line bg-paper-2 p-2">
-                <label className="flex-1 text-xs text-ink-soft">
-                  Tag
-                  <select
-                    className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
-                    defaultValue=""
-                    onChange={(event) => addCondition("tag", event.target.value)}
-                  >
-                    <option value="">Tag wählen …</option>
-                    {(tags.data ?? [])
-                      .filter((tag) => !filter.tagsAll.includes(tag.slug))
-                      .slice(0, 80)
-                      .map((tag) => (
+              <div className="mt-2 space-y-3 rounded-xl border border-line bg-paper-2 p-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs text-ink-soft">
+                    Gattung
+                    <select
+                      value={genus}
+                      onChange={(event) => {
+                        setGenus(event.target.value);
+                        setTagSlug("");
+                      }}
+                      className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+                    >
+                      <option value="">Gattung wählen …</option>
+                      {genera.map((group) => (
+                        <option key={group.id} value={group.id}>
+                          {group.label} ({group.tags.length})
+                        </option>
+                      ))}
+                    </select>
+                    <span className="mt-1 block leading-relaxed">
+                      {chosenGenus ? chosenGenus.meaning : "Die Gattung sagt, welche Frage der Tag beantwortet."}
+                    </span>
+                  </label>
+
+                  <label className="block text-xs text-ink-soft">
+                    Eigenschaft
+                    <select
+                      value={tagSlug}
+                      disabled={!chosenGenus}
+                      onChange={(event) => setTagSlug(event.target.value)}
+                      className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink disabled:opacity-50"
+                    >
+                      <option value="">
+                        {chosenGenus ? "Eigenschaft wählen …" : "Zuerst eine Gattung"}
+                      </option>
+                      {(chosenGenus?.tags ?? []).map((tag) => (
                         <option key={tag.slug} value={tag.slug}>
-                          {tag.label}
+                          {tag.label} ({tag.usage})
                         </option>
                       ))}
-                  </select>
-                </label>
-                <label className="flex-1 text-xs text-ink-soft">
-                  Kategorie
-                  <select
-                    className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
-                    defaultValue=""
-                    onChange={(event) => addCondition("category", event.target.value)}
-                  >
-                    <option value="">Kategorie wählen …</option>
-                    {(categories.data ?? [])
-                      .filter((category) => !filter.categories.includes(category.name))
-                      .map((category) => (
-                        <option key={category.id} value={category.name}>
-                          {category.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <div className="flex items-end">
+                    </select>
+                    <span className="mt-1 block leading-relaxed">
+                      {chosenTag
+                        ? `${chosenTag.usage} ${plural(chosenTag.usage, "Rezept", "Rezepte")} mit diesem Tag.`
+                        : "Die Eigenschaft ist der Tag innerhalb der Gattung."}
+                    </span>
+                  </label>
+                </div>
+
+                <fieldset disabled={!chosenTag} className="disabled:opacity-50">
+                  <legend className="mb-1 text-xs text-ink-soft">Bedingung</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {CONDITIONS.map((condition) => (
+                      <button
+                        key={condition.id}
+                        type="button"
+                        title={condition.hint}
+                        onClick={() => applyTagCondition(condition.id)}
+                        className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink transition hover:border-brand/40 hover:text-brand-dark"
+                      >
+                        {condition.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-ink-soft">
+                    {existingCondition
+                      ? `Dieser Tag steht schon auf „${existingCondition}“. Die neue Bedingung ersetzt sie.`
+                      : chosenTag
+                        ? "Die Bedingung sagt, wie der Tag gelten soll."
+                        : "Erst eine Eigenschaft wählen."}
+                  </p>
+                </fieldset>
+
+                <div className="flex flex-wrap items-end gap-2 border-t border-line pt-2">
+                  <label className="min-w-40 flex-1 text-xs text-ink-soft">
+                    Oder eine Kategorie
+                    <select
+                      className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+                      defaultValue=""
+                      onChange={(event) => addCondition("category", event.target.value)}
+                    >
+                      <option value="">Kategorie wählen …</option>
+                      {(categories.data ?? [])
+                        .filter((category) => !filter.categories.includes(category.name))
+                        .map((category) => (
+                          <option key={category.id} value={category.name}>
+                            {category.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
                   <button type="button" onClick={reset} className="text-xs text-ink-soft underline">
                     Filter zurücksetzen
                   </button>

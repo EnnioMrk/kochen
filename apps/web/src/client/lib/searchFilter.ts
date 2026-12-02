@@ -1,4 +1,5 @@
 import { FilterDsl, type FilterDsl as Filter, type FilterNode } from "@rezeptor/contracts";
+import { TAG_GENERA } from "@rezeptor/core";
 
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 
@@ -32,6 +33,66 @@ export function logicLabel(node: FilterNode): string {
   if ("and" in node) return node.and.map(logicLabel).join(" und ");
   if ("or" in node) return node.or.map(logicLabel).join(" oder ");
   return matchLabel(node);
+}
+
+/** A tag with the taxonomy the API sends beside it. */
+export type TaxonomyTag = { slug: string; label: string; usage: number; genus: string | null };
+
+export type GenusGroup = {
+  id: string;
+  label: string;
+  meaning: string;
+  /** Tags of this genus, strongest first. */
+  tags: TaxonomyTag[];
+  usage: number;
+};
+
+/** Tags without a genus keep their own group, so a legacy tag stays reachable. */
+const NO_GENUS = "ohne";
+
+/**
+ * Tags grouped by their genus, in the order the taxonomy states. A genus is a
+ * question; its tags are the differentiae that answer it.
+ */
+export function groupTagsByGenus(tags: TaxonomyTag[]): GenusGroup[] {
+  const order = new Map<string, number>(TAG_GENERA.map((genus, index) => [genus.id, index]));
+  const groups = new Map<string, GenusGroup>();
+  for (const tag of tags) {
+    const meta = TAG_GENERA.find((genus) => genus.id === tag.genus);
+    const id = meta ? meta.id : NO_GENUS;
+    const group = groups.get(id) ?? {
+      id,
+      label: meta?.label ?? "Ohne Gattung",
+      meaning: meta?.meaning ?? "Altbestand ohne Einordnung",
+      tags: [],
+      usage: 0,
+    };
+    group.tags.push(tag);
+    group.usage += tag.usage;
+    groups.set(id, group);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      tags: [...group.tags].sort((a, b) => b.usage - a.usage || a.label.localeCompare(b.label, "de")),
+    }))
+    .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
+}
+
+/** A tag holds, must not hold, or one of the group is enough. */
+export type TagCondition = "must" | "mustNot" | "oneOf";
+
+/**
+ * The same tag in exactly one list. Adding "Anlass: Geburtstag, darf nicht"
+ * after "muss sein" must not leave the tag in both.
+ */
+export function addTagCondition(filter: Filter, slug: string, condition: TagCondition): Filter {
+  const tagsAll = filter.tagsAll.filter((tag) => tag !== slug);
+  const tagsAny = filter.tagsAny.filter((tag) => tag !== slug);
+  const tagsNone = filter.tagsNone.filter((tag) => tag !== slug);
+  if (condition === "must") return { ...filter, tagsAll: [...tagsAll, slug], tagsAny, tagsNone };
+  if (condition === "mustNot") return { ...filter, tagsAll, tagsAny, tagsNone: [...tagsNone, slug] };
+  return { ...filter, tagsAll, tagsAny: [...tagsAny, slug], tagsNone };
 }
 
 /** One chip per condition, and the filter without it. */
