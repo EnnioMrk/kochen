@@ -41,17 +41,13 @@ type FormState = {
   steps: StepForm[];
   tags: TagItem[];
   tagIdeas: TagIdea[];
-  /** Themes the member typed that hold no tag yet. */
-  extraThemes: string[];
-  newTheme: string;
 };
 
 const OTHER_THEME = "weitere";
 
-/** The theme of a tag as its stored value: a genus id, or the member's own word. */
+/** The theme of a tag. Only a theme of the list counts; anything else has none. */
 function themeValue(value: string): string {
-  const id = tagGenus(value);
-  return id ?? value.trim();
+  return tagGenus(value) ?? "";
 }
 
 function themeLabel(theme: string): string {
@@ -60,7 +56,7 @@ function themeLabel(theme: string): string {
 }
 
 /** Tags and ideas under their theme, in the order the themes are defined. */
-function groupTags(tags: TagItem[], ideas: TagIdea[], extraThemes: string[]): ThemeGroup[] {
+function groupTags(tags: TagItem[], ideas: TagIdea[]): ThemeGroup[] {
   const order = new Map<string, number>(TAG_GENERA.map((genus, index) => [genus.id, index]));
   const rank = (theme: string) => (theme ? (order.get(theme) ?? 50) : 99);
   const groups = new Map<string, ThemeGroup>();
@@ -71,7 +67,6 @@ function groupTags(tags: TagItem[], ideas: TagIdea[], extraThemes: string[]): Th
   };
   for (const tag of tags) group(tag.theme).tags.push(tag);
   for (const idea of ideas) group(idea.theme).ideas.push(idea);
-  for (const theme of extraThemes) if (theme) group(theme);
   return [...groups.values()].sort(
     (a, b) => rank(a.theme) - rank(b.theme) || a.label.localeCompare(b.label, "de"),
   );
@@ -132,8 +127,6 @@ function toForm(draft: RecipeInput): FormState {
       theme: themeValue(idea.theme ?? ""),
       confidence: idea.confidence,
     })),
-    extraThemes: [],
-    newTheme: "",
   };
 }
 
@@ -193,8 +186,8 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
     if (!tagNames.includes(name)) tagNames.push(name);
   }
   if (tagNames.length > 30) return "Es sind höchstens 30 Tags erlaubt.";
-  if (form.extraThemes.length + form.tags.length + form.tagIdeas.length > 80) {
-    return "Es sind zu viele Tags und Themen.";
+  if (form.tags.length + form.tagIdeas.length > 80) {
+    return "Es sind zu viele Tags.";
   }
 
   const ingredients = form.ingredients
@@ -295,11 +288,10 @@ export function DraftForm({
 
   // Tags live under their theme. A removed tag goes back to its theme as an
   // offer, so nothing is lost and the member can put it back with one tap.
-  const themeGroups = useMemo(
-    () => groupTags(form.tags, form.tagIdeas, form.extraThemes),
-    [form.tags, form.tagIdeas, form.extraThemes],
-  );
+  const themeGroups = useMemo(() => groupTags(form.tags, form.tagIdeas), [form.tags, form.tagIdeas]);
   const [tagDrafts, setTagDrafts] = useState<Record<string, string>>({});
+  const [newTagTheme, setNewTagTheme] = useState<string>(TAG_GENERA[0]?.id ?? "");
+  const [newTagName, setNewTagName] = useState("");
 
   const addTag = (theme: string, raw: string) => {
     const name = raw.trim().slice(0, 60);
@@ -333,17 +325,6 @@ export function DraftForm({
       tags: current.tags.some((tag) => tag.name === idea.name)
         ? current.tags
         : [...current.tags, { name: idea.name, theme: idea.theme }],
-    }));
-  };
-
-  const addTheme = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const theme = themeValue(form.newTheme);
-    if (!theme) return;
-    setForm((current) => ({
-      ...current,
-      extraThemes: current.extraThemes.includes(theme) ? current.extraThemes : [...current.extraThemes, theme],
-      newTheme: "",
     }));
   };
 
@@ -675,17 +656,37 @@ export function DraftForm({
           </div>
         ))}
 
-        <form onSubmit={addTheme} className="flex items-center gap-1.5 border-t border-line/70 pt-3">
+        <form
+          className="flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            addTag(newTagTheme, newTagName);
+            setNewTagName("");
+          }}
+        >
+          <span className="text-xs text-ink-soft">Neuer Tag</span>
+          <Select
+            value={newTagTheme}
+            aria-label="Thema für den neuen Tag"
+            onChange={(event) => setNewTagTheme(event.target.value)}
+            className="h-8 w-auto text-xs"
+          >
+            {TAG_GENERA.map((genus) => (
+              <option key={genus.id} value={genus.id}>
+                {genus.label}
+              </option>
+            ))}
+          </Select>
           <Input
-            value={form.newTheme}
-            maxLength={40}
-            aria-label="Neues Thema"
-            placeholder="Neues Thema, zum Beispiel Wetter"
-            onChange={(event) => update({ newTheme: event.target.value })}
-            className="h-8 text-xs"
+            value={newTagName}
+            maxLength={60}
+            aria-label="Name des neuen Tags"
+            placeholder="Tag"
+            onChange={(event) => setNewTagName(event.target.value)}
+            className="h-8 min-w-32 flex-1 text-xs"
           />
-          <Button type="submit" variant="secondary" size="sm" className="text-xs" disabled={!form.newTheme.trim()}>
-            Thema anlegen
+          <Button type="submit" variant="secondary" size="sm" className="text-xs" disabled={!newTagName.trim()}>
+            Hinzufügen
           </Button>
         </form>
       </Card>
