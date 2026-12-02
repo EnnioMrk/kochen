@@ -34,7 +34,7 @@ Nutze nur das gegebene Rezept. Wenn etwas fehlt, sage das.
 Antworte als JSON: {"answer": string, "kind": "answer"|"substitution"|"amount"|"success"|"missing_ingredient"}.`;
 
 const FILTER_PROMPT = `Du wandelst einen deutschen Wunsch in einen Filter um. Antworte nur mit JSON.
-Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, groups, owner, sort.
+Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, logic, owner, sort.
 - person: nur "me" oder ein Name aus der Liste.
 - min: halbe Sterne von 0.5 bis 5.
 - owner: "me"|"friends"|"all".
@@ -48,11 +48,15 @@ Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, 
 - maxMinutes: eine Zahl in Minuten ("unter 30 Minuten" ist 30).
 - tagsNone: vorhandene Tags, die nicht gelten dürfen ("nicht vegetarisch").
 - similarTo: der Titel eines Rezepts, wenn der Wunsch "so wie X" oder "ähnlich wie X" lautet.
-- groups: eine Liste von ODER-Blöcken. Jeder Block hat "anyOf" mit Wegen: {"tag": ...}, {"ingredient": ...}, {"text": ...}, {"category": ...}. Die Blöcke gelten zusammen mit den anderen Schlüsseln (UND). Nutze einen Block, wenn dasselbe Wort an verschiedenen Stellen stehen kann ("irgendwas mit Pfirsich" → Titel, Zutat oder Tag). Ein klar genanntes Lebensmittel gehört in ingredients, nicht in einen Block.
+- logic: ein Baum, den du selbst baust. Knoten sind {"and": [...]}, {"or": [...]} und {"not": ...}. Blätter sind {"tag": ...}, {"ingredient": ...}, {"text": ...} und {"category": ...}.
+- Du entscheidest, ob du überhaupt verschachtelst und wie tief. Halte den Baum klein: höchstens 3 Ebenen und 20 Knoten.
+- Beispiele: "irgendwas mit Pfirsich" → {"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]}. "vegetarisch, aber nichts mit Nüssen" → {"and":[{"tag":"vegetarisch"},{"not":{"ingredient":"Nuss"}}]}. "entweder Kürbis oder Süßkartoffel, und im Ofen" → {"and":[{"or":[{"ingredient":"Kürbis"},{"ingredient":"Süßkartoffel"}]},{"text":"Ofen"}]}.
+- Ein Blatt mit einem Tag nennt nur einen Tag aus der Tag-Liste. Ein unbekannter Tag ist ein Fehler.
+- Personen, Bewertungen und Sortierung stehen nicht im Baum. Nutze dafür die flachen Schlüssel.
 - Ein Lebensmittel gehört nie in tagsAll oder tagsAny. Dort stehen nur Tags aus der Tag-Liste.
 - "ohne X" hat keinen Tag-Schlüssel. Nutze ingredientsExclude oder tagsNone.
 - Keine anderen Schlüssel. Keine Erklärungen. Leere Listen bleiben leer, nichts erfinden.
-Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":["Pfirsich"],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"groups":[{"anyOf":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]}],"owner":"all","sort":"rating_desc"}`;
+Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":["Pfirsich"],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"logic":{"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]},"owner":"all","sort":"rating_desc"}`;
 
 export class GeminiProvider implements AiProvider {
   readonly name = "gemini";

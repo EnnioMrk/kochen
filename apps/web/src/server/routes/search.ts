@@ -49,50 +49,60 @@ search.post("/", async (c) => {
       ...personTokens({ id: user.id, name: user.name }, friendRows),
     };
 
-    const parsed = await abortable(
-      aiCall((provider) =>
-        provider.parseFilter({
-          query: input.query,
-          persons: ["me", ...friendRows.map((friend) => friend.name)],
-          tags: tagRows.map((tag) => tag.slug),
-          categories: categoryRows.map((category) => category.name),
-        }),
-      ),
-      signal,
-    );
+    const knownTags = tagRows.map((tag) => tag.slug);
+    const knownCategories = categoryRows.map((category) => category.name);
+    const personNames = ["me", ...friendRows.map((friend) => friend.name)];
 
-    // The model may answer with keys outside the schema; validate again here.
-    const filter = FilterDsl.parse(parsed);
+    const ask = async (query: string): Promise<{ filter: FilterDsl; compiled: ReturnType<typeof compileFilter> }> => {
+      const parsed = await abortable(
+        aiCall((provider) => provider.parseFilter({ query, persons: personNames, tags: knownTags, categories: knownCategories })),
+        signal,
+      );
+      // The model may answer with keys outside the schema; validate again here.
+      const filter = FilterDsl.parse(parsed);
 
-    // "so wie Omas Kuchen" names a title, not an id. Resolve it to a recipe
-    // the viewer may see, so the compiler can compare tags and ingredients.
-    let similarToId: string | null = null;
-    if (filter.similarTo) {
-      const similar = await sql<{ id: string }[]>`
-        select id from recipes
-        where deleted_at is null and archived_at is null
-          and (visibility <> 'private' or owner_id = ${user.id})
-          and title ilike ${`%${filter.similarTo}%`}
-        order by length(title)
-        limit 1
-      `;
-      similarToId = similar[0]?.id ?? null;
-    }
+      // "so wie Omas Kuchen" names a title, not an id. Resolve it to a recipe
+      // the viewer may see, so the compiler can compare tags and ingredients.
+      let similarToId: string | null = null;
+      if (filter.similarTo) {
+        const similar = await sql<{ id: string }[]>`
+          select id from recipes
+          where deleted_at is null and archived_at is null
+            and (visibility <> 'private' or owner_id = ${user.id})
+            and title ilike ${`%${filter.similarTo}%`}
+          order by length(title)
+          limit 1
+        `;
+        similarToId = similar[0]?.id ?? null;
+      }
 
-    let compiled;
-    try {
-      compiled = compileFilter(filter, {
+      const compiled = compileFilter(filter, {
         viewerId: user.id,
         friendIds: friends,
         persons,
-        knownTags: tagRows.map((tag) => tag.slug),
-        knownCategories: categoryRows.map((category) => category.name),
+        knownTags,
+        knownCategories,
         similarToId,
       });
+      return { filter, compiled };
+    };
+
+    let answer;
+    try {
+      answer = await ask(input.query);
     } catch (error) {
-      if (error instanceof FilterValidationError) throw invalid(error.message);
-      throw error;
+      // A word that is not a tag or a person stops the search. Name it once and
+      // let the model place the word where it belongs.
+      if (!(error instanceof FilterValidationError) || !error.message.startsWith("unknown_")) throw error;
+      answer = await ask(
+        `${input.query}\n\nDeine letzte Antwort war ungültig: ${error.message}. Nutze nur vorhandene Tags, Kategorien und Personen.`,
+      ).catch((again) => {
+        if (again instanceof FilterValidationError) throw invalid(again.message);
+        throw again;
+      });
     }
+
+    const { filter, compiled } = answer;
 
     const text = `${RECIPE_SELECT} where ${compiled.whereSql} order by ${compiled.orderBy} limit 60`;
     const rows = await sql.unsafe<FlatRecipe[]>(text, compiled.params);

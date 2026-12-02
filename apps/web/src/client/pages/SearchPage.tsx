@@ -40,12 +40,22 @@ function sortLabel(sort: FilterDsl["sort"]): string {
   return "beste Bewertung zuerst";
 }
 
-function matchLabel(match: FilterDsl["groups"][number]["anyOf"][number]): string {
-  if (match.tag) return `Tag „${match.tag}“`;
-  if (match.ingredient) return `Zutat „${match.ingredient}“`;
-  if (match.category) return `Kategorie „${match.category}“`;
-  if (match.text) return `Wort „${match.text}“ im Titel`;
+type FilterNode = NonNullable<FilterDsl["logic"]>;
+
+function matchLabel(match: Extract<FilterNode, { tag?: string }>): string {
+  if ("tag" in match && match.tag) return `Tag „${match.tag}“`;
+  if ("ingredient" in match && match.ingredient) return `Zutat „${match.ingredient}“`;
+  if ("category" in match && match.category) return `Kategorie „${match.category}“`;
+  if ("text" in match && match.text) return `Wort „${match.text}“`;
   return "";
+}
+
+/** The tree as a sentence: "X oder Y, und nicht Z". */
+function logicLabel(node: FilterNode): string {
+  if ("not" in node) return `nicht ${logicLabel(node.not)}`;
+  if ("and" in node) return node.and.map(logicLabel).join(" und ");
+  if ("or" in node) return node.or.map(logicLabel).join(" oder ");
+  return matchLabel(node);
 }
 
 function filterChips(filter: FilterDsl): string[] {
@@ -56,10 +66,7 @@ function filterChips(filter: FilterDsl): string[] {
   for (const ingredient of filter.ingredients) chips.push(`Mit Zutat: ${ingredient}`);
   for (const ingredient of filter.ingredientsExclude) chips.push(`Ohne Zutat: ${ingredient}`);
   for (const word of filter.text) chips.push(`Im Titel: ${word}`);
-  for (const group of filter.groups) {
-    const parts = group.anyOf.map(matchLabel).filter(Boolean);
-    if (parts.length > 0) chips.push(parts.join(" oder "));
-  }
+  if (filter.logic) chips.push(logicLabel(filter.logic));
   for (const person of filter.neverCookedBy) chips.push(`Noch nie gekocht von ${personLabel(person)}`);
   if (filter.cookedBeforeDays !== null) chips.push(`Zuletzt gekocht vor mindestens ${filter.cookedBeforeDays} Tagen`);
   if (filter.maxMinutes !== null) chips.push(`Höchstens ${filter.maxMinutes} Minuten`);

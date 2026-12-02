@@ -1,4 +1,8 @@
-import type { FilterDsl } from "@rezeptor/contracts";
+import type { FilterDsl, FilterNode } from "@rezeptor/contracts";
+
+/** A tree deeper than this, or larger, is not a wish any more. */
+const MAX_DEPTH = 5;
+const MAX_NODES = 40;
 
 export class FilterValidationError extends Error {
   constructor(message: string) {
@@ -167,19 +171,42 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     where.push(`(${tagOverlap(target)} or ${ingredientOverlap(target)})`);
   }
 
-  // Each block is one OR: the wish may sit in the title, a tag or a food.
-  for (const group of dsl.groups) {
-    const parts: string[] = [];
-    for (const match of group.anyOf) {
-      if (match.tag && knownTags.has(match.tag.toLowerCase())) parts.push(tagCond(match.tag));
-      if (match.category && knownCategories.has(match.category.toLowerCase())) parts.push(categoryCond(match.category));
-      if (match.ingredient) parts.push(ingredientCond(match.ingredient));
-      if (match.text) parts.push(textCond(match.text));
+  // The model builds its own tree of and, or and not. Leaves name one place.
+  let nodes = 0;
+  const nodeSql = (node: FilterNode, depth: number): string => {
+    nodes += 1;
+    if (nodes > MAX_NODES) throw new FilterValidationError("filter_too_complex");
+    if (depth > MAX_DEPTH) throw new FilterValidationError("filter_too_deep");
+    if ("not" in node) return `not ${nodeSql(node.not, depth + 1)}`;
+    if ("and" in node) return `(${node.and.map((child) => nodeSql(child, depth + 1)).join(" and ")})`;
+    if ("or" in node) return `(${node.or.map((child) => nodeSql(child, depth + 1)).join(" or ")})`;
+    if (node.tag) {
+      if (!knownTags.has(node.tag.toLowerCase())) throw new FilterValidationError(`unknown_tag:${node.tag}`);
+      return tagCond(node.tag);
     }
-    if (parts.length > 0) where.push(`(${parts.join(" or ")})`);
-  }
+    if (node.category) {
+      if (!knownCategories.has(node.category.toLowerCase())) {
+        throw new FilterValidationError(`unknown_category:${node.category}`);
+      }
+      return categoryCond(node.category);
+    }
+    if (node.ingredient) return ingredientCond(node.ingredient);
+    if (node.text) return textCond(node.text);
+    return "false";
+  };
+  if (dsl.logic) where.push(nodeSql(dsl.logic, 0));
+
+  // A similar wish ranks by how much the recipe shares with the named one.
+  const similarOrder =
+    dsl.similarTo && ctx.similarToId
+      ? `((select count(*) from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(ctx.similarToId)}::uuid) * 3
+          + (select count(*) from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(ctx.similarToId)}::uuid)) desc`
+      : null;
 
   const sort =
+    similarOrder
+      ? `${similarOrder}, ${dsl.sort === "newest" ? "r.created_at desc" : dsl.sort === "title" ? "r.title asc" : "coalesce((select avg(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) desc"}`
+      :
     dsl.sort === "newest"
       ? "r.created_at desc"
       : dsl.sort === "title"

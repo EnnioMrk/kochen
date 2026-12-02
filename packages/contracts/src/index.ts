@@ -427,11 +427,19 @@ export const FilterMatch = z
 export type FilterMatch = z.infer<typeof FilterMatch>;
 
 /**
- * One OR block. The blocks are ANDed with the rest of the filter, so a wish
- * such as "peaches, wherever they sit" becomes one block with several ways.
+ * A filter as a tree. The model chooses and, or and not and nests them as deep
+ * as the wish needs. A leaf names one place a word can sit.
  */
-export const FilterGroup = z.object({ anyOf: z.array(FilterMatch).min(1).max(8) }).strict();
-export type FilterGroup = z.infer<typeof FilterGroup>;
+export type FilterNode = FilterMatch | { and: FilterNode[] } | { or: FilterNode[] } | { not: FilterNode };
+
+export const FilterNode: z.ZodType<FilterNode> = z.lazy(() =>
+  z.union([
+    z.object({ and: z.array(FilterNode).min(1).max(12) }).strict(),
+    z.object({ or: z.array(FilterNode).min(1).max(12) }).strict(),
+    z.object({ not: FilterNode }).strict(),
+    FilterMatch,
+  ]),
+);
 
 export const FilterDsl = z
   .object({
@@ -465,8 +473,8 @@ export const FilterDsl = z
     maxMinutes: z.number().int().min(1).max(1440).nullable().default(null),
     /** Title of a recipe to find similar dishes to. */
     similarTo: z.string().max(200).nullable().default(null),
-    /** OR blocks, ANDed with everything above. */
-    groups: z.array(FilterGroup).max(6).default([]),
+    /** Free tree of and, or and not. Null when the flat keys say everything. */
+    logic: FilterNode.nullable().default(null),
     owner: z.enum(["me", "friends", "all"]).default("all"),
     sort: z.enum(["rating_desc", "newest", "title"]).default("rating_desc"),
   })

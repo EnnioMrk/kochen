@@ -189,7 +189,7 @@ describe("filter", () => {
   const base = {
     tagsAll: [], tagsAny: [], tagsNone: [], categories: [], ratings: [], cookedBy: [],
     neverCookedBy: [], cookedBeforeDays: null, authors: [], ingredients: [],
-    ingredientsExclude: [], text: [], maxMinutes: null, similarTo: null, groups: [],
+    ingredientsExclude: [], text: [], maxMinutes: null, similarTo: null, logic: null,
     owner: "all" as const, sort: "newest" as const,
   };
   const ctx = {
@@ -299,7 +299,7 @@ describe("filter", () => {
       {
         ...base,
         tagsAll: ["vegetarisch"],
-        groups: [{ anyOf: [{ text: "Pfirsich" }, { ingredient: "Pfirsich" }, { tag: "pfirsiche" }] }],
+        logic: { or: [{ text: "Pfirsich" }, { ingredient: "Pfirsich" }, { tag: "pfirsiche" }] },
       },
       { ...ctx, knownTags: ["vegetarisch", "pfirsiche"] },
     );
@@ -309,18 +309,35 @@ describe("filter", () => {
     expect(sql).toContain("lower(t.slug) = lower(");
   });
 
-  it("drops a way that names an unknown tag", () => {
-    const withUnknown = compileFilter(
-      { ...base, groups: [{ anyOf: [{ tag: "gibt-es-nicht" }, { text: "Pfirsich" }] }] },
+  it("nests and, or and not as deep as the wish needs", () => {
+    const { sql } = compileFilter(
+      {
+        ...base,
+        logic: {
+          and: [
+            { tag: "vegetarisch" },
+            { not: { ingredient: "Nuss" } },
+            { or: [{ text: "Ofen" }, { ingredient: "Kürbis" }] },
+          ],
+        },
+      },
       ctx,
     );
-    expect(withUnknown.sql).toContain("r.title ilike");
-    expect(() =>
-      compileFilter({ ...base, groups: [{ anyOf: [{ tag: "gibt-es-nicht" }] }] }, ctx),
-    ).not.toThrow();
+    expect(sql).toContain("lower(t.slug) = lower(");
+    expect(sql).toContain("not exists (select 1 from recipe_ingredients");
+    expect(sql).toMatch(/\(r\.title ilike .* or exists \(select 1 from recipe_ingredients/);
   });
 
-  it("needs a resolved recipe for a similar wish", () => {
+  it("refuses a tree that is too deep or names an unknown tag", () => {
+    let deep: NonNullable<FilterDsl["logic"]> = { text: "tief" };
+    for (let index = 0; index < 8; index += 1) deep = { and: [deep] };
+    expect(() => compileFilter({ ...base, logic: deep }, ctx)).toThrow(FilterValidationError);
+    expect(() => compileFilter({ ...base, logic: { tag: "gibt-es-nicht" } }, ctx)).toThrow(
+      FilterValidationError,
+    );
+  });
+
+  it("needs a resolved recipe for a similar wish and ranks by the shared parts", () => {
     expect(() => compileFilter({ ...base, similarTo: "Omas Kuchen" }, ctx)).toThrow(FilterValidationError);
     const { sql } = compileFilter(
       { ...base, similarTo: "Omas Kuchen" },
@@ -328,6 +345,7 @@ describe("filter", () => {
     );
     expect(sql).toContain("r.id <> ");
     expect(sql).toContain("recipe_ingredients");
+    expect(sql).toContain("order by ((select count(*) from recipe_tags");
   });
 
   it("maps German person tokens", () => {
