@@ -1,6 +1,23 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
+
+const remote = vi.hoisted(() => ({ version: 0, bumps: 0 }));
+
+vi.mock("@rezeptor/db", () => {
+  const run = (strings: TemplateStringsArray) => {
+    const text = strings.join(" ");
+    if (text.includes("bump_search_cache")) {
+      remote.bumps += 1;
+      remote.version += 1;
+    }
+    return Promise.resolve([{ version: String(remote.version) }]);
+  };
+  const sql = Object.assign(run, { unsafe: async () => [] });
+  return { db: () => sql };
+});
+
 import {
   bumpSearchCache,
+  ensureFreshCache,
   normalizeWish,
   readResult,
   readWish,
@@ -14,6 +31,8 @@ import {
 
 beforeEach(() => {
   resetSearchCache();
+  remote.version = 0;
+  remote.bumps = 0;
   vi.useRealTimers();
 });
 
@@ -60,6 +79,29 @@ describe("search cache", () => {
     vi.setSystemTime(new Date("2026-01-01T11:00:01Z"));
     expect(readResult("u1", { tagsAll: ["vegetarisch"] }, 0)).toBeUndefined();
     vi.useRealTimers();
+  });
+
+  it("drops local entries when another process bumps the shared version", async () => {
+    writeResult("u1", {}, 0, { total: 4 });
+    writeWish("u1", "Suppe", { filter: {}, problems: [], repairs: 0 });
+    await ensureFreshCache();
+    expect(readResult("u1", {}, 0)).toEqual({ total: 4 });
+
+    // Another web process saves a recipe.
+    remote.version = 7;
+    const later = Date.now() + 3_000;
+    vi.useFakeTimers();
+    vi.setSystemTime(later);
+    await ensureFreshCache();
+    expect(readResult("u1", {}, 0)).toBeUndefined();
+    expect(readWish("u1", "Suppe")).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it("tells the database when this process writes a recipe", async () => {
+    bumpSearchCache();
+    await Promise.resolve();
+    expect(remote.bumps).toBe(1);
   });
 
   it("drops every entry when a recipe is written", () => {

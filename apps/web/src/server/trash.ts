@@ -1,5 +1,6 @@
 import { db } from "@rezeptor/db";
 import { deleteObject } from "./media";
+import { bumpSearchCache } from "./search-cache";
 
 /** A deleted recipe stays restorable for this many days. */
 export const TRASH_RETENTION_DAYS = 7;
@@ -29,6 +30,7 @@ export async function purgeExpiredRecipes(): Promise<number> {
     select r2_key as key from images where recipe_id = any(${ids}::uuid[])
   `;
   await sql`delete from recipes where id = any(${ids}::uuid[])`;
+  bumpSearchCache();
   await Promise.allSettled(keys.map((row) => deleteObject(row.key)));
   lastPurge = Date.now();
   return ids.length;

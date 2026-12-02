@@ -26,6 +26,7 @@ import { body } from "../validate";
 import { abortable, SingleFlight } from "../single-flight";
 import { searchQueue } from "../queue";
 import {
+  ensureFreshCache,
   readResult,
   readWish,
   readWorld,
@@ -471,6 +472,7 @@ search.post("/", async (c) => {
 
   const started = performance.now();
   try {
+    await ensureFreshCache();
     const wish = input.query;
     // The whole page is already known: no world, no model, no query.
     const cachedWish = readWish(user.id, wish) as ParsedWish | undefined;
@@ -547,6 +549,7 @@ search.post("/refine", async (c) => {
   rateLimit(`refine:${user.id}`, 240);
 
   try {
+    await ensureFreshCache();
     const world = await loadWorld(user);
     const similarToId = await resolveSimilar(world, input.filter.similarTo);
     const problems = validateFilter(input.filter, filterContext(world, similarToId));

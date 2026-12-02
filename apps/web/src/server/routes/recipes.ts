@@ -383,6 +383,7 @@ recipes.post("/:id/fork", async (c) => {
     }
     return created.id;
   });
+  bumpSearchCache();
 
   const fresh = await requireRecipeRow(newId);
   return ok(c, await detailFor(fresh, { view: true, comment: true, edit: true, share: true }, user.id), 201);

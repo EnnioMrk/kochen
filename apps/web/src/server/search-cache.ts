@@ -10,6 +10,8 @@
  * recipe does not stay hidden until the hour is over.
  */
 
+import { db } from "@rezeptor/db";
+
 type Entry<V> = { value: V; expiresAt: number };
 
 export class TtlCache<V> {
@@ -70,12 +72,50 @@ const worldCache = new TtlCache<unknown>(60_000, 500);
 
 /** Every recipe write raises this, so stale results stop matching. */
 let version = 0;
+/** The version the database reported last, and when it did. */
+let sharedVersion: number | null = null;
+let checkedAt = 0;
+const SYNC_MS = 2_000;
 
-export function bumpSearchCache(): void {
+function forget(): void {
   version += 1;
   resultCache.clear();
   wishCache.clear();
   worldCache.clear();
+}
+
+/**
+ * Another web process may have written a recipe. Read the shared version at
+ * most every two seconds and drop every local entry when it moved. A cache is
+ * never worth a failed search, so a database error keeps the old one.
+ */
+export async function ensureFreshCache(): Promise<void> {
+  const now = Date.now();
+  if (sharedVersion !== null && now - checkedAt < SYNC_MS) return;
+  checkedAt = now;
+  try {
+    const rows = await db()<{ version: string }[]>`
+      select version from search_cache_state where id = 'search'
+    `;
+    const remote = Number(rows[0]?.version ?? 0);
+    if (sharedVersion !== null && remote !== sharedVersion) forget();
+    sharedVersion = remote;
+  } catch {
+    // The database is busy. The two-second window opens again next time.
+  }
+}
+
+export function bumpSearchCache(): void {
+  forget();
+  sharedVersion = null;
+  checkedAt = 0;
+  // Tell the other processes. This process is already clean.
+  try {
+    const sql = db();
+    void sql<{ version: string }[]>`select bump_search_cache() as version`.catch(() => undefined);
+  } catch {
+    // No database, as in a unit test. The local cache is already clean.
+  }
 }
 
 export function searchCacheVersion(): number {
@@ -106,6 +146,8 @@ export function normalizeWish(wish: string): string {
 /** Only for tests: forget everything and reset the version. */
 export function resetSearchCache(): void {
   version = 0;
+  sharedVersion = null;
+  checkedAt = 0;
   wishCache.clear();
   resultCache.clear();
   worldCache.clear();
