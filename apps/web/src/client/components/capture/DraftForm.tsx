@@ -615,31 +615,32 @@ export function DraftForm({
                 </span>
               ))}
 
-              {/* The field sits beside the chips and wraps to the next line when narrow. */}
-              <form
-                className="ml-auto flex min-w-40 flex-1 items-center justify-end gap-1 sm:flex-none"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  addTag(group.theme, tagDrafts[group.theme] ?? "");
-                }}
-              >
+              {/* The field sits beside the chips and wraps to the next line when narrow.
+                  No nested form: the page has one form already. */}
+              <div className="ml-auto flex min-w-40 flex-1 items-center justify-end gap-1 sm:flex-none">
                 <Input
                   value={tagDrafts[group.theme] ?? ""}
                   maxLength={60}
                   aria-label={`Tag zu ${group.label} hinzufügen`}
                   placeholder="Tag hinzufügen"
                   onChange={(event) => setTagDrafts((current) => ({ ...current, [group.theme]: event.target.value }))}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    addTag(group.theme, tagDrafts[group.theme] ?? "");
+                  }}
                   className="h-7 min-w-28 rounded-full text-xs sm:w-40"
                 />
                 <button
-                  type="submit"
+                  type="button"
                   aria-label={`Tag zu ${group.label} hinzufügen`}
                   disabled={!(tagDrafts[group.theme] ?? "").trim()}
+                  onClick={() => addTag(group.theme, tagDrafts[group.theme] ?? "")}
                   className="tap inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink-soft transition hover:border-ink/30 hover:text-ink disabled:opacity-40"
                 >
                   <Plus className="size-3.5" />
                 </button>
-              </form>
+              </div>
             </div>
 
             {group.ideas.length > 0 && (
@@ -663,14 +664,7 @@ export function DraftForm({
           </div>
         ))}
 
-        <form
-          className="flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            addTag(newTagTheme, newTagName);
-            setNewTagName("");
-          }}
-        >
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-3">
           <span className="text-xs text-ink-soft">Neuer Tag</span>
           {/* A plain select: it sizes to its longest theme and centres the text itself. */}
           <div className="relative inline-flex shrink-0 items-center">
@@ -697,18 +691,28 @@ export function DraftForm({
             aria-label="Name des neuen Tags"
             placeholder="Tag"
             onChange={(event) => setNewTagName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              addTag(newTagTheme, newTagName);
+              setNewTagName("");
+            }}
             className="h-8 min-w-32 flex-1 px-2.5 py-0 text-xs"
           />
           <Button
-            type="submit"
+            type="button"
             variant="secondary"
             size="sm"
             className="text-xs"
             disabled={!newTagName.trim() || !newTagTheme}
+            onClick={() => {
+              addTag(newTagTheme, newTagName);
+              setNewTagName("");
+            }}
           >
             Hinzufügen
           </Button>
-        </form>
+        </div>
       </Card>
 
       {(localError || error) && (
