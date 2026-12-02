@@ -12,8 +12,41 @@ import { RecipeCard, RecipeCardSkeleton } from "../components/recipes/RecipeCard
 type ListedTag = Tag & { theme?: string | null };
 
 const OTHER_THEME = "Weitere";
-/** How many tags sit on the page beside the picker button. */
-const QUICK_TAGS = 6;
+/** How many themes sit on the page beside the picker button. */
+const QUICK_THEMES = 5;
+
+/** One tag. It is a filter, so it says how many recipes carry it. */
+function TagChip({
+  tag,
+  active,
+  onToggle,
+  className,
+}: {
+  tag: ListedTag;
+  active: boolean;
+  onToggle: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onToggle}
+      className={cn(
+        "tap min-h-9 shrink-0 rounded-full border px-2.5 text-xs font-medium transition",
+        active
+          ? "border-ink bg-ink text-on-ink"
+          : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
+        className,
+      )}
+    >
+      {tag.label}
+      {tag.usage > 0 && (
+        <span className={cn("ml-1 tabular-nums", active ? "text-on-ink/60" : "text-ink-soft/70")}>{tag.usage}</span>
+      )}
+    </button>
+  );
+}
 
 const linkButton =
   "tap inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30";
@@ -46,27 +79,27 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
 
   const allTags = (tags.data ?? []) as ListedTag[];
   const selected = allTags.filter((tag) => selectedTags.includes(tag.slug));
-  // Only a few tags stay on the page. The rest waits in one list behind a button.
-  const quickTags = useMemo(
-    () => [...allTags].sort((a, b) => b.usage - a.usage).slice(0, QUICK_TAGS),
-    [allTags],
-  );
+  // A theme holds its tags. The page names the themes; the tags wait inside.
   const themes = useMemo(() => {
-    const seen = new Map<string, number>();
+    const groups = new Map<string, ListedTag[]>();
     for (const tag of allTags) {
       const theme = tag.theme ?? OTHER_THEME;
-      seen.set(theme, (seen.get(theme) ?? 0) + 1);
+      const list = groups.get(theme) ?? [];
+      list.push(tag);
+      groups.set(theme, list);
     }
-    return [...seen.entries()];
+    return [...groups.entries()]
+      .map(([theme, list]) => ({ theme, tags: list, usage: list.reduce((sum, tag) => sum + tag.usage, 0) }))
+      .sort((a, b) => b.usage - a.usage || a.theme.localeCompare(b.theme, "de"));
   }, [allTags]);
+  const quickThemes = themes.slice(0, QUICK_THEMES);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerTheme, setPickerTheme] = useState<string>("all");
+  const [pickerTheme, setPickerTheme] = useState<string | null>(null);
   const [pickerQuery, setPickerQuery] = useState("");
-  const pickerTags = allTags.filter((tag) => {
-    if (pickerTheme !== "all" && (tag.theme ?? OTHER_THEME) !== pickerTheme) return false;
-    const query = pickerQuery.trim().toLowerCase();
-    return !query || tag.label.toLowerCase().includes(query);
-  });
+  const pickerQueryText = pickerQuery.trim().toLowerCase();
+  const pickerMatches = pickerQueryText
+    ? allTags.filter((tag) => tag.label.toLowerCase().includes(pickerQueryText))
+    : [];
 
   const toggleTag = (slug: string) => {
     setSelectedTags((current) =>
@@ -109,46 +142,42 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
           <SlidersHorizontal className="size-3.5" />
           Tags
         </span>
-        {(selected.length > 0 ? selected : quickTags).map((tag) => {
-          const active = selectedTags.includes(tag.slug);
-          return (
-            <button
-              key={tag.slug}
-              type="button"
-              aria-pressed={active}
-              onClick={() => toggleTag(tag.slug)}
-              className={cn(
-                "tap tap-target min-h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition",
-                active
-                  ? "border-ink bg-ink text-on-ink"
-                  : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
-              )}
-            >
-              {tag.label}
-              {tag.usage > 0 && (
-                <span className={cn("ml-1 tabular-nums", active ? "text-on-ink/60" : "text-ink-soft/70")}>
-                  {tag.usage}
-                </span>
-              )}
-            </button>
-          );
-        })}
+
+        {selected.length > 0
+          ? selected.map((tag) => (
+              <TagChip key={tag.slug} tag={tag} active onToggle={() => toggleTag(tag.slug)} />
+            ))
+          : quickThemes.map((group) => (
+              <button
+                key={group.theme}
+                type="button"
+                onClick={() => {
+                  setPickerTheme(group.theme);
+                  setPickerOpen(true);
+                }}
+                aria-haspopup="dialog"
+                className="tap min-h-9 shrink-0 rounded-full border border-line bg-surface px-3 text-xs font-medium text-ink-soft transition hover:border-ink/30 hover:text-ink"
+              >
+                {group.theme}
+                <span className="ml-1 tabular-nums text-ink-soft/70">{group.tags.length}</span>
+              </button>
+            ))}
+
         <button
           type="button"
-          onClick={() => setPickerOpen(true)}
+          onClick={() => {
+            setPickerTheme(null);
+            setPickerOpen(true);
+          }}
           aria-haspopup="dialog"
-          className="tap tap-target inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-xs font-medium text-ink-soft transition hover:border-ink/30 hover:text-ink"
+          className="tap inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-xs font-medium text-ink-soft transition hover:border-ink/30 hover:text-ink"
         >
           Alle Tags
           <ChevronDown className="size-3.5" />
         </button>
+
         {selectedTags.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="shrink-0 text-xs"
-            onClick={() => setSelectedTags([])}
-          >
+          <Button variant="ghost" size="sm" className="shrink-0 text-xs" onClick={() => setSelectedTags([])}>
             Filter zurücksetzen
           </Button>
         )}
@@ -180,56 +209,49 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
             autoComplete="off"
           />
 
-          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-            {[["all", `Alle ${allTags.length}`] as const, ...themes.map(([theme, count]) => [theme, `${theme} ${count}`] as const)].map(
-              ([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={pickerTheme === value}
-                  onClick={() => setPickerTheme(value)}
-                  className={cn(
-                    "tap min-h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium transition",
-                    pickerTheme === value
-                      ? "border-ink bg-ink text-on-ink"
-                      : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
-                  )}
-                >
-                  {label}
-                </button>
-              ),
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {pickerTags.length === 0 && (
-              <p className="text-xs text-ink-soft">Kein Tag passt zu dieser Suche.</p>
-            )}
-            {pickerTags.map((tag) => {
-              const active = selectedTags.includes(tag.slug);
-              return (
-                <button
-                  key={tag.slug}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleTag(tag.slug)}
-                  className={cn(
-                    "tap min-h-9 rounded-full border px-2.5 text-xs font-medium transition",
-                    active
-                      ? "border-ink bg-ink text-on-ink"
-                      : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
-                  )}
-                >
-                  {tag.label}
-                  {tag.usage > 0 && (
-                    <span className={cn("ml-1 tabular-nums", active ? "text-on-ink/60" : "text-ink-soft/70")}>
-                      {tag.usage}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          {pickerQueryText ? (
+            // A search reaches every tag, whatever its theme.
+            <div className="flex flex-wrap gap-1.5">
+              {pickerMatches.length === 0 && <p className="text-xs text-ink-soft">Kein Tag passt zu dieser Suche.</p>}
+              {pickerMatches.map((tag) => (
+                <TagChip key={tag.slug} tag={tag} active={selectedTags.includes(tag.slug)} onToggle={() => toggleTag(tag.slug)} />
+              ))}
+            </div>
+          ) : (
+            <div className="divide-y divide-line/70">
+              {themes.map((group) => {
+                const open = pickerTheme === group.theme;
+                return (
+                  <div key={group.theme}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setPickerTheme(open ? null : group.theme)}
+                      className="tap flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left"
+                    >
+                      <span className="text-sm font-medium text-ink">
+                        {group.theme}
+                        <span className="ml-1.5 text-xs font-normal tabular-nums text-ink-soft">{group.tags.length}</span>
+                      </span>
+                      <ChevronDown className={cn("size-4 shrink-0 text-ink-soft transition", open && "rotate-180")} />
+                    </button>
+                    {open && (
+                      <div className="mb-2.5 flex flex-wrap gap-1.5">
+                        {group.tags.map((tag) => (
+                          <TagChip
+                            key={tag.slug}
+                            tag={tag}
+                            active={selectedTags.includes(tag.slug)}
+                            onToggle={() => toggleTag(tag.slug)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </Modal>
 
