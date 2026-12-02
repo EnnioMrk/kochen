@@ -1,0 +1,11 @@
+-- Drop the analysed-link cache once.
+--
+-- The tag engine now names a genus for every tag and one answer per question.
+-- A draft cached before that carries the old taxonomy, so a cache read must not
+-- serve it again. The worker reads only its current version, and this run
+-- removes the drafts the old version left behind.
+--
+-- Recipes, their ingredients, their steps and their tags stay untouched: this
+-- table holds drafts, not recipes. A new import of a link analyses it again and
+-- fills the row with the current version.
+delete from import_analysis_cache where version < 2;
