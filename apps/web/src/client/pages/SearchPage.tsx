@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { FilterDsl, SearchResult } from "@rezeptor/contracts";
-import { AlertTriangle, Plus, Search, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Search, Sparkles, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import {
   Badge,
@@ -15,21 +15,7 @@ import {
 } from "../components/ui";
 import { RecipeRow } from "../components/social/RecipeRow";
 import { plural } from "../lib/utils";
-import {
-  addTagCondition,
-  decodeFilter,
-  encodeFilter,
-  groupTagsByGenus,
-  searchChips,
-  type TagCondition,
-  type TaxonomyTag,
-} from "../lib/searchFilter";
-
-const CONDITIONS: Array<{ id: TagCondition; label: string; hint: string }> = [
-  { id: "must", label: "muss sein", hint: "Das Rezept trägt diese Eigenschaft." },
-  { id: "mustNot", label: "darf nicht", hint: "Das Rezept trägt sie nicht." },
-  { id: "oneOf", label: "eines von", hint: "Eine der Eigenschaften dieser Gattung genügt." },
-];
+import { decodeFilter, encodeFilter, searchChips } from "../lib/searchFilter";
 
 const EXAMPLES = [
   "Schnelle vegetarische Gerichte unter 30 Minuten",
@@ -76,9 +62,6 @@ export function SearchPage() {
   const query = params.get("q")?.trim() ?? "";
   const urlFilter = useMemo(() => decodeFilter(params.get("f")), [params]);
   const [text, setText] = useState(query);
-  const [adding, setAdding] = useState(false);
-  const [genus, setGenus] = useState("");
-  const [tagSlug, setTagSlug] = useState("");
   const adopted = useRef<string | null>(null);
 
   useEffect(() => {
@@ -149,38 +132,6 @@ export function SearchPage() {
   const reset = () => {
     adopted.current = null;
     setParams(query ? { q: query } : {});
-  };
-
-  const tags = useQuery({
-    queryKey: qk.tags("search-scope"),
-    queryFn: () => api<TaxonomyTag[]>("/api/tags?scope=all"),
-    enabled: adding,
-    staleTime: 10 * 60_000,
-  });
-  const genera = useMemo(() => groupTagsByGenus(tags.data ?? []), [tags.data]);
-  const chosenGenus = genera.find((group) => group.id === genus) ?? null;
-  const chosenTag = chosenGenus?.tags.find((tag) => tag.slug === tagSlug) ?? null;
-  const existingCondition = chosenTag && filter
-    ? filter.tagsAll.includes(chosenTag.slug)
-      ? "muss sein"
-      : filter.tagsNone.includes(chosenTag.slug)
-        ? "darf nicht"
-        : filter.tagsAny.includes(chosenTag.slug)
-          ? "eines von"
-          : null
-    : null;
-
-  /** Genus, then differentia, then how the condition should hold. */
-  const applyTagCondition = (condition: TagCondition) => {
-    if (!filter || !chosenTag) return;
-    setAdding(false);
-    refine(addTagCondition(filter, chosenTag.slug, condition));
-  };
-
-  const openAdder = () => {
-    setGenus("");
-    setTagSlug("");
-    setAdding((open) => !open);
   };
 
   return (
@@ -287,20 +238,9 @@ export function SearchPage() {
       {first && (
         <div className="mt-5 space-y-3" aria-busy={search.isFetching}>
           <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
-                So wurde dein Wunsch gelesen
-              </h2>
-              <button
-                type="button"
-                aria-expanded={adding}
-                onClick={openAdder}
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-ink-soft transition hover:border-ink/25 hover:text-ink"
-              >
-                <Plus className="size-3.5" />
-                Bedingung
-              </button>
-            </div>
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
+              So wurde dein Wunsch gelesen
+            </h2>
             <ul className="flex flex-wrap gap-1.5">
               {chips.map((chip) => (
                 <li key={chip.id}>
@@ -320,87 +260,6 @@ export function SearchPage() {
                 </li>
               ))}
             </ul>
-            {adding && filter && (
-              <div className="mt-2 space-y-3 rounded-xl border border-line bg-paper-2 p-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block text-xs text-ink-soft">
-                    Gattung
-                    <select
-                      value={genus}
-                      onChange={(event) => {
-                        setGenus(event.target.value);
-                        setTagSlug("");
-                      }}
-                      className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
-                    >
-                      <option value="">Gattung wählen …</option>
-                      {genera.map((group) => (
-                        <option key={group.id} value={group.id}>
-                          {group.label} ({group.tags.length})
-                        </option>
-                      ))}
-                    </select>
-                    <span className="mt-1 block leading-relaxed">
-                      {chosenGenus ? chosenGenus.meaning : "Die Gattung sagt, welche Frage der Tag beantwortet."}
-                    </span>
-                  </label>
-
-                  <label className="block text-xs text-ink-soft">
-                    Eigenschaft
-                    <select
-                      value={tagSlug}
-                      disabled={!chosenGenus}
-                      onChange={(event) => setTagSlug(event.target.value)}
-                      className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink disabled:opacity-50"
-                    >
-                      <option value="">
-                        {chosenGenus ? "Eigenschaft wählen …" : "Zuerst eine Gattung"}
-                      </option>
-                      {(chosenGenus?.tags ?? []).map((tag) => (
-                        <option key={tag.slug} value={tag.slug}>
-                          {tag.label} ({tag.usage})
-                        </option>
-                      ))}
-                    </select>
-                    <span className="mt-1 block leading-relaxed">
-                      {chosenTag
-                        ? `${chosenTag.usage} ${plural(chosenTag.usage, "Rezept", "Rezepte")} mit diesem Tag.`
-                        : "Die Eigenschaft ist der Tag innerhalb der Gattung."}
-                    </span>
-                  </label>
-                </div>
-
-                <fieldset disabled={!chosenTag} className="disabled:opacity-50">
-                  <legend className="mb-1 text-xs text-ink-soft">Bedingung</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {CONDITIONS.map((condition) => (
-                      <button
-                        key={condition.id}
-                        type="button"
-                        title={condition.hint}
-                        onClick={() => applyTagCondition(condition.id)}
-                        className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink transition hover:border-brand/40 hover:text-brand-dark"
-                      >
-                        {condition.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-ink-soft">
-                    {existingCondition
-                      ? `Dieser Tag steht schon auf „${existingCondition}“. Die neue Bedingung ersetzt sie.`
-                      : chosenTag
-                        ? "Die Bedingung sagt, wie der Tag gelten soll."
-                        : "Erst eine Eigenschaft wählen."}
-                  </p>
-                </fieldset>
-
-                <div className="border-t border-line pt-2">
-                  <button type="button" onClick={reset} className="text-xs text-ink-soft underline">
-                    Filter zurücksetzen
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
           {notes.length > 0 && (

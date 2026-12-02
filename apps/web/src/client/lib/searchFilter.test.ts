@@ -1,63 +1,50 @@
 import { describe, expect, it } from "vitest";
 import { FilterDsl } from "@rezeptor/contracts";
-import { addTagCondition, groupTagsByGenus, type TaxonomyTag } from "./searchFilter";
+import { decodeFilter, encodeFilter, searchChips } from "./searchFilter";
 
-const base = FilterDsl.parse({});
-
-const tags: TaxonomyTag[] = [
-  { slug: "geburstag", label: "Geburtstag", usage: 4, genus: "anlass" },
-  { slug: "sonntag", label: "Sonntag", usage: 9, genus: "anlass" },
-  { slug: "schnell", label: "Schnell", usage: 6, genus: "aufwand" },
-  { slug: "ofengericht", label: "Ofengericht", usage: 3, genus: "garmethode" },
-  { slug: "alt", label: "Alt", usage: 1, genus: null },
-];
-
-describe("groupTagsByGenus", () => {
-  it("puts each tag under its genus, in the order of the taxonomy", () => {
-    const groups = groupTagsByGenus(tags);
-    expect(groups.map((group) => group.id)).toEqual(["anlass", "aufwand", "garmethode", "ohne"]);
-    expect(groups[0]?.label).toBe("Anlass");
-    // Strongest tag first inside a genus.
-    expect(groups[0]?.tags.map((tag) => tag.slug)).toEqual(["sonntag", "geburstag"]);
-    expect(groups[0]?.usage).toBe(13);
+describe("searchChips", () => {
+  it("names every condition and removes only its own", () => {
+    const filter = FilterDsl.parse({
+      tagsAll: ["sonntag"],
+      tagsNone: ["schnell"],
+      ingredients: ["Zwiebel"],
+      maxMinutes: 30,
+    });
+    const chips = searchChips(filter);
+    const tag = chips.find((chip) => chip.id === "tag:sonntag");
+    expect(tag?.label).toBe("Tag: sonntag");
+    expect(tag?.remove?.tagsAll).toEqual([]);
+    // The same click leaves every other condition alone.
+    expect(tag?.remove?.tagsNone).toEqual(["schnell"]);
+    expect(tag?.remove?.maxMinutes).toBe(30);
   });
 
-  it("keeps a tag without a genus reachable", () => {
-    const groups = groupTagsByGenus(tags);
-    const last = groups.at(-1);
-    expect(last?.id).toBe("ohne");
-    expect(last?.tags.map((tag) => tag.slug)).toEqual(["alt"]);
+  it("shows the nested tree as one sentence and drops it as one", () => {
+    const filter = FilterDsl.parse({
+      logic: { and: [{ text: "Ofen" }, { not: { tag: "schnell" } }] },
+    });
+    const chip = searchChips(filter).find((item) => item.id === "logic");
+    expect(chip?.label).toBe("Wort „Ofen“ und nicht Tag „schnell“");
+    expect(chip?.remove?.logic).toBeNull();
   });
 
-  it("returns nothing for an empty library", () => {
-    expect(groupTagsByGenus([])).toEqual([]);
+  it("keeps the owner and the sort visible but not removable at their default", () => {
+    const chips = searchChips(FilterDsl.parse({}));
+    expect(chips.map((chip) => chip.id)).toEqual(["owner", "sort"]);
+    expect(chips.every((chip) => chip.remove === null)).toBe(true);
   });
 });
 
-describe("addTagCondition", () => {
-  it("adds a tag as must, must-not or one-of", () => {
-    expect(addTagCondition(base, "sonntag", "must").tagsAll).toEqual(["sonntag"]);
-    expect(addTagCondition(base, "sonntag", "mustNot").tagsNone).toEqual(["sonntag"]);
-    expect(addTagCondition(base, "sonntag", "oneOf").tagsAny).toEqual(["sonntag"]);
+describe("filter in the URL", () => {
+  it("round-trips a filter", () => {
+    const filter = FilterDsl.parse({ tagsAll: ["sonntag"], maxMinutes: 20 });
+    expect(decodeFilter(encodeFilter(filter))).toEqual(filter);
   });
 
-  it("moves a tag instead of leaving it in two lists", () => {
-    const must = addTagCondition(base, "sonntag", "must");
-    const banned = addTagCondition(must, "sonntag", "mustNot");
-    expect(banned.tagsAll).toEqual([]);
-    expect(banned.tagsNone).toEqual(["sonntag"]);
-    expect(addTagCondition(banned, "sonntag", "oneOf").tagsNone).toEqual([]);
-  });
-
-  it("does not add the same tag twice", () => {
-    const once = addTagCondition(base, "sonntag", "must");
-    expect(addTagCondition(once, "sonntag", "must").tagsAll).toEqual(["sonntag"]);
-  });
-
-  it("keeps the other conditions of the wish", () => {
-    const filter = FilterDsl.parse({ maxMinutes: 30, tagsAll: ["schnell"] });
-    const next = addTagCondition(filter, "sonntag", "must");
-    expect(next.maxMinutes).toBe(30);
-    expect(next.tagsAll).toEqual(["schnell", "sonntag"]);
+  it("refuses a filter from before the categories were dropped", () => {
+    // Such a link must not run a half-read wish.
+    expect(decodeFilter(JSON.stringify({ categories: ["wochenende"] }))).toBeNull();
+    expect(decodeFilter("not json")).toBeNull();
+    expect(decodeFilter(null)).toBeNull();
   });
 });
