@@ -3,10 +3,13 @@ import {
   AiExtractionError,
   AiUnavailableError,
   RECIPE_JSON_SHAPE,
+  TAG_CLASSIFY_PROMPT,
   TAG_RULES,
   dataFence,
+  tagClassifyContent,
   type AiProvider,
   type AnswerInput,
+  type ClassifyTagsInput,
   type ExtractionInput,
   type ExtractionResult,
   type SuggestInput,
@@ -244,6 +247,16 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
     // The caller validates and repairs. A schema slip must reach it, not throw.
     return raw;
   }
+
+  async classifyTags(input: ClassifyTagsInput): Promise<TagSuggestion[]> {
+    const raw = await this.json<{ tags?: unknown[] }>(
+      this.textModel,
+      TAG_CLASSIFY_PROMPT,
+      [{ text: tagClassifyContent(input) }],
+      30_000,
+    );
+    return suggestList(raw.tags, []);
+  }
 }
 
 /** Model tag suggestions arrive as text or as {name, confidence}. Keep the sure ones. */
@@ -409,5 +422,10 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
     const raw = await this.json<unknown>(FILTER_PROMPT, filterContent(input), 30_000);
     // The caller validates and repairs. A schema slip must reach it, not throw.
     return raw;
+  }
+
+  async classifyTags(input: ClassifyTagsInput): Promise<TagSuggestion[]> {
+    const raw = await this.json<{ tags?: unknown[] }>(TAG_CLASSIFY_PROMPT, tagClassifyContent(input), 45_000);
+    return suggestList(raw.tags, []);
   }
 }

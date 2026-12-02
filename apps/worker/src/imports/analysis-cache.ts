@@ -26,12 +26,14 @@ export type CacheableAnalysis = CachedAnalysis & {
 /**
  * Bump when a prompt or normaliser change makes old results stale.
  *
+ * 3: a structured link now gets its tags from a genus call, so a draft without
+ * tags must not be served again.
  * 2: the tag engine now demands a genus and one answer per question. A draft
  * cached under version 1 carries the old, untagged tags, so it must not be
  * served again. Old rows stay in the table; the reader ignores them and a new
  * import of the same link overwrites its row.
  */
-export const CACHE_VERSION = 2;
+export const CACHE_VERSION = 3;
 
 function asStringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];

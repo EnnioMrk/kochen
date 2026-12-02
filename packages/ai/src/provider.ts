@@ -39,6 +39,13 @@ export type SuggestInput = {
 /** One suggested tag: its genus and how well it fits the recipe, from 0 to 1. */
 export type TagSuggestion = { name: string; genus: TagGenus | null; confidence: number };
 
+/** A structured source names words but no taxonomy. The model supplies the genus. */
+export type ClassifyTagsInput = {
+  /** The source's own words: page keywords, categories and cuisine. */
+  words: string[];
+  recipe: { title: string; ingredients: string[]; steps: string[] };
+};
+
 /** The vocabulary the model may use, and the problems of its last answer. */
 export type FilterVocabulary = {
   persons: string[];
@@ -59,6 +66,8 @@ export interface AiProvider {
   transcribe(input: { data: string; mime: string }): Promise<{ text: string; lang: string | null }>;
   answer(input: AnswerInput): Promise<{ answer: string; kind: AnswerKind }>;
   suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[] }>;
+  /** Give the words of a structured source their genus, and name what it misses. */
+  classifyTags(input: ClassifyTagsInput): Promise<TagSuggestion[]>;
   parseFilter(input: ParseFilterInput): Promise<unknown>;
 }
 
@@ -102,6 +111,33 @@ const SHAPE_JSON = `{
 
 /** Tag taxonomy: the genera live in one config in @rezeptor/core. */
 export const TAG_RULES = tagRulesText();
+
+/**
+ * A schema.org page names keywords, categories and cuisine but no taxonomy.
+ * This prompt gives each word its genus, so a structured import does not land
+ * in "Weitere" and does not lose every tag.
+ */
+export const TAG_CLASSIFY_PROMPT = `Du ordnest Tags einem Gericht zu. Antworte nur mit JSON.
+Für "tags" gelten diese Regeln:
+${TAG_RULES}
+Zusätzlich:
+- "Wörter der Quelle" sind Schlüsselwörter, Kategorien und Küche der Seite. Behalte ein Wort nur, wenn es eine Gattung beantwortet, und formuliere es genauer, wenn es zu grob ist ("gericht" wird zu einem Wort, das die Gestalt nennt).
+- Ergänze einen Tag, den die Quelle nicht nennt, das Rezept aber klar zeigt.
+- Antworte als JSON: {"tags": [{"name": string, "genus": "${TAG_GENERA.map((genus) => genus.id).join("|")}", "confidence": number}]}.`;
+
+/** The recipe plus the words the source already named, fenced as untrusted data. */
+export function tagClassifyContent(input: ClassifyTagsInput): string {
+  return [
+    dataFence(
+      [
+        `Rezept: ${input.recipe.title}`,
+        `Zutaten: ${input.recipe.ingredients.join(", ")}`,
+        `Schritte:\n${input.recipe.steps.join("\n")}`,
+      ].join("\n"),
+    ),
+    `Wörter der Quelle: ${input.words.join(", ") || "-"}`,
+  ].join("\n\n");
+}
 
 /** Rules both providers get. */
 export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nennt. Sonst keine Einheit erfinden.
