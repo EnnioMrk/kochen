@@ -18,7 +18,6 @@ export type FilterContext = {
   /** Tokens the model may use for a person, mapped to user ids. `me` is always present. */
   persons: Record<string, string>;
   knownTags: string[];
-  knownCategories: string[];
   /** The recipe the wish called similar, already resolved by the caller. */
   similarToId?: string | null;
 };
@@ -34,7 +33,7 @@ export type CompiledFilter = {
 
 /**
  * Compile the AI filter DSL to parameterized SQL. The model never writes SQL.
- * Unknown persons, tags and categories are validation errors, not empty lists.
+ * Unknown persons and tags are validation errors, not empty lists.
  */
 export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): CompiledFilter {
   const params: unknown[] = [];
@@ -49,13 +48,6 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
       throw new FilterValidationError(`unknown_tag:${tag}`);
     }
   }
-  const knownCategories = new Set(ctx.knownCategories.map((c) => c.toLowerCase()));
-  for (const category of dsl.categories) {
-    if (!knownCategories.has(category.toLowerCase())) {
-      throw new FilterValidationError(`unknown_category:${category}`);
-    }
-  }
-
   const resolvePerson = (token: string): string => {
     const key = token === "ich" || token === "me" ? "me" : token;
     const lower = key.toLowerCase();
@@ -71,8 +63,6 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
 
   const tagCond = (tag: string): string =>
     `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = lower(${p(tag)}))`;
-  const categoryCond = (category: string): string =>
-    `exists (select 1 from recipe_categories rc join categories c on c.id = rc.category_id where rc.recipe_id = r.id and lower(c.name) = lower(${p(category)}))`;
 
   // The SQL function and this file must build the same key: folded, single
   // spaced, short plural ending removed. See migration 0012.
@@ -121,11 +111,6 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   if (dsl.tagsAny.length > 0) {
     where.push(
       `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = any(${p(dsl.tagsAny.map((t) => t.toLowerCase()))}::text[]))`,
-    );
-  }
-  if (dsl.categories.length > 0) {
-    where.push(
-      `exists (select 1 from recipe_categories rc join categories c on c.id = rc.category_id where rc.recipe_id = r.id and lower(c.name) = any(${p(dsl.categories.map((c) => c.toLowerCase()))}::text[]))`,
     );
   }
 
@@ -197,12 +182,6 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
       if (!knownTags.has(node.tag.toLowerCase())) throw new FilterValidationError(`unknown_tag:${node.tag}`);
       return tagCond(node.tag);
     }
-    if (node.category) {
-      if (!knownCategories.has(node.category.toLowerCase())) {
-        throw new FilterValidationError(`unknown_category:${node.category}`);
-      }
-      return categoryCond(node.category);
-    }
     if (node.ingredient) return ingredientCond(node.ingredient);
     if (node.text) return textCond(node.text);
     throw new FilterValidationError("empty_leaf");
@@ -248,21 +227,15 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
 
 export type FilterProblem = { code: string; message: string };
 
-/** Checks that need the viewer's world: tags, categories, persons, a recipe. */
+/** Checks that need the viewer's world: tags, persons, a recipe. */
 export function validateFilter(dsl: FilterDsl, ctx: FilterContext): FilterProblem[] {
   const problems: FilterProblem[] = [];
   const knownTags = new Set(ctx.knownTags.map((tag) => tag.toLowerCase()));
-  const knownCategories = new Set(ctx.knownCategories.map((category) => category.toLowerCase()));
   const knownPersons = new Set(Object.keys(ctx.persons).map((person) => person.toLowerCase()));
 
   const tag = (name: string) => {
     if (!knownTags.has(name.toLowerCase())) {
       problems.push({ code: "unknown_tag", message: `Der Tag "${name}" existiert nicht. Nimm einen Tag aus der Liste oder ein Blatt ingredient oder text.` });
-    }
-  };
-  const category = (name: string) => {
-    if (!knownCategories.has(name.toLowerCase())) {
-      problems.push({ code: "unknown_category", message: `Die Kategorie "${name}" existiert nicht.` });
     }
   };
   const person = (name: string) => {
@@ -273,7 +246,6 @@ export function validateFilter(dsl: FilterDsl, ctx: FilterContext): FilterProble
   };
 
   for (const name of [...dsl.tagsAll, ...dsl.tagsAny, ...dsl.tagsNone]) tag(name);
-  for (const name of dsl.categories) category(name);
   for (const rating of dsl.ratings) person(rating.person);
   for (const name of dsl.cookedBy) person(name);
   for (const name of dsl.neverCookedBy) person(name);
@@ -305,8 +277,7 @@ export function validateFilter(dsl: FilterDsl, ctx: FilterContext): FilterProble
       return;
     }
     if (node.tag) tag(node.tag);
-    if (node.category) category(node.category);
-    if (!node.tag && !node.category && !node.ingredient && !node.text) {
+    if (!node.tag && !node.ingredient && !node.text) {
       problems.push({ code: "empty_leaf", message: "Ein Blatt nennt keinen Wert." });
     }
   };
@@ -322,7 +293,6 @@ export function validateFilter(dsl: FilterDsl, ctx: FilterContext): FilterProble
  */
 export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext, dropped?: string[]): FilterDsl {
   const knownTags = new Set(ctx.knownTags.map((tag) => tag.toLowerCase()));
-  const knownCategories = new Set(ctx.knownCategories.map((category) => category.toLowerCase()));
   const note = (label: string) => {
     dropped?.push(label);
   };
@@ -347,11 +317,7 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext, dropped?: strin
       note(`Tag „${clean.tag}“`);
       delete clean.tag;
     }
-    if (clean.category && !knownCategories.has(clean.category.toLowerCase())) {
-      note(`Kategorie „${clean.category}“`);
-      delete clean.category;
-    }
-    return clean.tag || clean.category || clean.ingredient || clean.text ? clean : null;
+    return clean.tag || clean.ingredient || clean.text ? clean : null;
   };
   const inTree = prune;
   const resolve = (name: string): boolean => {
@@ -369,12 +335,6 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext, dropped?: strin
       note(`Tag „${name}“`);
       return false;
     });
-  const keepCategories = (list: string[]): string[] =>
-    list.filter((name) => {
-      if (knownCategories.has(name.toLowerCase())) return true;
-      note(`Kategorie „${name}“`);
-      return false;
-    });
   const similarTo = ctx.similarToId ? dsl.similarTo : null;
   if (dsl.similarTo && !similarTo) note(`Rezept „${dsl.similarTo}“`);
   return {
@@ -382,7 +342,6 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext, dropped?: strin
     tagsAll: keepTags(dsl.tagsAll),
     tagsAny: keepTags(dsl.tagsAny),
     tagsNone: keepTags(dsl.tagsNone),
-    categories: keepCategories(dsl.categories),
     ratings: dsl.ratings.filter((rating) => person(rating.person)),
     cookedBy: dsl.cookedBy.filter(person),
     neverCookedBy: dsl.neverCookedBy.filter(person),
@@ -424,12 +383,6 @@ export function relaxVariants(dsl: FilterDsl, max = 8): RelaxVariant[] {
     add(`text:${word}`, `Wort „${word}“`, { ...dsl, text: dsl.text.filter((item) => item !== word) });
   }
   if (dsl.tagsAny.length > 0) add("tagsAny", `einer der Tags ${dsl.tagsAny.map((t) => `„${t}“`).join(", ")}`, { ...dsl, tagsAny: [] });
-  for (const category of dsl.categories) {
-    add(`category:${category}`, `Kategorie „${category}“`, {
-      ...dsl,
-      categories: dsl.categories.filter((item) => item !== category),
-    });
-  }
   for (const rating of dsl.ratings) {
     add(`rating:${rating.person}`, `Bewertung von ${rating.person} ab ${rating.min}`, {
       ...dsl,

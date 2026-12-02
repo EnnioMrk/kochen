@@ -34,7 +34,7 @@ Nutze nur das gegebene Rezept. Wenn etwas fehlt, sage das.
 Antworte als JSON: {"answer": string, "kind": "answer"|"substitution"|"amount"|"success"|"missing_ingredient"}.`;
 
 const FILTER_PROMPT = `Du wandelst einen deutschen Wunsch in einen Filter um. Antworte nur mit JSON.
-Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, logic, owner, sort.
+Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, logic, owner, sort.
 - person: nur "me" oder ein Name aus der Liste.
 - min: halbe Sterne von 0.5 bis 5.
 - owner: "me"|"friends"|"all".
@@ -48,7 +48,7 @@ Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, 
 - maxMinutes: eine Zahl in Minuten ("unter 30 Minuten" ist 30).
 - tagsNone: vorhandene Tags, die nicht gelten dürfen ("nicht vegetarisch").
 - similarTo: der Titel eines Rezepts, wenn der Wunsch "so wie X" oder "ähnlich wie X" lautet.
-- logic: ein Baum, den du selbst baust. Knoten sind {"and": [...]}, {"or": [...]} und {"not": ...}. Blätter sind {"tag": ...}, {"ingredient": ...}, {"text": ...} und {"category": ...}.
+- logic: ein Baum, den du selbst baust. Knoten sind {"and": [...]}, {"or": [...]} und {"not": ...}. Blätter sind {"tag": ...}, {"ingredient": ...} und {"text": ...}.
 - Du entscheidest, ob du überhaupt verschachtelst und wie tief. Halte den Baum klein: höchstens 3 Ebenen und 20 Knoten.
 - Eine Bedingung steht genau einmal: entweder im Baum oder in einem flachen Schlüssel. Nie in beiden, sonst gilt sie doppelt.
 - Beispiele: "irgendwas mit Pfirsich" → {"logic":{"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]}}. "vegetarisch, aber nichts mit Nüssen" → {"logic":{"and":[{"tag":"vegetarisch"},{"not":{"ingredient":"Nuss"}}]}}. "entweder Kürbis oder Süßkartoffel, und im Ofen" → {"logic":{"and":[{"or":[{"ingredient":"Kürbis"},{"ingredient":"Süßkartoffel"}]},{"text":"Ofen"}]}}.
@@ -57,7 +57,7 @@ Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, 
 - Ein Lebensmittel gehört nie in tagsAll oder tagsAny. Dort stehen nur Tags aus der Tag-Liste.
 - "ohne X" hat keinen Tag-Schlüssel. Nutze ingredientsExclude oder tagsNone.
 - Keine anderen Schlüssel. Keine Erklärungen. Leere Listen bleiben leer, nichts erfinden.
-Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":[],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"logic":{"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]},"owner":"all","sort":"rating_desc"}`;
+Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":[],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"logic":{"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]},"owner":"all","sort":"rating_desc"}`;
 
 /**
  * The vocabulary and the repair list in one block. The wish keeps its 500
@@ -68,7 +68,6 @@ function filterContent(input: ParseFilterInput): string {
     `Wunsch: ${input.query.slice(0, 500)}`,
     `Personen: ${input.persons.join(", ") || "me"}`,
     `Tags: ${input.tags.join(", ") || "-"}`,
-    `Kategorien: ${input.categories.join(", ") || "-"}`,
     `Zutaten: ${input.ingredients.join(", ") || "-"}`,
   ];
   if (input.problems && input.problems.length > 0) {
@@ -215,13 +214,13 @@ export class GeminiProvider implements AiProvider {
     };
   }
 
-  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }> {
-    const raw = await this.json<{ existing?: string[]; newTags?: unknown[]; category?: string | null }>(
+  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[] }> {
+    const raw = await this.json<{ existing?: string[]; newTags?: unknown[] }>(
       this.textModel,
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
 ${TAG_RULES}
 Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
-Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": "${TAG_GENERA.map((g) => g.id).join("|")}", "confidence": number}], "category": string|null}.`,
+Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": "${TAG_GENERA.map((g) => g.id).join("|")}", "confidence": number}]}.`,
       [
         {
           text: [
@@ -229,8 +228,7 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
               `Rezept: ${input.recipe.title}\n${input.recipe.ingredients.map((i) => i.name).join(", ")}\n${input.recipe.steps.map((s) => s.text).join("\n")}`,
             ),
             `Vorhandene Tags: ${input.existingTags.join(", ")}`,
-            `Kategorien: ${input.categories.join(", ")}`,
-          ].join("\n\n"),
+                  ].join("\n\n"),
         },
       ],
       90_000,
@@ -238,7 +236,6 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
     return {
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
       newTags: suggestList(raw.newTags, input.existingTags),
-      category: raw.category ?? null,
     };
   }
 
@@ -386,12 +383,12 @@ class OpenAiProvider implements AiProvider {
     };
   }
 
-  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }> {
-    const raw = await this.json<{ existing?: string[]; newTags?: unknown[]; category?: string | null }>(
+  async suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[] }> {
+    const raw = await this.json<{ existing?: string[]; newTags?: unknown[] }>(
       `Du schlägst Tags vor. Nutze zuerst vorhandene Tags. Ein neuer Tag nur, wenn keiner passt.
 ${TAG_RULES}
 Prüfe jeden Kandidaten gegen diese Regeln und lass ihn weg, wenn er sie bricht.
-Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": "${TAG_GENERA.map((g) => g.id).join("|")}", "confidence": number}], "category": string|null}.`,
+Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": "${TAG_GENERA.map((g) => g.id).join("|")}", "confidence": number}]}.`,
       [
         dataFence(
           `Rezept: ${input.recipe.title}\n${input.recipe.ingredients.map((i) => i.name).join(", ")}\n${input.recipe.steps
@@ -399,14 +396,12 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
             .join("\n")}`,
         ),
         `Vorhandene Tags: ${input.existingTags.join(", ")}`,
-        `Kategorien: ${input.categories.join(", ")}`,
-      ].join("\n\n"),
+          ].join("\n\n"),
       90_000,
     );
     return {
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
       newTags: suggestList(raw.newTags, input.existingTags),
-      category: raw.category ?? null,
     };
   }
 

@@ -20,7 +20,7 @@ import {
   type FlatRecipe,
 } from "../repo";
 
-import { attachCategories, attachTags } from "../tags-lib";
+import { attachTags } from "../tags-lib";
 import { createRecipe, bakingText, writeLines } from "../recipe-write";
 import { purgeExpiredRecipes, TRASH_RETENTION_DAYS } from "../trash";
 import type { AppEnv } from "../types";
@@ -50,7 +50,6 @@ const PatchInput = z.object({
   tagNames: z.array(z.string().max(60)).max(30).optional(),
   tagWeights: z.record(z.number().min(0).max(1)).optional(),
   tagGenera: z.record(z.string().max(40)).optional(),
-  categoryIds: z.array(z.string().uuid()).max(20).optional(),
   sourceUrl: z.string().url().nullable().optional(),
   rawText: z.string().max(200_000).nullable().optional(),
   transcript: z.string().max(200_000).nullable().optional(),
@@ -176,10 +175,6 @@ recipes.patch("/:id", async (c) => {
       const weights = Object.fromEntries(before.map((tag) => [tag.slug, Number(tag.weight)]));
       await tx`delete from recipe_tags where recipe_id = ${id}`;
       await attachTags(tx as never, id, patch.tagNames, user.id, { ...weights, ...patch.tagWeights }, patch.tagGenera);
-    }
-    if (patch.categoryIds) {
-      await tx`delete from recipe_categories where recipe_id = ${id}`;
-      await attachCategories(tx as never, id, patch.categoryIds, user.id);
     }
   });
   bumpSearchCache();
@@ -368,11 +363,6 @@ recipes.post("/:id/fork", async (c) => {
       Object.fromEntries(tagRows.map((tag) => [tag.slug, Number(tag.weight)])),
       Object.fromEntries(tagRows.filter((tag) => tag.genus).map((tag) => [tag.slug, tag.genus as string])),
     );
-    const categoryRows = await tx<{ id: string }[]>`
-      select c.id from recipe_categories rc join categories c on c.id = rc.category_id
-      where rc.recipe_id = ${row.id} and c.owner_id = ${user.id}
-    `;
-    await attachCategories(tx as never, created.id, categoryRows.map((category) => category.id), user.id);
     if (row.ownerId !== user.id) {
       await notify(tx as never, row.ownerId, "variation", {
         recipeId: created.id,

@@ -55,7 +55,6 @@ type ViewerWorld = {
   persons: Record<string, string>;
   personNames: string[];
   knownTags: string[];
-  knownCategories: string[];
   ingredientNames: string[];
 };
 
@@ -69,19 +68,13 @@ async function loadWorld(user: { id: string; name: string }): Promise<ViewerWorl
   if (cached) return cached;
   const sql = db();
   const friends = await friendIdsOf(user.id);
-  const [friendRows, tagRows, categoryRows, ingredientRows] = await Promise.all([
+  const [friendRows, tagRows, ingredientRows] = await Promise.all([
     friends.length > 0
       ? sql<{ id: string; name: string }[]>`
           select id, name from users where id = any(${friends}::uuid[]) and deleted_at is null
         `
       : Promise.resolve([] as { id: string; name: string }[]),
     sql<{ slug: string }[]>`select slug from tags`,
-    sql<{ name: string }[]>`
-      select distinct c.name from categories c
-      where c.owner_id = ${user.id}
-         or c.owner_id = any(${friends}::uuid[])
-      order by c.name
-    `,
     sql.unsafe<{ name: string }[]>(
       `select min(ri.name) as name
          from recipe_ingredients ri join recipes r on r.id = ri.recipe_id
@@ -101,7 +94,6 @@ async function loadWorld(user: { id: string; name: string }): Promise<ViewerWorl
     persons,
     personNames: personLabels(persons),
     knownTags: tagRows.map((tag) => tag.slug),
-    knownCategories: categoryRows.map((category) => category.name),
     ingredientNames: ingredientRows.map((row) => row.name),
   };
   writeWorld(user.id, world);
@@ -114,7 +106,6 @@ function filterContext(world: ViewerWorld, similarToId: string | null): FilterCo
     friendIds: world.friends,
     persons: world.persons,
     knownTags: world.knownTags,
-    knownCategories: world.knownCategories,
     similarToId,
   };
 }
@@ -171,7 +162,6 @@ async function ask(
             query: wish,
             persons: world.personNames,
             tags: world.knownTags,
-            categories: world.knownCategories,
             ingredients: world.ingredientNames,
             problems,
           }),

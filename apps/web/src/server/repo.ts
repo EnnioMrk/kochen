@@ -176,7 +176,6 @@ type Extras = {
   tags: Map<string, string[]>;
   tagWeights: Map<string, Record<string, number>>;
   tagGenera: Map<string, Record<string, string>>;
-  categories: Map<string, Array<{ id: string; name: string }>>;
   covers: Map<string, string>;
   ratings: Map<string, { avg: number | null; count: number }>;
   mine: Map<string, number>;
@@ -190,7 +189,6 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
     tags: new Map(),
     tagWeights: new Map(),
     tagGenera: new Map(),
-    categories: new Map(),
     covers: new Map(),
     ratings: new Map(),
     mine: new Map(),
@@ -218,18 +216,6 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
       genera[row.slug] = row.genus;
       extras.tagGenera.set(row.recipeId, genera);
     }
-  }
-
-  const categoryRows = await sql<{ recipeId: string; id: string; name: string }[]>`
-    select rc.recipe_id as "recipeId", c.id, c.name
-    from recipe_categories rc join categories c on c.id = rc.category_id
-    where rc.recipe_id = any(${ids}::uuid[])
-    order by c.name
-  `;
-  for (const row of categoryRows) {
-    const list = extras.categories.get(row.recipeId) ?? [];
-    list.push({ id: row.id, name: row.name });
-    extras.categories.set(row.recipeId, list);
   }
 
   const coverRows = await sql<{ recipeId: string; key: string }[]>`
@@ -290,7 +276,6 @@ export async function toSummaries(rows: RecipeRow[], viewerId: string): Promise<
       tags: extras.tags.get(row.id) ?? [],
       tagWeights: extras.tagWeights.get(row.id) ?? {},
       tagGenera: extras.tagGenera.get(row.id) ?? {},
-      categories: extras.categories.get(row.id) ?? [],
       coverUrl: extras.covers.get(row.id) ?? null,
       avgRating: extras.ratings.get(row.id)?.avg ?? null,
       ratingCount: extras.ratings.get(row.id)?.count ?? 0,
@@ -347,7 +332,6 @@ export async function detailFor(
       tags: extra.tags.get(row.id) ?? [],
       tagWeights: extra.tagWeights.get(row.id) ?? {},
       tagGenera: extra.tagGenera.get(row.id) ?? {},
-      categories: extra.categories.get(row.id) ?? [],
       coverUrl: extra.covers.get(row.id) ?? null,
       avgRating: extra.ratings.get(row.id)?.avg ?? null,
       ratingCount: extra.ratings.get(row.id)?.count ?? 0,

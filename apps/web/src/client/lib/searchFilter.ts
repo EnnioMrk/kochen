@@ -22,7 +22,6 @@ export function sortLabel(sort: Filter["sort"]): string {
 function matchLabel(match: Extract<FilterNode, { tag?: string }>): string {
   if ("tag" in match && match.tag) return `Tag „${match.tag}“`;
   if ("ingredient" in match && match.ingredient) return `Zutat „${match.ingredient}“`;
-  if ("category" in match && match.category) return `Kategorie „${match.category}“`;
   if ("text" in match && match.text) return `Wort „${match.text}“`;
   return "";
 }
@@ -120,13 +119,6 @@ export function searchChips(filter: Filter): SearchChip[] {
       id: "tagsAny",
       label: `Tag (einer): ${filter.tagsAny.join(", ")}`,
       remove: without({ tagsAny: [] }),
-    });
-  }
-  for (const category of filter.categories) {
-    chips.push({
-      id: `category:${category}`,
-      label: `Kategorie: ${category}`,
-      remove: without({ categories: filter.categories.filter((item) => item !== category) }),
     });
   }
   for (const author of filter.authors) {

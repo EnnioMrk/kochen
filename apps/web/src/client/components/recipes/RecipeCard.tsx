@@ -63,11 +63,6 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
                 {count > 0 ? `${count}` : "neu"}
               </span>
             </span>
-            {recipe.categories.length > 0 && (
-              <span className="truncate text-xs text-ink-soft">
-                {recipe.categories.map((category) => category.name).join(" · ")}
-              </span>
-            )}
           </div>
 
           <span className="sr-only">{ratingLabel(avg, count)}</span>

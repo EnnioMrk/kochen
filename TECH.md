@@ -150,8 +150,8 @@ migrations.
 - Drizzle matches the platform. Hand-written SQL for constraints, triggers and
   recursive CTEs; Drizzle for ordinary reads and writes.
 - `pg_trgm` for tag similarity ("no old tag fits") and typo tolerance.
-- No vector database. The AI filter compiles to SQL over tags, categories and
-  ratings. Embeddings add cost and a second index for no V1 requirement.
+- No vector database. The AI filter compiles to SQL over tags and ratings.
+  Embeddings add cost and a second index for no V1 requirement.
 - One database, one backup job.
 
 ### Core tables (sketch)
@@ -167,10 +167,8 @@ recipe_ingredients(id, recipe_id, position, amount numeric, unit_id,
                    name, note, lineage_key)
 recipe_steps(id, recipe_id, position, text, duration_s, lineage_key)
 units(id, key, label, dimension, factor, round_step, merge_group)
-tags(id, slug, label)
-recipe_tags(recipe_id, tag_id, confirmed_by)
-categories(id, owner_id, name)
-recipe_categories(recipe_id, category_id)
+tags(id, slug, label, genus)
+recipe_tags(recipe_id, tag_id, confirmed_by, weight)
 images(id, recipe_id, r2_key, width, height, kind, position)
 cook_events(id, user_id, recipe_id, cooked_at)
 ratings(user_id, recipe_id, stars numeric(2,1), updated_at,
@@ -382,7 +380,7 @@ operator, not an automatic delete (the spec keeps originals).
 | Verbatim transcript | dedicated ASR (Whisper class) | A chat model paraphrases; the transcript must be verbatim |
 | Translation to German | same extraction call | One pass, one schema, less cost |
 | Recipe Q&A | Gemini Flash, or Pro for hard cases | Recipe context fits easily |
-| Tag/category suggestion | Flash, small prompt | Cheap, fast, easy to validate |
+| Tag suggestion | Flash, small prompt | Cheap, fast, easy to validate |
 | NL filter | small fast model, JSON only | It emits a filter, not SQL |
 
 - One interface `AiProvider` with `extractRecipe`, `transcribe`,
@@ -562,7 +560,6 @@ Code compiles it to SQL.
 {
   "tagsAll": ["vegetarisch"],
   "tagsAny": [],
-  "categories": ["wochenende"],
   "ratings": [{ "person": "me", "min": 4 }],
   "cookedBy": ["me"],
   "owner": "friends",
@@ -604,7 +601,7 @@ matches from four letters, so "ohne Nüsse" also drops Nussbutter. A short word
 stays exact, so "Ei" never finds "Eis". Title and description have trigram
 indexes on the raw column, because ILIKE cannot use an index on `lower(title)`.
 
-**Repairs.** The model gets the viewer's tags, categories, persons and 150
+**Repairs.** The model gets the viewer's tags, persons and 150
 ingredient words from the library. When validation fails, the problem list
 travels as its own block, not inside the 500-character wish. Two repairs, then
 `pruneUnknown` drops what the viewer's world does not know and reports it in

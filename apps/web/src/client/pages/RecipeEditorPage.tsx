@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { Category, RecipeDetail, Tag, UnitKey } from "@rezeptor/contracts";
+import type { RecipeDetail, Tag, UnitKey } from "@rezeptor/contracts";
 import { DEFAULT_LIMITS } from "@rezeptor/contracts";
 import { TAG_GENERA, UNITS, slugifyTag, tagGenus } from "@rezeptor/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,7 +48,6 @@ const FIELD_LABEL: Record<string, string> = {
   bakingTemperature: "Backtemperatur",
   bakingTime: "Backzeit",
   tagNames: "Tags",
-  categoryIds: "Kategorien",
 };
 
 const LINE_FIELD: Record<string, string> = {
@@ -105,7 +104,6 @@ const formSchema = z
     visibility: z.enum(["private", "friends", "members"]),
     tagNames: z.array(z.string()),
     tagGenera: z.record(z.string()),
-    categoryIds: z.array(z.string()),
     ingredients: z.array(
       z.object({
         amount: z.string(),
@@ -207,7 +205,6 @@ const EMPTY_VALUES: FormValues = {
   visibility: "friends",
   tagNames: [],
   tagGenera: {},
-  categoryIds: [],
   ingredients: [{ amount: "", unit: "", name: "", note: "" }],
   steps: [{ text: "", minutes: "" }],
 };
@@ -223,7 +220,6 @@ function fromDetail(recipe: RecipeDetail): FormValues {
     tagNames: recipe.tags,
     // A saved tag keeps the theme the server holds for it.
     tagGenera: { ...(recipe.tagGenera ?? {}) },
-    categoryIds: recipe.categories.map((category) => category.id),
     ingredients:
       recipe.ingredients.length > 0
         ? recipe.ingredients.map((item) => ({
@@ -288,7 +284,6 @@ export function RecipeEditorPage() {
   const [tagTheme, setTagTheme] = useState("");
   const [tagQuery, setTagQuery] = useState("");
   const [debouncedTagQuery, setDebouncedTagQuery] = useState("");
-  const [categoryInput, setCategoryInput] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
@@ -341,7 +336,6 @@ export function RecipeEditorPage() {
   };
 
   const selectedTags = watch("tagNames");
-  const selectedCategories = watch("categoryIds");
   const ingredientValues = watch("ingredients");
 
   useEffect(() => {
@@ -379,29 +373,6 @@ export function RecipeEditorPage() {
     staleTime: 60_000,
   });
 
-  const categories = useQuery({
-    queryKey: qk.categories,
-    queryFn: () => api<Category[]>("/api/categories"),
-    staleTime: 60_000,
-  });
-
-  const createCategory = useMutation({
-    mutationFn: (name: string) =>
-      api<{ id: string; name: string }>("/api/categories", {
-        method: "POST",
-        body: { name },
-      }),
-    onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: qk.categories });
-      setValue("categoryIds", [...selectedCategories, created.id], {
-        shouldDirty: true,
-      });
-      setCategoryInput("");
-      toast.push("Kategorie angelegt.", "success");
-    },
-    onError: (error) => toast.push(errorText(error), "error"),
-  });
-
   const save = useMutation({
     mutationFn: (values: FormValues) => {
       const { ingredients, steps, bakingTemperature, bakingTime } = buildLines(values);
@@ -415,8 +386,7 @@ export function RecipeEditorPage() {
         steps,
         visibility: values.visibility,
         tagNames: values.tagNames,
-      tagGenera: values.tagGenera,
-        categoryIds: values.categoryIds,
+        tagGenera: values.tagGenera,
       };
       if (editing && id) {
         return api<RecipeDetail>(`/api/recipes/${id}`, {
@@ -1074,67 +1044,6 @@ export function RecipeEditorPage() {
             )}
           </Field>
 
-          <Field label="Kategorien">
-            <div className="flex flex-wrap gap-1.5">
-              {(categories.data ?? []).map((category) => {
-                const active = selectedCategories.includes(category.id);
-                return (
-                  <button
-                    key={category.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      setValue(
-                        "categoryIds",
-                        active
-                          ? selectedCategories.filter((item) => item !== category.id)
-                          : [...selectedCategories, category.id],
-                        { shouldDirty: true },
-                      )
-                    }
-                    className={cn(
-                      "tap tap-target min-h-9 rounded-full border px-3 text-xs font-medium transition",
-                      active
-                        ? "border-ink bg-ink text-on-ink"
-                        : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
-                    )}
-                  >
-                    {category.name}
-                  </button>
-                );
-              })}
-              {categories.isLoading && (
-                <span className="text-xs text-ink-soft">Kategorien werden geladen …</span>
-              )}
-              {!categories.isLoading && (categories.data ?? []).length === 0 && (
-                <span className="text-xs text-ink-soft">Noch keine Kategorien.</span>
-              )}
-            </div>
-            <div className="mt-2 flex gap-2">
-              <Input
-                value={categoryInput}
-                onChange={(event) => setCategoryInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    if (categoryInput.trim()) createCategory.mutate(categoryInput.trim());
-                  }
-                }}
-                placeholder="Neue Kategorie"
-                aria-label="Neue Kategorie"
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                className="shrink-0"
-                loading={createCategory.isPending}
-                disabled={!categoryInput.trim()}
-                onClick={() => createCategory.mutate(categoryInput.trim())}
-              >
-                Anlegen
-              </Button>
-            </div>
-          </Field>
         </Card>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">

@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   let failed = 0;
 
   for (const recipe of recipes) {
-    const [ingredients, steps, categories] = await Promise.all([
+    const [ingredients, steps] = await Promise.all([
       sql<{ position: number; amount: string | null; unit: string | null; name: string; note: string | null }[]>`
         select position, amount, unit_key as unit, name, note
         from recipe_ingredients where recipe_id = ${recipe.id} order by position
@@ -62,10 +62,6 @@ async function main(): Promise<void> {
       sql<{ position: number; text: string; durationS: number | null }[]>`
         select position, text, duration_s as "durationS"
         from recipe_steps where recipe_id = ${recipe.id} order by position
-      `,
-      sql<{ name: string }[]>`
-        select c.name from recipe_categories rc join categories c on c.id = rc.category_id
-        where rc.recipe_id = ${recipe.id} order by c.name
       `,
     ]);
     if (ingredients.length === 0 && steps.length === 0) {
@@ -93,7 +89,6 @@ async function main(): Promise<void> {
           })),
         },
           existingTags: [],
-          categories: categories.map((category) => category.name),
         }),
       );
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { Category, FilterDsl, SearchResult } from "@rezeptor/contracts";
+import type { FilterDsl, SearchResult } from "@rezeptor/contracts";
 import { AlertTriangle, Plus, Search, Sparkles, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import {
@@ -157,13 +157,6 @@ export function SearchPage() {
     enabled: adding,
     staleTime: 10 * 60_000,
   });
-  const categories = useQuery({
-    queryKey: qk.categories,
-    queryFn: () => api<Category[]>("/api/categories"),
-    enabled: adding,
-    staleTime: 10 * 60_000,
-  });
-
   const genera = useMemo(() => groupTagsByGenus(tags.data ?? []), [tags.data]);
   const chosenGenus = genera.find((group) => group.id === genus) ?? null;
   const chosenTag = chosenGenus?.tags.find((tag) => tag.slug === tagSlug) ?? null;
@@ -176,16 +169,6 @@ export function SearchPage() {
           ? "eines von"
           : null
     : null;
-
-  const addCondition = (kind: "tag" | "category", value: string) => {
-    if (!filter || !value) return;
-    setAdding(false);
-    refine(
-      kind === "tag"
-        ? { ...filter, tagsAll: [...new Set([...filter.tagsAll, value])] }
-        : { ...filter, categories: [...new Set([...filter.categories, value])] },
-    );
-  };
 
   /** Genus, then differentia, then how the condition should hold. */
   const applyTagCondition = (condition: TagCondition) => {
@@ -239,7 +222,7 @@ export function SearchPage() {
         </form>
         <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-soft">
           <Sparkles className="mt-0.5 size-3.5 shrink-0 text-sage" />
-          Die Suche versteht Tags, Kategorien, Personen, Bewertungen und Sortierung. Es gibt kein zweites Suchfeld.
+          Die Suche versteht Tags, Zutaten, Personen, Bewertungen und Sortierung. Es gibt kein zweites Suchfeld.
         </p>
       </Card>
 
@@ -411,24 +394,7 @@ export function SearchPage() {
                   </p>
                 </fieldset>
 
-                <div className="flex flex-wrap items-end gap-2 border-t border-line pt-2">
-                  <label className="min-w-40 flex-1 text-xs text-ink-soft">
-                    Oder eine Kategorie
-                    <select
-                      className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
-                      defaultValue=""
-                      onChange={(event) => addCondition("category", event.target.value)}
-                    >
-                      <option value="">Kategorie wählen …</option>
-                      {(categories.data ?? [])
-                        .filter((category) => !filter.categories.includes(category.name))
-                        .map((category) => (
-                          <option key={category.id} value={category.name}>
-                            {category.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                <div className="border-t border-line pt-2">
                   <button type="button" onClick={reset} className="text-xs text-ink-soft underline">
                     Filter zurücksetzen
                   </button>

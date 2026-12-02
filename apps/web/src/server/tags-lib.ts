@@ -67,16 +67,3 @@ export async function attachTags(
     `;
   }
 }
-
-export async function attachCategories(tx: Tx, recipeId: string, ids: string[], userId: string): Promise<void> {
-  if (ids.length === 0) return;
-  const rows = await tx<{ id: string }[]>`
-    select id from categories where id = any(${ids}::uuid[]) and owner_id = ${userId}
-  `;
-  for (const row of rows) {
-    await tx`
-      insert into recipe_categories (recipe_id, category_id)
-      values (${recipeId}, ${row.id}) on conflict do nothing
-    `;
-  }
-}

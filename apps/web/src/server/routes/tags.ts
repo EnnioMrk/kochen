@@ -1,10 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { CategoryInput } from "@rezeptor/contracts";
 import { TAG_GENERA, slugifyTag, tagGenusLabel } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
-import { conflict, forbidden, notFound, ok } from "../errors";
+import { conflict, forbidden, ok } from "../errors";
 import { friendIdsOf, requireVisible } from "../repo";
 import type { AppEnv } from "../types";
 import { body, idParam } from "../validate";
@@ -85,57 +84,6 @@ tags.post("/tags", async (c) => {
     returning slug, label
   `;
   return ok(c, rows[0], 201);
-});
-
-tags.get("/categories", async (c) => {
-  const user = c.get("user");
-  const friends = await friendIdsOf(user.id);
-  const sql = db();
-  const rows = await sql<{ id: string; name: string; ownerId: string; recipeCount: number }[]>`
-    select c.id, c.name, c.owner_id as "ownerId", count(rc.recipe_id)::int as "recipeCount"
-    from categories c
-    left join recipe_categories rc on rc.category_id = c.id
-    where c.owner_id = ${user.id} or c.owner_id = any(${friends}::uuid[])
-    group by c.id
-    order by c.name
-  `;
-  return ok(c, rows);
-});
-
-tags.post("/categories", async (c) => {
-  const user = c.get("user");
-  const input = await body(c, CategoryInput);
-  const sql = db();
-  const rows = await sql<{ id: string; name: string }[]>`
-    insert into categories (owner_id, name) values (${user.id}, ${input.name.trim()})
-    on conflict do nothing
-    returning id, name
-  `;
-  if (!rows[0]) throw conflict("Diese Kategorie gibt es schon.");
-  return ok(c, rows[0], 201);
-});
-
-tags.patch("/categories/:id", async (c) => {
-  const user = c.get("user");
-  const input = await body(c, CategoryInput);
-  const sql = db();
-  const rows = await sql<{ id: string; name: string }[]>`
-    update categories set name = ${input.name.trim()}
-    where id = ${idParam(c)} and owner_id = ${user.id}
-    returning id, name
-  `;
-  if (!rows[0]) throw notFound();
-  return ok(c, rows[0]);
-});
-
-tags.delete("/categories/:id", async (c) => {
-  const user = c.get("user");
-  const sql = db();
-  const rows = await sql<{ id: string }[]>`
-    delete from categories where id = ${idParam(c)} and owner_id = ${user.id} returning id
-  `;
-  if (!rows[0]) throw forbidden();
-  return ok(c, { deleted: true });
 });
 
 /* Set tags on a recipe. The member confirms every tag here. */

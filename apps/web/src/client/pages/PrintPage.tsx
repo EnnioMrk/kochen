@@ -22,15 +22,7 @@ export function PrintPage() {
     enabled: Boolean(id),
   });
   const recipe = detail.data;
-  const categoryNames = new Set(
-    (recipe?.categories ?? []).map((category) => category.name.toLocaleLowerCase("de")),
-  );
-  const tagLine = recipe
-    ? [
-        ...recipe.categories.map((category) => category.name),
-        ...recipe.tags.filter((tag) => !categoryNames.has(tag.toLocaleLowerCase("de"))),
-      ].join(" · ")
-    : "";
+  const tagLine = recipe ? recipe.tags.join(" · ") : "";
   const bakingLine = recipe
     ? [
         recipe.bakingTemperature?.trim() ? `Backtemperatur: ${recipe.bakingTemperature.trim()}` : "",
@@ -97,9 +89,7 @@ export function PrintPage() {
               Quelle: {SOURCE_LABEL[recipe.sourceType]}
               {recipe.updatedAt ? ` · Stand ${formatDate(recipe.updatedAt)}` : ""}
             </p>
-            {(recipe.tags.length > 0 || recipe.categories.length > 0) && (
-              <p className="mt-1 text-xs text-ink/70">{tagLine}</p>
-            )}
+            {recipe.tags.length > 0 && <p className="mt-1 text-xs text-ink/70">{tagLine}</p>}
           </header>
 
           <section className="mt-5">

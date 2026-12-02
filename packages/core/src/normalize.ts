@@ -16,7 +16,6 @@ export type RawDraft = {
   ingredients?: unknown;
   steps?: unknown;
   tags?: unknown;
-  category?: unknown;
   sourceLang?: unknown;
   sourceType?: unknown;
   sourceUrl?: unknown;
@@ -416,7 +415,6 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     tagWeights,
     tagGenera,
     tagSuggestions,
-    categoryIds: [],
   };
 
   // Last line of defense: the contract stays valid even for a broken model answer.

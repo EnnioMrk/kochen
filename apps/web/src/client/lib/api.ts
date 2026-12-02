@@ -107,7 +107,6 @@ export const qk = {
   comments: (id: string) => ["comments", id] as const,
   diff: (id: string) => ["diff", id] as const,
   tags: (q: string) => ["tags", q] as const,
-  categories: ["categories"] as const,
   friends: ["friends"] as const,
   friendRequests: ["friend-requests"] as const,
   profile: (id: string) => ["profile", id] as const,

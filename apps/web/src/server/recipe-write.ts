@@ -1,6 +1,6 @@
 import { RecipeInput, type RecipeInput as RecipeInputType } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
-import { attachCategories, attachTags } from "./tags-lib";
+import { attachTags } from "./tags-lib";
 import { bumpSearchCache } from "./search-cache";
 import type { postgres } from "@rezeptor/db";
 
@@ -36,7 +36,7 @@ export async function writeLines(
   }
 }
 
-/** Create one recipe with its lines, tags, categories and images in one transaction. */
+/** Create one recipe with its lines, tags and images in one transaction. */
 export async function createRecipe(
   userId: string,
   input: RecipeInputType,
@@ -57,7 +57,6 @@ export async function createRecipe(
     if (!recipe) throw new Error("recipe_insert_failed");
     await writeLines(tx as Tx, recipe.id, input.ingredients, input.steps);
     await attachTags(tx as Tx, recipe.id, input.tagNames, userId, input.tagWeights, input.tagGenera);
-    await attachCategories(tx as Tx, recipe.id, input.categoryIds, userId);
     for (const [index, key] of imageKeys.entries()) {
       await tx`
         insert into images (recipe_id, r2_key, kind, position)

@@ -34,7 +34,6 @@ export type AnswerInput = {
 export type SuggestInput = {
   recipe: Pick<RecipeDetail, "title" | "description" | "ingredients" | "steps">;
   existingTags: string[];
-  categories: string[];
 };
 
 /** One suggested tag: its genus and how well it fits the recipe, from 0 to 1. */
@@ -44,7 +43,6 @@ export type TagSuggestion = { name: string; genus: TagGenus | null; confidence: 
 export type FilterVocabulary = {
   persons: string[];
   tags: string[];
-  categories: string[];
   /** Foods that really sit in the library, so the model does not guess. */
   ingredients: string[];
 };
@@ -60,7 +58,7 @@ export interface AiProvider {
   extractRecipe(input: ExtractionInput): Promise<ExtractionResult>;
   transcribe(input: { data: string; mime: string }): Promise<{ text: string; lang: string | null }>;
   answer(input: AnswerInput): Promise<{ answer: string; kind: AnswerKind }>;
-  suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }>;
+  suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[] }>;
   parseFilter(input: ParseFilterInput): Promise<unknown>;
 }
 

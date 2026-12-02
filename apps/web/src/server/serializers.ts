@@ -69,7 +69,6 @@ export type SummaryExtras = {
   tags?: string[];
   tagWeights?: Record<string, number>;
   tagGenera?: Record<string, string>;
-  categories?: Array<{ id: string; name: string }>;
   avgRating?: number | null;
   ratingCount?: number;
   myRating?: number | null;
@@ -89,7 +88,6 @@ export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSum
     tags: extras.tags ?? [],
     tagWeights: extras.tagWeights ?? {},
     tagGenera: extras.tagGenera ?? {},
-    categories: extras.categories ?? [],
     visibility: row.visibility,
     parentId: row.parentId,
     rootId: row.rootId ?? row.id,

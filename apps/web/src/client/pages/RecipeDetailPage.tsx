@@ -277,12 +277,7 @@ export function RecipeDetailPage() {
   const friends = recipe.variedByFriends ?? [];
   const isOwner = Boolean(me.data && me.data.id === recipe.owner.id);
   const canRate = cookStatus?.state === "cooked";
-  const categoryNames = new Set(
-    recipe.categories.map((category) => category.name.toLocaleLowerCase("de")),
-  );
-  const ownTags = recipe.tags.filter(
-    (tag) => !categoryNames.has(tag.toLocaleLowerCase("de")),
-  );
+  const ownTags = recipe.tags;
   const visibleTags = showAllTags ? ownTags : ownTags.slice(0, 8);
   const hiddenTagCount = ownTags.length - 8;
 
@@ -368,13 +363,8 @@ export function RecipeDetailPage() {
               </p>
             )}
 
-            {(recipe.tags.length > 0 || recipe.categories.length > 0) && (
+            {recipe.tags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {recipe.categories.map((category) => (
-                  <Badge key={category.id} tone="brand">
-                    {category.name}
-                  </Badge>
-                ))}
                 {visibleTags.map((tag) => (
                   <Badge key={tag}>{tag}</Badge>
                 ))}

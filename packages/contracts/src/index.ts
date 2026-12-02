@@ -209,7 +209,6 @@ export const RecipeInput = z.object({
     )
     .max(60)
     .default([]),
-  categoryIds: z.array(z.string().uuid()).max(20).default([]),
 });
 export type RecipeInput = z.infer<typeof RecipeInput>;
 
@@ -225,7 +224,6 @@ export const RecipeSummary = z.object({
   tagWeights: z.record(z.number()).default({}),
   /** The theme of each tag, keyed by the tag slug. */
   tagGenera: z.record(z.string()).default({}),
-  categories: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   visibility: Visibility,
   parentId: z.string().uuid().nullable(),
   rootId: z.string().uuid(),
@@ -389,22 +387,13 @@ const PrivateLinkSchema = z.object({
   revokedAt: z.string().nullable(),
 });
 
-/** Tags and categories. */
+/** Tags. */
 export const Tag = z.object({ slug: z.string(), label: z.string(), usage: z.number().int() });
 export type Tag = z.infer<typeof Tag>;
-
-export const CategoryInput = z.object({ name: z.string().min(1).max(60) });
-export const Category = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  recipeCount: z.number().int().optional(),
-});
-export type Category = z.infer<typeof Category>;
 
 export const TagSuggestion = z.object({
   existing: z.array(Tag),
   newTags: z.array(z.string()),
-  category: z.string().nullable(),
 });
 
 /** AI. */
@@ -418,20 +407,19 @@ export const AiAnswer = z.object({
   kind: z.enum(["answer", "substitution", "amount", "success", "missing_ingredient"]),
 });
 
-/** One way a wish can be satisfied: a tag, a food, a word or a category. */
+/** One way a wish can be satisfied: a tag, a food or a word. */
 export const FilterMatch = z
   .object({
     tag: z.string().max(60).optional(),
     ingredient: z.string().min(2).max(40).optional(),
     text: z.string().min(2).max(60).optional(),
-    category: z.string().max(60).optional(),
   })
   .strict()
   // An empty leaf matches nothing, and a "not" around it would match the whole
   // library. A leaf must name one place a word can sit.
   .refine(
-    (leaf) => Boolean(leaf.tag || leaf.ingredient || leaf.text || leaf.category),
-    "ein Blatt braucht tag, ingredient, text oder category",
+    (leaf) => Boolean(leaf.tag || leaf.ingredient || leaf.text),
+    "ein Blatt braucht tag, ingredient oder text",
   );
 export type FilterMatch = z.infer<typeof FilterMatch>;
 
@@ -455,7 +443,6 @@ export const FilterDsl = z
     tagsAll: z.array(z.string()).max(20).default([]),
     tagsAny: z.array(z.string()).max(20).default([]),
     tagsNone: z.array(z.string()).max(20).default([]),
-    categories: z.array(z.string()).max(20).default([]),
     ratings: z
       .array(
         z.object({

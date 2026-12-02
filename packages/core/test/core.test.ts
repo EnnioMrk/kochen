@@ -198,7 +198,7 @@ describe("diff", () => {
 
 describe("filter", () => {
   const base = {
-    tagsAll: [], tagsAny: [], tagsNone: [], categories: [], ratings: [], cookedBy: [],
+    tagsAll: [], tagsAny: [], tagsNone: [], ratings: [], cookedBy: [],
     neverCookedBy: [], cookedBeforeDays: null, authors: [], ingredients: [],
     ingredientsExclude: [], text: [], maxMinutes: null, similarTo: null, logic: null,
     owner: "all" as const, sort: "newest" as const,
@@ -208,7 +208,6 @@ describe("filter", () => {
     friendIds: ["friend-id"],
     persons: { me: "me-id", Anna: "friend-id" },
     knownTags: ["vegetarisch"],
-    knownCategories: ["Wochenende"],
   };
 
   it("compiles tags, persons and sort to parameters", () => {
@@ -216,7 +215,6 @@ describe("filter", () => {
       {
         ...base,
         tagsAll: ["vegetarisch"],
-        categories: ["Wochenende"],
         ratings: [{ person: "Anna", min: 4 }],
         cookedBy: ["me"],
         owner: "friends",
@@ -230,12 +228,11 @@ describe("filter", () => {
     expect(params).toContain("friend-id");
   });
 
-  it("rejects an unknown person, tag or category", () => {
+  it("rejects an unknown person or tag", () => {
     expect(() => compileFilter({ ...base, ratings: [{ person: "Fremd", min: 4 }] }, ctx)).toThrow(
       FilterValidationError,
     );
     expect(() => compileFilter({ ...base, tagsAll: ["gibt-es-nicht"] }, ctx)).toThrow();
-    expect(() => compileFilter({ ...base, categories: ["Urlaub"] }, ctx)).toThrow();
   });
 
   it("never returns a private recipe of another person", () => {

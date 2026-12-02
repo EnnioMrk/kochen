@@ -52,19 +52,9 @@ ai.post("/suggest-tags", async (c) => {
   const { row, access } = await requireVisible(user.id, input.recipeId, linkToken(c));
   if (!access.edit) throw notFound();
   const sql = db();
-  const [detail, tagRows, categoryRows] = await Promise.all([
+  const [detail, tagRows] = await Promise.all([
     (await import("../repo")).detailFor(row, access, user.id),
     sql<{ label: string }[]>`select label from tags order by created_at desc limit 200`,
-    sql<{ name: string }[]>`
-      select c.name from categories c
-      where c.owner_id = ${user.id}
-         or exists (
-           select 1 from friendships f where f.status = 'accepted'
-             and f.user_low = least(${user.id}::uuid, c.owner_id)
-             and f.user_high = greatest(${user.id}::uuid, c.owner_id)
-         )
-      order by c.name limit 100
-    `,
   ]);
   const existingTags = tagRows.map((tag) => tag.label);
   const result = await aiCall((provider) =>
@@ -76,7 +66,6 @@ ai.post("/suggest-tags", async (c) => {
         steps: detail.steps,
       },
       existingTags,
-      categories: categoryRows.map((category) => category.name),
     }),
     "tags",
   );
@@ -87,6 +76,5 @@ ai.post("/suggest-tags", async (c) => {
       usage: 0,
     })),
     newTags: suggestTagsFor(result.newTags, detail.ingredients.map((item) => item.name)),
-    category: result.category,
   });
 });

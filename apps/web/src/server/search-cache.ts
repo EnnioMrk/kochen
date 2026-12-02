@@ -67,7 +67,7 @@ export type CachedResult<T> = { value: T };
 
 const wishCache = new TtlCache<ParsedWish>(SEARCH_TTL_MS, 500);
 const resultCache = new TtlCache<CachedResult<unknown>>(SEARCH_TTL_MS, 500);
-/** Tags, categories, friends and ingredient words: cheap to read, slow to gather. */
+/** Tags, friends and ingredient words: cheap to read, slow to gather. */
 const worldCache = new TtlCache<unknown>(60_000, 500);
 
 /** Every recipe write raises this, so stale results stop matching. */
