@@ -411,7 +411,10 @@ export type JsonLdRecipe = {
 
 /**
  * Read the first schema.org Recipe node. Most recipe sites carry the full
- * recipe here, which is exact and free (no model call).
+ * recipe here, which is exact and free (no extraction call).
+ *
+ * The node names no tag: keywords, category and cuisine describe the page, not
+ * the dish. The job names the tags with the model, as it does for a video.
  */
 export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe | null {
   let dom: JSDOM;
