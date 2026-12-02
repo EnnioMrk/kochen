@@ -1,4 +1,5 @@
 import type { FilterDsl, FilterNode } from "@rezeptor/contracts";
+import { visibleRecipeSql } from "./visibility";
 
 /** A tree deeper than this, or larger, is not a wish any more. */
 const MAX_DEPTH = 5;
@@ -20,8 +21,6 @@ export type FilterContext = {
   knownCategories: string[];
   /** The recipe the wish called similar, already resolved by the caller. */
   similarToId?: string | null;
-  /** Its own feature weight, so the similarity score lands between 0 and 1. */
-  similarityScale?: number | null;
 };
 
 export type CompiledFilter = {
@@ -74,37 +73,46 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = lower(${p(tag)}))`;
   const categoryCond = (category: string): string =>
     `exists (select 1 from recipe_categories rc join categories c on c.id = rc.category_id where rc.recipe_id = r.id and lower(c.name) = lower(${p(category)}))`;
-  // A word, not a fragment: "Ei" must not find "Eis", and "Nuss" must find
-  // "Nüsse". Both sides fold umlauts, and a long word may wear a plural ending.
+
+  // The SQL function and this file must build the same key: folded, single
+  // spaced, short plural ending removed. See migration 0012.
+  const foodKey = (column: string): string => `ingredient_key(${column})`;
+  const foodMatch = (food: string, compound: boolean): string => {
+    const key = ingredientKey(food);
+    // A word of four letters or more may sit inside a compound noun
+    // ("Zwiebel" in "Frühlingszwiebel") or wear a plural ending ("Nüsse").
+    if (compound && key.length >= 4) return `${foodKey("ri.name")} like ${p(`%${key}%`)}`;
+    if (key.length >= 5) return `${foodKey("ri.name")} like ${p(`%${key}%`)}`;
+    // A short word stays exact: "Ei" must not find "Eis".
+    return `${foodKey("ri.name")} ~ ${p(ingredientPattern(key))}`;
+  };
+  // A food is looked for in the ingredient lines. The tag list stays free of it.
   const ingredientCond = (food: string): string =>
-    `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id
-       and translate(lower(ri.name), 'äöüß', 'aous') ~ ${p(ingredientPattern(food))})`;
+    `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${foodMatch(food, false)})`;
+  // An avoidance may match a compound: "ohne Nüsse" must also drop Nussbutter.
+  const ingredientExcludeCond = (food: string): string =>
+    `not exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${foodMatch(food, true)})`;
   // Title and description only: the body of a long page must not match.
-  const textCond = (word: string): string =>
-    `(r.title ilike ${p(`%${word}%`)} or coalesce(r.description, '') ilike ${p(`%${word}%`)})`;
+  const textCond = (word: string): string => {
+    const pattern = p(`%${escapeLike(word)}%`);
+    return `(r.title ilike ${pattern} or r.description ilike ${pattern})`;
+  };
   const tagOverlap = (target: string): string =>
     `exists (select 1 from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(target)}::uuid)`;
   const ingredientOverlap = (target: string): string =>
-    `exists (select 1 from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(target)}::uuid)`;
+    `exists (select 1 from recipe_ingredients ri join recipe_ingredients ri2 on ${foodKey("ri2.name")} = ${foodKey("ri.name")} where ri.recipe_id = r.id and ri2.recipe_id = ${p(target)}::uuid)`;
 
   const where: string[] = ["r.deleted_at is null", "r.archived_at is null"];
+  // One visibility rule for the whole app. A stranger's friends-only recipe
+  // stays out, even when the wish names its title.
   const viewer = p(ctx.viewerId);
-  where.push(`(r.visibility <> 'private' or r.owner_id = ${viewer})`);
+  const friends = p(ctx.friendIds);
+  where.push(visibleRecipeSql("r", viewer, friends));
 
   if (dsl.owner === "me") {
-    where.push(`r.owner_id = ${p(ctx.viewerId)}`);
+    where.push(`r.owner_id = ${viewer}`);
   } else if (dsl.owner === "friends") {
-    if (ctx.friendIds.length === 0) {
-      where.push("false");
-    } else {
-      where.push(`r.owner_id = any(${p(ctx.friendIds)}::uuid[])`);
-    }
-  } else {
-    // All visible recipes: own, friends, and public-to-members recipes.
-    const friends = ctx.friendIds.length > 0
-      ? `r.owner_id = any(${p(ctx.friendIds)}::uuid[])`
-      : "false";
-    where.push(`(r.owner_id = ${p(ctx.viewerId)} or ${friends} or r.visibility = 'members')`);
+    where.push(`r.owner_id = any(${friends}::uuid[])`);
   }
 
   for (const tag of dsl.tagsAll) {
@@ -139,12 +147,11 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     where.push(`r.owner_id = any(${p(ids)}::uuid[])`);
   }
 
-  // A food is looked for in the ingredient lines. The tag list stays free of it.
   for (const ingredient of dsl.ingredients) {
     where.push(ingredientCond(ingredient));
   }
   for (const ingredient of dsl.ingredientsExclude) {
-    where.push(`not ${ingredientCond(ingredient)}`);
+    where.push(ingredientExcludeCond(ingredient));
   }
   for (const word of dsl.text) {
     where.push(textCond(word));
@@ -161,9 +168,8 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   }
   if (dsl.cookedBeforeDays !== null) {
     // Cooked at some point, and that point is at least this far back.
-    const viewerAgain = p(ctx.viewerId);
     where.push(
-      `coalesce((select max(ce.cooked_at) from cook_events ce where ce.recipe_id = r.id and ce.user_id = ${viewerAgain}::uuid), null) <= now() - make_interval(days => ${p(dsl.cookedBeforeDays)})`,
+      `coalesce((select max(ce.cooked_at) from cook_events ce where ce.recipe_id = r.id and ce.user_id = ${viewer}::uuid), null) <= now() - make_interval(days => ${p(dsl.cookedBeforeDays)})`,
     );
   }
   if (dsl.maxMinutes !== null) {
@@ -204,27 +210,31 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   if (dsl.logic) where.push(nodeSql(dsl.logic, 0));
 
   // A similar wish ranks by how much the recipe shares with the named one.
-  // The score is the share of the named recipe's features this one repeats:
-  // shared tags (weight 3) plus shared ingredients, divided by its own total.
-  const similarScale = Math.max(1, ctx.similarityScale ?? 1);
-  const similarScore =
-    dsl.similarTo && ctx.similarToId
-      ? `least(1.0, ((select count(*) from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(ctx.similarToId)}::uuid) * 3
-          + (select count(*) from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(ctx.similarToId)}::uuid))::numeric / ${p(similarScale)}::numeric)`
-      : null;
-  const similarOrder = similarScore ? `${similarScore} desc` : null;
+  // Tags count by their fit (recipe_tags.weight), ingredients once each, and
+  // the total is measured against the named recipe's own features. Repeating
+  // one ingredient cannot reach 100 percent.
+  let similarScore: string | null = null;
+  if (dsl.similarTo && ctx.similarToId) {
+    const target = p(ctx.similarToId);
+    const sharedTags = `(select coalesce(sum(rt.weight * rt2.weight), 0) from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${target}::uuid)`;
+    const sharedFoods = `(select count(distinct ${foodKey("ri.name")}) from recipe_ingredients ri join recipe_ingredients ri2 on ${foodKey("ri2.name")} = ${foodKey("ri.name")} where ri.recipe_id = r.id and ri2.recipe_id = ${target}::uuid)`;
+    const targetWeight = `(3 * (select coalesce(sum(rt2.weight), 0) from recipe_tags rt2 where rt2.recipe_id = ${target}::uuid) + (select count(distinct ${foodKey("ri2.name")}) from recipe_ingredients ri2 where ri2.recipe_id = ${target}::uuid))`;
+    similarScore = `least(1.0, (3 * ${sharedTags} + ${sharedFoods}) / greatest(1, ${targetWeight}))`;
+  }
 
-  const sort =
-    similarOrder
-      ? `${similarOrder}, ${dsl.sort === "newest" ? "r.created_at desc" : dsl.sort === "title" ? "r.title asc, r.created_at desc" : `((coalesce((select sum(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) + 12) / (coalesce((select count(*) from ratings ra where ra.recipe_id = r.id), 0) + 3)) desc, r.created_at desc`}`
-      :
+  // The viewer's own rating chain comes first; without one, the community
+  // average with a prior of three votes at four stars.
+  const community = `((coalesce((select sum(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) + 12) / (coalesce((select count(*) from ratings ra where ra.recipe_id = r.id), 0) + 3))`;
+  const ratingExpr = `coalesce(rating_chain(r.id, ${viewer}), ${community})`;
+  // r.id ends every order: bulk imports share created_at, and a page that
+  // asks for more must not see the same recipe twice.
+  const plainSort =
     dsl.sort === "newest"
-      ? "r.created_at desc"
+      ? "r.created_at desc, r.id desc"
       : dsl.sort === "title"
-        ? "r.title asc, r.created_at desc"
-        : // A prior of 3 votes at 4 stars: one 5-star does not beat twenty 4.8s.
-          `((coalesce((select sum(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) + 12)
-             / (coalesce((select count(*) from ratings ra where ra.recipe_id = r.id), 0) + 3)) desc, r.created_at desc`;
+        ? "r.title asc, r.id asc"
+        : `${ratingExpr} desc, r.created_at desc, r.id desc`;
+  const sort = similarScore ? `${similarScore} desc, ${plainSort}` : plainSort;
 
   const whereSql = where.join(" and ");
   return {
@@ -232,7 +242,7 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     params,
     whereSql,
     orderBy: sort,
-    scoreSql: similarOrder ? similarScore : null,
+    scoreSql: similarScore,
   };
 }
 
@@ -308,10 +318,14 @@ export function validateFilter(dsl: FilterDsl, ctx: FilterContext): FilterProble
 /**
  * The last resort: drop every leaf the viewer's world does not know, and any
  * person that cannot be resolved, so one bad word cannot kill a good wish.
+ * `dropped` collects a plain label per removed value, so the page can say it.
  */
-export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext): FilterDsl {
+export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext, dropped?: string[]): FilterDsl {
   const knownTags = new Set(ctx.knownTags.map((tag) => tag.toLowerCase()));
   const knownCategories = new Set(ctx.knownCategories.map((category) => category.toLowerCase()));
+  const note = (label: string) => {
+    dropped?.push(label);
+  };
   const prune = (node: FilterNode): FilterNode | null => {
     if ("not" in node) {
       const child = prune(node.not);
@@ -329,8 +343,14 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext): FilterDsl {
       return children.length === 1 ? (children[0] as FilterNode) : { or: children };
     }
     const clean: FilterNode = { ...node };
-    if (clean.tag && !knownTags.has(clean.tag.toLowerCase())) delete clean.tag;
-    if (clean.category && !knownCategories.has(clean.category.toLowerCase())) delete clean.category;
+    if (clean.tag && !knownTags.has(clean.tag.toLowerCase())) {
+      note(`Tag „${clean.tag}“`);
+      delete clean.tag;
+    }
+    if (clean.category && !knownCategories.has(clean.category.toLowerCase())) {
+      note(`Kategorie „${clean.category}“`);
+      delete clean.category;
+    }
     return clean.tag || clean.category || clean.ingredient || clean.text ? clean : null;
   };
   const inTree = prune;
@@ -338,19 +358,97 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext): FilterDsl {
     const key = name.toLowerCase();
     return key === "me" || key === "ich" || Object.keys(ctx.persons).some((person) => person.toLowerCase() === key);
   };
+  const person = (name: string): boolean => {
+    const ok = resolve(name);
+    if (!ok) note(`Person „${name}“`);
+    return ok;
+  };
+  const keepTags = (list: string[]): string[] =>
+    list.filter((name) => {
+      if (knownTags.has(name.toLowerCase())) return true;
+      note(`Tag „${name}“`);
+      return false;
+    });
+  const keepCategories = (list: string[]): string[] =>
+    list.filter((name) => {
+      if (knownCategories.has(name.toLowerCase())) return true;
+      note(`Kategorie „${name}“`);
+      return false;
+    });
+  const similarTo = ctx.similarToId ? dsl.similarTo : null;
+  if (dsl.similarTo && !similarTo) note(`Rezept „${dsl.similarTo}“`);
   return {
     ...dsl,
-    tagsAll: dsl.tagsAll.filter((name) => knownTags.has(name.toLowerCase())),
-    tagsAny: dsl.tagsAny.filter((name) => knownTags.has(name.toLowerCase())),
-    tagsNone: dsl.tagsNone.filter((name) => knownTags.has(name.toLowerCase())),
-    categories: dsl.categories.filter((name) => knownCategories.has(name.toLowerCase())),
-    ratings: dsl.ratings.filter((rating) => resolve(rating.person)),
-    cookedBy: dsl.cookedBy.filter(resolve),
-    neverCookedBy: dsl.neverCookedBy.filter(resolve),
-    authors: dsl.authors.filter(resolve),
-    similarTo: ctx.similarToId ? dsl.similarTo : null,
+    tagsAll: keepTags(dsl.tagsAll),
+    tagsAny: keepTags(dsl.tagsAny),
+    tagsNone: keepTags(dsl.tagsNone),
+    categories: keepCategories(dsl.categories),
+    ratings: dsl.ratings.filter((rating) => person(rating.person)),
+    cookedBy: dsl.cookedBy.filter(person),
+    neverCookedBy: dsl.neverCookedBy.filter(person),
+    authors: dsl.authors.filter(person),
+    similarTo,
     logic: dsl.logic ? inTree(dsl.logic) : null,
   };
+}
+
+export type RelaxVariant = { id: string; label: string; filter: FilterDsl };
+
+/**
+ * The ways to widen a wish that found nothing: one condition less, each. The
+ * route counts them and shows the ones that help, so a user sees which
+ * condition blocks the result instead of guessing.
+ */
+export function relaxVariants(dsl: FilterDsl, max = 8): RelaxVariant[] {
+  const out: RelaxVariant[] = [];
+  const add = (id: string, label: string, filter: FilterDsl) => {
+    if (out.length < max) out.push({ id, label, filter });
+  };
+  if (dsl.maxMinutes !== null) add("minutes", `Höchstens ${dsl.maxMinutes} Minuten`, { ...dsl, maxMinutes: null });
+  for (const tag of dsl.tagsAll) {
+    add(`tag:${tag}`, `Tag „${tag}“`, { ...dsl, tagsAll: dsl.tagsAll.filter((t) => t !== tag) });
+  }
+  for (const ingredient of dsl.ingredients) {
+    add(`ingredient:${ingredient}`, `Zutat „${ingredient}“`, {
+      ...dsl,
+      ingredients: dsl.ingredients.filter((item) => item !== ingredient),
+    });
+  }
+  for (const ingredient of dsl.ingredientsExclude) {
+    add(`without:${ingredient}`, `ohne „${ingredient}“`, {
+      ...dsl,
+      ingredientsExclude: dsl.ingredientsExclude.filter((item) => item !== ingredient),
+    });
+  }
+  for (const word of dsl.text) {
+    add(`text:${word}`, `Wort „${word}“`, { ...dsl, text: dsl.text.filter((item) => item !== word) });
+  }
+  if (dsl.tagsAny.length > 0) add("tagsAny", `einer der Tags ${dsl.tagsAny.map((t) => `„${t}“`).join(", ")}`, { ...dsl, tagsAny: [] });
+  for (const category of dsl.categories) {
+    add(`category:${category}`, `Kategorie „${category}“`, {
+      ...dsl,
+      categories: dsl.categories.filter((item) => item !== category),
+    });
+  }
+  for (const rating of dsl.ratings) {
+    add(`rating:${rating.person}`, `Bewertung von ${rating.person} ab ${rating.min}`, {
+      ...dsl,
+      ratings: dsl.ratings.filter((item) => item !== rating),
+    });
+  }
+  for (const person of dsl.neverCookedBy) {
+    add(`never:${person}`, `noch nie gekocht von ${person}`, {
+      ...dsl,
+      neverCookedBy: dsl.neverCookedBy.filter((item) => item !== person),
+    });
+  }
+  if (dsl.cookedBeforeDays !== null) add("cooked", `zuletzt gekocht vor ${dsl.cookedBeforeDays} Tagen`, { ...dsl, cookedBeforeDays: null });
+  for (const author of dsl.authors) {
+    add(`author:${author}`, `Rezept von ${author}`, { ...dsl, authors: dsl.authors.filter((item) => item !== author) });
+  }
+  if (dsl.logic) add("logic", "die verschachtelte Bedingung", { ...dsl, logic: null });
+  if (dsl.owner !== "all") add("owner", dsl.owner === "me" ? "nur meine Rezepte" : "nur von Freunden", { ...dsl, owner: "all" });
+  return out;
 }
 
 /** Fold one word the way the SQL side does: umlauts lose their dots, ß becomes s. */
@@ -367,16 +465,34 @@ export function foldFood(word: string): string {
 }
 
 /**
- * The pattern one food word becomes: at a word start, with a short plural
- * ending allowed after a word of four letters or more. "Ei" stays "ei" and
- * cannot match "Eis"; "Nuss" matches "Nüsse" (folded to "nusse").
+ * The key the SQL function `ingredient_key` builds. Two lines that mean the
+ * same food meet on one key: "Nüsse" and "Nuss", "Zwiebeln" and "Zwiebel".
+ * The SQL side must stay identical: migration 0012.
+ */
+export function ingredientKey(word: string): string {
+  const folded = foldFood(word);
+  if (folded.length >= 6) return folded.replace(/(en|er|es|e|n|s)$/, "");
+  if (folded.length >= 4) return folded.replace(/(en|er|es|e)$/, "");
+  return folded;
+}
+
+/**
+ * The pattern one short food word becomes: a whole word, so "Ei" cannot match
+ * "Eis". A long word uses LIKE on the key and may sit inside a compound.
  */
 export function ingredientPattern(word: string): string {
-  const folded = foldFood(word);
-  if (!folded) return "(?!)";
-  const escaped = folded.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = escaped.length >= 4 ? `${escaped}(e|en|er|es|se|sen|n|s)?` : escaped;
-  return `(^|[^a-z0-9])${body}($|[^a-z0-9])`;
+  const key = ingredientKey(word);
+  if (!key) return "(?!)";
+  return `(^|[^a-z0-9])${escapeRegex(key)}($|[^a-z0-9])`;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** A wildcard in the wish is a letter, not a pattern. */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
 }
 
 /** Kept for the tests that compare a word with an ingredient line. */
@@ -384,13 +500,43 @@ export function ingredientStem(word: string): string {
   return foldFood(word);
 }
 
-/** The model may only name persons the viewer can rate: self and friends. */
+/**
+ * The model may only name persons the viewer can rate: self and friends. A
+ * friend whose name matches the viewer or another friend gets a numbered
+ * label, so the two do not collapse into one person.
+ */
 export function personTokens(viewer: { id: string; name: string }, friends: Array<{ id: string; name: string }>): Record<string, string> {
   const out: Record<string, string> = { me: viewer.id, ich: viewer.id, self: viewer.id };
+  const take = (label: string, id: string) => {
+    out[label] = id;
+    out[label.toLowerCase()] = id;
+  };
+  take(viewer.name, viewer.id);
+  const counts = new Map<string, number>();
+  for (const friend of friends) counts.set(friend.name, (counts.get(friend.name) ?? 0) + 1);
+  const seen = new Map<string, number>();
   for (const friend of friends) {
-    out[friend.id] = friend.id;
-    out[friend.name] = friend.id;
-    out[friend.name.toLowerCase()] = friend.id;
+    // The viewer keeps their own name. A friend with that name gets a label.
+    if (out[friend.name] === undefined && out[friend.name.toLowerCase()] === undefined && (counts.get(friend.name) ?? 0) === 1) {
+      take(friend.name, friend.id);
+      continue;
+    }
+    const index = (seen.get(friend.name) ?? 0) + 1;
+    seen.set(friend.name, index);
+    take(`${friend.name} (${index})`, friend.id);
   }
   return out;
+}
+
+/** The labels the model may use, one per person, in their own spelling. */
+export function personLabels(persons: Record<string, string>): string[] {
+  const self = persons["me"];
+  const byId = new Map<string, string>();
+  for (const [label, id] of Object.entries(persons)) {
+    if (label === "me" || label === "ich" || label === "self" || id === self) continue;
+    const kept = byId.get(id);
+    // Prefer the spelling with capitals over its lowercase twin.
+    if (!kept || (kept === kept.toLowerCase() && label !== label.toLowerCase())) byId.set(id, label);
+  }
+  return ["me", ...byId.values()];
 }

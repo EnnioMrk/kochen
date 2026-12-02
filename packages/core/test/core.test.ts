@@ -16,7 +16,18 @@ import {
 import { buildShoppingList } from "../src/shopping";
 import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
-import { compileFilter, FilterValidationError, ingredientPattern, personTokens, pruneUnknown, validateFilter } from "../src/filter";
+import {
+  compileFilter,
+  escapeLike,
+  FilterValidationError,
+  ingredientKey,
+  ingredientPattern,
+  personLabels,
+  personTokens,
+  pruneUnknown,
+  relaxVariants,
+  validateFilter,
+} from "../src/filter";
 import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
@@ -232,7 +243,11 @@ describe("filter", () => {
       { ...base, sort: "title" },
       ctx,
     );
-    expect(sql).toContain("r.visibility <> 'private'");
+    // Own recipes, members-only recipes, and a friend's non-private recipe.
+    // A stranger's friends-only recipe stays out.
+    expect(sql).toContain("r.owner_id = $1");
+    expect(sql).toContain("r.visibility = 'members'");
+    expect(sql).toContain("(r.visibility = 'friends' and r.owner_id = any($2::uuid[]))");
   });
 
   it("reads a recipe from a person as their own recipe, not one they cooked", () => {
@@ -256,17 +271,29 @@ describe("filter", () => {
     expect(params.some((value) => typeof value === "string" && value.includes("pfirsich"))).toBe(true);
   });
 
-  it("keeps a short food exact and lets a long one wear a plural ending", () => {
+  it("keeps a short food exact and folds a long one to one key", () => {
     expect(ingredientPattern("Ei")).toContain("(^|[^a-z0-9])ei($|[^a-z0-9])");
     expect(ingredientPattern("Eis")).toContain("(^|[^a-z0-9])eis($|[^a-z0-9])");
-    expect(ingredientPattern("Nüsse")).toContain("nusse(e|en|er|es|se|sen|n|s)?");
-    expect(ingredientPattern("Pfirsiche")).toContain("pfirsiche");
+    // "Nüsse" and "Nuss" meet on one key, "Zwiebeln" and "Zwiebel" too.
+    expect(ingredientKey("Nüsse")).toBe("nuss");
+    expect(ingredientKey("Nuss")).toBe("nuss");
+    expect(ingredientKey("Zwiebeln")).toBe("zwiebel");
+    expect(ingredientKey("Pfirsiche")).toBe("pfirsich");
+    expect(ingredientKey("Reis")).toBe("reis");
+  });
+
+  it("lets a long food sit inside a compound name", () => {
+    const { sql, params } = compileFilter({ ...base, ingredients: ["Zwiebel"] }, ctx);
+    expect(sql).toContain("ingredient_key(ri.name) like");
+    expect(params.some((value) => typeof value === "string" && value.includes("zwiebel"))).toBe(true);
   });
 
   it("reads a food avoidance as a not-exists", () => {
     const { sql, params } = compileFilter({ ...base, ingredientsExclude: ["Nüsse"] }, ctx);
     expect(sql).toContain("not exists (select 1 from recipe_ingredients");
-    expect(params.some((value) => typeof value === "string" && value.includes("nusse"))).toBe(true);
+    expect(sql).toContain("ingredient_key(ri.name) like");
+    // A compound counts: "ohne Nüsse" must also drop Haselnüsse and Nussbutter.
+    expect(params.some((value) => typeof value === "string" && value.includes("%nuss%"))).toBe(true);
   });
 
   it("keeps an excluded tag out of the result", () => {
@@ -346,8 +373,8 @@ describe("filter", () => {
     );
     expect(sql).toContain("r.id <> ");
     expect(sql).toContain("recipe_ingredients");
-    expect(sql).toContain("order by least(1.0, ((select count(*) from recipe_tags");
-    expect(scoreSql).toContain("select count(*) from recipe_tags");
+    expect(sql).toContain("order by least(1.0, (3 * (select coalesce(sum(rt.weight * rt2.weight)");
+    expect(scoreSql).toContain("count(distinct ingredient_key(ri.name))");
   });
 
   it("refuses an empty leaf instead of matching silently", () => {
@@ -389,17 +416,77 @@ describe("filter", () => {
     expect(pruned.logic).toBeNull();
   });
 
-  it("scales the similarity score to a share of the named recipe", () => {
-    const { scoreSql, params } = compileFilter(
+  it("does not let one repeated ingredient reach a full score", () => {
+    const { scoreSql } = compileFilter(
       { ...base, similarTo: "Omas Kuchen" },
-      { ...ctx, similarToId: "target-id", similarityScale: 8 },
+      { ...ctx, similarToId: "target-id" },
     );
+    // The numerator counts each shared ingredient once and the denominator is
+    // the named recipe's own weight, both in SQL.
+    expect(scoreSql).toContain("count(distinct ingredient_key(ri.name))");
+    expect(scoreSql).toContain("greatest(1, (3 * (select coalesce(sum(rt2.weight)");
     expect(scoreSql).toContain("least(1.0,");
-    expect(params).toContain(8);
+  });
+
+  it("orders by the viewer's rating chain and ends every sort on the id", () => {
+    const { orderBy } = compileFilter({ ...base, sort: "rating_desc" }, ctx);
+    expect(orderBy).toContain("rating_chain(r.id, $1)");
+    expect(orderBy.endsWith("r.id desc")).toBe(true);
+    expect(compileFilter({ ...base, sort: "newest" }, ctx).orderBy).toBe("r.created_at desc, r.id desc");
+    expect(compileFilter({ ...base, sort: "title" }, ctx).orderBy).toBe("r.title asc, r.id asc");
+  });
+
+  it("treats a wildcard in a word as a letter", () => {
+    expect(escapeLike("50%")).toBe("50\\%");
+    const { params } = compileFilter({ ...base, text: ["50%"] }, ctx);
+    expect(params).toContain("%50\\%%");
   });
 
   it("maps German person tokens", () => {
     expect(personTokens({ id: "a", name: "Ich" }, [{ id: "b", name: "Anna" }]).Anna).toBe("b");
+  });
+
+  it("keeps two friends with one name apart", () => {
+    const tokens = personTokens(
+      { id: "a", name: "Ich" },
+      [{ id: "b", name: "Anna" }, { id: "c", name: "Anna" }],
+    );
+    expect(tokens["Anna"]).toBeUndefined();
+    expect(tokens["Anna (1)"]).toBe("b");
+    expect(tokens["Anna (2)"]).toBe("c");
+    // The model sees one label per person, never the lowercase twin.
+    expect(personLabels(tokens).sort()).toEqual(["Anna (1)", "Anna (2)", "me"]);
+  });
+
+  it("gives the viewer their own name, not the friend who shares it", () => {
+    const tokens = personTokens({ id: "a", name: "Anna" }, [{ id: "b", name: "Anna" }]);
+    expect(tokens["Anna"]).toBe("a");
+    expect(tokens["Anna (1)"]).toBe("b");
+  });
+
+  it("reports the values it had to drop", () => {
+    const dropped: string[] = [];
+    pruneUnknown(
+      { ...base, tagsAll: ["gibt-es-nicht"], authors: ["Fremd"] },
+      ctx,
+      dropped,
+    );
+    expect(dropped).toContain("Tag „gibt-es-nicht“");
+    expect(dropped).toContain("Person „Fremd“");
+  });
+
+  it("offers one widening per condition", () => {
+    const variants = relaxVariants({
+      ...base,
+      tagsAll: ["vegetarisch"],
+      ingredients: ["Pfirsich"],
+      maxMinutes: 30,
+    });
+    const ids = variants.map((variant) => variant.id);
+    expect(ids).toContain("minutes");
+    expect(ids).toContain("tag:vegetarisch");
+    expect(ids).toContain("ingredient:Pfirsich");
+    expect(relaxVariants(base)).toHaveLength(0);
   });
 });
 

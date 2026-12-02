@@ -48,6 +48,16 @@ export function accessFor(viewer: Viewer, recipe: RecipeAccess): Access {
   };
 }
 
+/**
+ * The one SQL predicate for "this row is visible to this viewer". Search, the
+ * similar-recipe lookup and every count must use it, so a new route cannot
+ * invent a weaker rule. Placeholders are given by the caller: the compiler
+ * passes its own parameter numbers, a route passes $1 and $2.
+ */
+export function visibleRecipeSql(alias: string, viewerParam: string, friendsParam: string): string {
+  return `(${alias}.owner_id = ${viewerParam} or ${alias}.visibility = 'members' or (${alias}.visibility = 'friends' and ${alias}.owner_id = any(${friendsParam}::uuid[])))`;
+}
+
 /** A private link is scoped to one recipe and never grants writes. */
 export function linkGrants(recipe: RecipeAccess): boolean {
   return recipe.visibility !== "private" && !recipe.deletedAt;

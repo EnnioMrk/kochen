@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import type { FilterDsl, SearchResult } from "@rezeptor/contracts";
-import { AlertTriangle, Search, Sparkles } from "lucide-react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { Category, FilterDsl, SearchResult, Tag } from "@rezeptor/contracts";
+import { AlertTriangle, Plus, Search, Sparkles, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import {
   Badge,
@@ -15,8 +15,7 @@ import {
 } from "../components/ui";
 import { RecipeRow } from "../components/social/RecipeRow";
 import { plural } from "../lib/utils";
-
-const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+import { decodeFilter, encodeFilter, searchChips } from "../lib/searchFilter";
 
 const EXAMPLES = [
   "Schnelle vegetarische Gerichte unter 30 Minuten",
@@ -24,72 +23,18 @@ const EXAMPLES = [
   "Was ich noch nie gekocht habe",
 ];
 
-function personLabel(person: string): string {
-  return person === "me" ? "ich" : person;
-}
-
-function ownerLabel(owner: FilterDsl["owner"]): string {
-  if (owner === "me") return "nur meine Rezepte";
-  if (owner === "friends") return "nur von Freunden";
-  return "alle sichtbaren Rezepte";
-}
-
-function sortLabel(sort: FilterDsl["sort"]): string {
-  if (sort === "newest") return "neueste zuerst";
-  if (sort === "title") return "Titel A–Z";
-  return "beste Bewertung zuerst";
-}
-
-type FilterNode = NonNullable<FilterDsl["logic"]>;
-
-function matchLabel(match: Extract<FilterNode, { tag?: string }>): string {
-  if ("tag" in match && match.tag) return `Tag „${match.tag}“`;
-  if ("ingredient" in match && match.ingredient) return `Zutat „${match.ingredient}“`;
-  if ("category" in match && match.category) return `Kategorie „${match.category}“`;
-  if ("text" in match && match.text) return `Wort „${match.text}“`;
-  return "";
-}
-
-/** The tree as a sentence: "X oder Y, und nicht Z". */
-function logicLabel(node: FilterNode): string {
-  if ("not" in node) return `nicht ${logicLabel(node.not)}`;
-  if ("and" in node) return node.and.map(logicLabel).join(" und ");
-  if ("or" in node) return node.or.map(logicLabel).join(" oder ");
-  return matchLabel(node);
-}
-
-function filterChips(filter: FilterDsl): string[] {
-  const chips: string[] = [];
-  for (const tag of filter.tagsAll) chips.push(`Tag: ${tag}`);
-  for (const tag of filter.tagsNone) chips.push(`Nicht: ${tag}`);
-  for (const author of filter.authors) chips.push(`Rezept von ${personLabel(author)}`);
-  for (const ingredient of filter.ingredients) chips.push(`Mit Zutat: ${ingredient}`);
-  for (const ingredient of filter.ingredientsExclude) chips.push(`Ohne Zutat: ${ingredient}`);
-  for (const word of filter.text) chips.push(`Im Titel: ${word}`);
-  if (filter.logic) chips.push(logicLabel(filter.logic));
-  for (const person of filter.neverCookedBy) chips.push(`Noch nie gekocht von ${personLabel(person)}`);
-  if (filter.cookedBeforeDays !== null) chips.push(`Zuletzt gekocht vor mindestens ${filter.cookedBeforeDays} Tagen`);
-  if (filter.maxMinutes !== null) chips.push(`Höchstens ${filter.maxMinutes} Minuten`);
-  if (filter.similarTo) chips.push(`Ähnlich wie „${filter.similarTo}“`);
-  for (const tag of filter.tagsAny) chips.push(`Tag (einer): ${tag}`);
-  for (const category of filter.categories) chips.push(`Kategorie: ${category}`);
-  for (const rating of filter.ratings) {
-    chips.push(`Bewertung von ${personLabel(rating.person)}: ab ${number.format(rating.min)} Sternen`);
-  }
-  for (const person of filter.cookedBy) chips.push(`Schon gekocht: ${personLabel(person)}`);
-  chips.push(ownerLabel(filter.owner));
-  chips.push(sortLabel(filter.sort));
-  return chips;
-}
-
 /** The score as a share of the named recipe's features: 0 to 100 percent. */
-function similarityNote(score: number | undefined): string | undefined {
+function similarityNote(score: number | undefined, shared: string[] | undefined): string | undefined {
   if (typeof score !== "number") return undefined;
-  return `Ähnlichkeit ${Math.round(score * 100)} %`;
+  const percent = `Ähnlichkeit ${Math.round(score * 100)} %`;
+  if (!shared || shared.length === 0) return percent;
+  return `${percent} · teilt ${shared.join(", ")}`;
 }
 
 function searchErrorText(error: unknown): string {
   if (error instanceof ApiError) {
+    // The server explains what it could not do. Show its words, not a default.
+    if (typeof error.detail === "string" && error.detail.length > 0) return error.detail;
     if (error.code === "ai_unavailable") {
       return "Die Suche ist gerade nicht verfügbar. Die KI antwortet nicht. Deine Eingabe bleibt erhalten.";
     }
@@ -115,32 +60,103 @@ function searchErrorText(error: unknown): string {
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
   const query = params.get("q")?.trim() ?? "";
+  const urlFilter = useMemo(() => decodeFilter(params.get("f")), [params]);
   const [text, setText] = useState(query);
+  const [adding, setAdding] = useState(false);
+  const adopted = useRef<string | null>(null);
 
   useEffect(() => {
     setText(query);
   }, [query]);
 
-  const search = useQuery({
-    queryKey: qk.search(query),
-    queryFn: ({ signal }) => api<SearchResult>("/api/search", { method: "POST", body: { query }, signal }),
-    enabled: query.length > 0,
+  const search = useInfiniteQuery({
+    queryKey: qk.search(urlFilter ? `f:${JSON.stringify(urlFilter)}` : `q:${query}`),
+    queryFn: ({ pageParam, signal }) =>
+      urlFilter
+        ? api<SearchResult>("/api/search/refine", {
+            method: "POST",
+            body: { filter: urlFilter, offset: pageParam },
+            signal,
+          })
+        : api<SearchResult>("/api/search", { method: "POST", body: { query, offset: pageParam }, signal }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.hasMore ? last.offset + last.recipes.length : undefined),
+    enabled: Boolean(urlFilter || query),
     retry: false,
     staleTime: 5 * 60_000,
+    // A chip edit sends a new filter; the old page stays visible until the
+    // new one arrives, so the list does not flash.
+    placeholderData: (previous) => previous,
   });
+
+  const pages = search.data?.pages ?? [];
+  const first = pages[0];
+  const recipes = pages.flatMap((page) => page.recipes);
+  const total = first?.total ?? 0;
+  const filter = first?.filter ?? urlFilter;
+  const chips = useMemo(() => (filter ? searchChips(filter) : []), [filter]);
+  const notes = first?.notes ?? [];
+  const relax = first?.relax ?? [];
+
+  // The server may prune a condition the viewer's world does not know. Adopt
+  // its filter, so the chips and the result agree.
+  useEffect(() => {
+    if (!first) return;
+    const canonical = encodeFilter(first.filter);
+    if (adopted.current === canonical) return;
+    if (params.get("f") === canonical) {
+      adopted.current = canonical;
+      return;
+    }
+    if (!params.get("f") || urlFilter) {
+      adopted.current = canonical;
+      setParams({ q: query, f: canonical }, { replace: true });
+    }
+  }, [first, params, query, setParams, urlFilter]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = text.trim();
     if (!next) return;
-    if (next === query) {
+    adopted.current = null;
+    if (next === query && !urlFilter) {
       if (search.isError) void search.refetch();
       return;
     }
     setParams({ q: next });
   };
 
-  const chips = useMemo(() => (search.data ? filterChips(search.data.filter) : []), [search.data]);
+  const refine = (next: FilterDsl) => {
+    setParams({ q: query, f: encodeFilter(next) });
+  };
+
+  const reset = () => {
+    adopted.current = null;
+    setParams(query ? { q: query } : {});
+  };
+
+  const tags = useQuery({
+    queryKey: qk.tags("search-scope"),
+    queryFn: () => api<Tag[]>("/api/tags?scope=all"),
+    enabled: adding,
+    staleTime: 10 * 60_000,
+  });
+  const categories = useQuery({
+    queryKey: qk.categories,
+    queryFn: () => api<Category[]>("/api/categories"),
+    enabled: adding,
+    staleTime: 10 * 60_000,
+  });
+
+  const addCondition = (kind: "tag" | "category", value: string) => {
+    if (!filter || !value) return;
+    setAdding(false);
+    refine(
+      kind === "tag"
+        ? { ...filter, tagsAll: [...new Set([...filter.tagsAll, value])] }
+        : { ...filter, categories: [...new Set([...filter.categories, value])] },
+    );
+  };
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -166,13 +182,14 @@ export function SearchPage() {
               event.preventDefault();
               const next = text.trim();
               if (!next) return;
+              adopted.current = null;
               if (next !== query) setParams({ q: next });
               else if (search.isError) void search.refetch();
             }}
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-ink-soft">{text.length} von 500 Zeichen</span>
-            <Button type="submit" loading={search.isFetching} disabled={!text.trim()}>
+            <Button type="submit" loading={search.isFetching && !search.isFetchingNextPage} disabled={!text.trim()}>
               <Search className="size-4" />
               Suchen
             </Button>
@@ -184,7 +201,7 @@ export function SearchPage() {
         </p>
       </Card>
 
-      {!query && (
+      {!query && !urlFilter && (
         <Card className="mt-5 p-5">
           <h2 className="text-lg">Noch keine Suche</h2>
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
@@ -197,6 +214,7 @@ export function SearchPage() {
                   type="button"
                   onClick={() => {
                     setText(example);
+                    adopted.current = null;
                     setParams({ q: example });
                   }}
                   className="rounded-full border border-line bg-surface px-3 py-1.5 text-sm text-ink-soft transition hover:border-ink/25 hover:text-ink"
@@ -209,8 +227,9 @@ export function SearchPage() {
         </Card>
       )}
 
-      {query && search.isPending && (
-        <Card className="mt-5 space-y-4 p-4">
+      {(query || urlFilter) && search.isPending && (
+        <Card className="mt-5 space-y-4 p-4" aria-busy="true">
+          <p className="text-sm text-ink-soft">Die Suche liest deinen Wunsch …</p>
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="flex items-center gap-3">
               <Skeleton className="size-14 shrink-0" />
@@ -223,41 +242,107 @@ export function SearchPage() {
         </Card>
       )}
 
-      {query && search.isError && (
+      {(query || urlFilter) && search.isError && (
         <div role="alert">
-        <Card className="mt-5 border-danger/30 bg-danger/5 p-4">
-          <p className="flex items-start gap-2 text-sm text-danger">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            {searchErrorText(search.error)}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => void search.refetch()}>
-              Erneut versuchen
-            </Button>
-            <span className="self-center text-xs text-ink-soft">Dein Text bleibt im Feld.</span>
-          </div>
-        </Card>
+          <Card className="mt-5 border-danger/30 bg-danger/5 p-4">
+            <p className="flex items-start gap-2 text-sm text-danger">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              {searchErrorText(search.error)}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => void search.refetch()}>
+                Erneut versuchen
+              </Button>
+              <span className="self-center text-xs text-ink-soft">Dein Text bleibt im Feld.</span>
+            </div>
+          </Card>
         </div>
       )}
 
-      {query && search.data && (
-        <div className="mt-5 space-y-3">
+      {first && (
+        <div className="mt-5 space-y-3" aria-busy={search.isFetching}>
           <div>
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
-              So wurde dein Wunsch gelesen
-            </h2>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
+                So wurde dein Wunsch gelesen
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAdding((open) => !open)}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-ink-soft transition hover:border-ink/25 hover:text-ink"
+              >
+                <Plus className="size-3.5" />
+                Bedingung
+              </button>
+            </div>
             <ul className="flex flex-wrap gap-1.5">
-              {chips.map((chip, index) => (
-                <li key={`${chip}-${index}`}>
-                  <Badge tone={index < 4 ? "brand" : "neutral"}>{chip}</Badge>
+              {chips.map((chip) => (
+                <li key={chip.id}>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface pl-2.5 pr-1 text-xs text-ink">
+                    {chip.label}
+                    {chip.remove && filter && (
+                      <button
+                        type="button"
+                        aria-label={`${chip.label} entfernen`}
+                        onClick={() => refine(chip.remove!)}
+                        className="rounded-full p-1 text-ink-soft transition hover:bg-ink/5 hover:text-ink"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
+            {adding && filter && (
+              <div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-line bg-paper-2 p-2">
+                <label className="flex-1 text-xs text-ink-soft">
+                  Tag
+                  <select
+                    className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+                    defaultValue=""
+                    onChange={(event) => addCondition("tag", event.target.value)}
+                  >
+                    <option value="">Tag wählen …</option>
+                    {(tags.data ?? [])
+                      .filter((tag) => !filter.tagsAll.includes(tag.slug))
+                      .slice(0, 80)
+                      .map((tag) => (
+                        <option key={tag.slug} value={tag.slug}>
+                          {tag.label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="flex-1 text-xs text-ink-soft">
+                  Kategorie
+                  <select
+                    className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+                    defaultValue=""
+                    onChange={(event) => addCondition("category", event.target.value)}
+                  >
+                    <option value="">Kategorie wählen …</option>
+                    {(categories.data ?? [])
+                      .filter((category) => !filter.categories.includes(category.name))
+                      .map((category) => (
+                        <option key={category.id} value={category.name}>
+                          {category.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <div className="flex items-end">
+                  <button type="button" onClick={reset} className="text-xs text-ink-soft underline">
+                    Filter zurücksetzen
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
-          {search.data.notes.length > 0 && (
+          {notes.length > 0 && (
             <ul className="space-y-1">
-              {search.data.notes.map((note) => (
+              {notes.map((note) => (
                 <li key={note} className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/[0.06] px-3 py-2 text-xs text-ink">
                   <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
                   {note}
@@ -266,30 +351,65 @@ export function SearchPage() {
             </ul>
           )}
 
+          {relax.length > 0 && (
+            <div className="rounded-xl border border-dashed border-gold/50 bg-gold/[0.06] px-3 py-3">
+              <p className="text-sm text-ink">
+                <span className="font-medium">Kein Treffer.</span> Eine Bedingung weniger würde helfen:
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {relax.map((option) => {
+                  const chip = chips.find((item) => item.id === option.id);
+                  if (!chip?.remove) return null;
+                  return (
+                    <li key={option.id}>
+                      <button
+                        type="button"
+                        onClick={() => refine(chip.remove!)}
+                        className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink transition hover:border-ink/25"
+                      >
+                        Ohne {option.label}: <span className="tabular-nums">{option.count}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
           <Card className="p-2 sm:p-3">
-            {search.data.recipes.length === 0 ? (
+            {recipes.length === 0 ? (
               <div className="p-2">
                 <EmptyState
                   title="Kein Rezept gefunden"
-                  body="Der Filter war gültig, aber kein Rezept passt. Formuliere den Wunsch anders."
+                  body="Der Filter war gültig, aber kein Rezept passt. Nimm eine Bedingung weg oder formuliere den Wunsch anders."
                 />
               </div>
             ) : (
               <>
                 <p aria-live="polite" className="px-2 pb-1 pt-2 text-sm text-ink-soft">
-                  {search.data.recipes.length >= 60
-                    ? `Erste 60 Rezepte`
-                    : `${search.data.recipes.length} ${plural(search.data.recipes.length, "Rezept", "Rezepte")}`} gefunden
+                  {total} {plural(total, "Rezept", "Rezepte")} gefunden
                 </p>
                 <div className="divide-y divide-line/60">
-                  {search.data.recipes.map((recipe) => (
+                  {recipes.map((recipe) => (
                     <RecipeRow
                       key={recipe.id}
                       recipe={recipe}
-                      note={similarityNote(search.data.similarity[recipe.id])}
+                      note={similarityNote(first.similarity[recipe.id], first.shared[recipe.id])}
                     />
                   ))}
                 </div>
+                {search.hasNextPage && (
+                  <div className="flex justify-center p-3">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={search.isFetchingNextPage}
+                      onClick={() => void search.fetchNextPage()}
+                    >
+                      Mehr laden
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </Card>

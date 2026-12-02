@@ -1,6 +1,7 @@
 import { RecipeInput, type RecipeInput as RecipeInputType } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { attachCategories, attachTags } from "./tags-lib";
+import { bumpSearchCache } from "./search-cache";
 import type { postgres } from "@rezeptor/db";
 
 type Tx = postgres.TransactionSql<Record<string, unknown>>;
@@ -42,7 +43,7 @@ export async function createRecipe(
   imageKeys: string[] = [],
 ): Promise<string> {
   const sql = db();
-  return sql.begin(async (tx) => {
+  const id = await sql.begin(async (tx) => {
     const rows = await tx<{ id: string }[]>`
       insert into recipes (owner_id, title, description, servings, baking_temperature, baking_time,
                            source_type, source_url, raw_text, transcript, original_lang, visibility)
@@ -65,6 +66,8 @@ export async function createRecipe(
     }
     return recipe.id;
   });
+  bumpSearchCache();
+  return id;
 }
 
 export { RecipeInput };

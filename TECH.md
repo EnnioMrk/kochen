@@ -575,15 +575,47 @@ Code compiles it to SQL.
   from the model.
 - The rating rule (own rating first, then the chain, never a foreign rating)
   is a SQL function from §5. The model only says *whose* rating and *which*
-  minimum.
+  minimum. The rating sort uses the same function, so filter and order agree.
 - `person` resolves to the viewer or a friend. A person outside that set is a
-  validation error, not a silent empty list.
+  validation error, not a silent empty list. Two friends with one name get a
+  numbered label, and the viewer keeps their own name.
+- One visibility predicate, `visibleRecipeSql`, serves the compiler, the
+  "similar to" lookup and every count. A stranger's friends-only recipe never
+  resolves, not even by title.
 - No keyword field. No fallback list. On failure: `503 ai_unavailable` and the
   German message. An empty valid result is a result, not an error.
-- The last filter is kept in the URL, so a reload and a shared tab work.
+- The last filter is kept in the URL (`f`), so a reload and a shared tab show
+  the same result and cost no model call.
+
+**Cost and editing.** Two caches live in the web process, both with a one-hour
+TTL: wish → filter, and filter → page. A recipe write clears both. A chip edit
+calls `/api/search/refine` with the filter and skips the model. The page asks
+for 24 rows and reads the total from `count(*) over()`, so "48 Treffer" and
+"Mehr laden" agree.
+
+**When nothing matches.** `relaxVariants` removes one condition at a time and
+the route counts each variant. The page shows the removals that would help, so
+a user sees which condition blocks the result instead of guessing.
+
+**Ingredients.** `ingredient_key` (migration 0012) folds a name once: umlauts
+lose their marks, a short plural ending goes. A word of five letters or more
+matches inside a compound, so "Zwiebel" finds "Frühlingszwiebel". An avoidance
+matches from four letters, so "ohne Nüsse" also drops Nussbutter. A short word
+stays exact, so "Ei" never finds "Eis". Title and description have trigram
+indexes on the raw column, because ILIKE cannot use an index on `lower(title)`.
+
+**Repairs.** The model gets the viewer's tags, categories, persons and 150
+ingredient words from the library. When validation fails, the problem list
+travels as its own block, not inside the 500-character wish. Two repairs, then
+`pruneUnknown` drops what the viewer's world does not know and reports it in
+`notes`.
+
+**Record.** Every search writes one `search_events` row: wish, filter, result
+count, repairs, latency. A week of these is the regression set.
 
 **Rejected:** SQL generation by the model; full-text fallback (the spec forbids
-it); a keyword box next to the AI field (the spec forbids it).
+it); a keyword box next to the AI field (the spec forbids it); a second model
+call for a chip edit.
 
 ## 11. Friends, profiles, links, comments
 

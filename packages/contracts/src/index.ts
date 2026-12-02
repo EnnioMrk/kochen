@@ -490,14 +490,40 @@ export const FilterDsl = z
   .strict();
 export type FilterDsl = z.infer<typeof FilterDsl>;
 
-export const SearchInput = z.object({ query: z.string().min(1).max(500) });
+export const SearchInput = z.object({
+  query: z.string().min(1).max(500),
+  offset: z.number().int().min(0).max(600).default(0),
+});
+
+/** The same search without a model call: the page edits a filter directly. */
+export const RefineInput = z.object({
+  filter: FilterDsl,
+  offset: z.number().int().min(0).max(600).default(0),
+});
+
+/** One condition whose removal would widen an empty result. */
+export const RelaxOption = z.object({
+  id: z.string(),
+  label: z.string(),
+  count: z.number().int(),
+});
+export type RelaxOption = z.infer<typeof RelaxOption>;
+
 export const SearchResult = z.object({
   filter: FilterDsl,
   recipes: z.array(RecipeSummary),
   /** How close each recipe is to the named one, keyed by recipe id. */
   similarity: z.record(z.number()).default({}),
+  /** The tags and ingredients a result shares with the named recipe. */
+  shared: z.record(z.array(z.string())).default({}),
   /** Plain sentences about what the search had to leave out. */
-  notes: z.array(z.string()).max(5).default([]),
+  notes: z.array(z.string()).max(6).default([]),
+  /** How many recipes the filter matches, not only this page. */
+  total: z.number().int().default(0),
+  offset: z.number().int().default(0),
+  hasMore: z.boolean().default(false),
+  /** Ways to widen the wish, filled only when nothing matched. */
+  relax: z.array(RelaxOption).default([]),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
 

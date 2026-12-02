@@ -40,18 +40,28 @@ export type SuggestInput = {
 /** One suggested tag: its genus and how well it fits the recipe, from 0 to 1. */
 export type TagSuggestion = { name: string; genus: TagGenus | null; confidence: number };
 
+/** The vocabulary the model may use, and the problems of its last answer. */
+export type FilterVocabulary = {
+  persons: string[];
+  tags: string[];
+  categories: string[];
+  /** Foods that really sit in the library, so the model does not guess. */
+  ingredients: string[];
+};
+
+export type ParseFilterInput = FilterVocabulary & {
+  query: string;
+  /** What was wrong with the last answer. The model repairs from this list. */
+  problems?: string[];
+};
+
 export interface AiProvider {
   readonly name: string;
   extractRecipe(input: ExtractionInput): Promise<ExtractionResult>;
   transcribe(input: { data: string; mime: string }): Promise<{ text: string; lang: string | null }>;
   answer(input: AnswerInput): Promise<{ answer: string; kind: AnswerKind }>;
   suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[]; category: string | null }>;
-  parseFilter(input: {
-    query: string;
-    persons: string[];
-    tags: string[];
-    categories: string[];
-  }): Promise<unknown>;
+  parseFilter(input: ParseFilterInput): Promise<unknown>;
 }
 
 export class AiUnavailableError extends Error {

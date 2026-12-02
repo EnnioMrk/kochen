@@ -25,6 +25,7 @@ import { createRecipe, bakingText, writeLines } from "../recipe-write";
 import { purgeExpiredRecipes, TRASH_RETENTION_DAYS } from "../trash";
 import type { AppEnv } from "../types";
 import { body, idParam, linkToken, query } from "../validate";
+import { bumpSearchCache } from "../search-cache";
 
 export const recipes = new Hono<AppEnv>();
 recipes.use("*", requireUser);
@@ -181,6 +182,7 @@ recipes.patch("/:id", async (c) => {
       await attachCategories(tx as never, id, patch.categoryIds, user.id);
     }
   });
+  bumpSearchCache();
   const fresh = await requireRecipeRow(id);
   return ok(c, await detailFor(fresh, access, user.id));
 });
@@ -191,6 +193,7 @@ recipes.post("/:id/archive", async (c) => {
   if (!access.edit) throw forbidden();
   const sql = db();
   await sql`update recipes set archived_at = now() where id = ${row.id}`;
+  bumpSearchCache();
   const fresh = await requireRecipeRow(row.id);
   return ok(c, await detailFor(fresh, access, user.id));
 });
@@ -201,6 +204,7 @@ recipes.post("/:id/restore", async (c) => {
   if (row.ownerId !== user.id) throw forbidden();
   const sql = db();
   await sql`update recipes set archived_at = null, deleted_at = null where id = ${row.id}`;
+  bumpSearchCache();
   const fresh = await requireRecipeRow(row.id);
   return ok(c, await detailFor(fresh, { view: true, comment: true, edit: true, share: true }, user.id));
 });
@@ -213,6 +217,7 @@ recipes.delete("/:id", async (c) => {
   // Soft delete. Variations stay readable and show the deleted original marker.
   // The recipe stays in the trash for TRASH_RETENTION_DAYS.
   await sql`update recipes set deleted_at = now(), archived_at = now() where id = ${row.id}`;
+  bumpSearchCache();
   return ok(c, { deleted: true });
 });
 
@@ -241,6 +246,7 @@ recipes.post("/:id/cook", async (c) => {
   const { row } = await requireVisible(user.id, idParam(c));
   const sql = db();
   await sql`insert into cook_events (user_id, recipe_id) values (${user.id}, ${row.id})`;
+  bumpSearchCache();
   const status = await sql<{ count: number; lastCookedAt: Date | null }[]>`
     select count(*)::int as count, max(cooked_at) as "lastCookedAt"
     from cook_events where user_id = ${user.id} and recipe_id = ${row.id}
@@ -277,6 +283,7 @@ recipes.post("/:id/rating", async (c) => {
     on conflict (user_id, recipe_id)
     do update set stars = excluded.stars, updated_at = now()
   `;
+  bumpSearchCache();
   const summary = await sql<{ avg: number | null; count: number }[]>`
     select avg(stars)::float8 as avg, count(*)::int as count from ratings where recipe_id = ${row.id}
   `;
