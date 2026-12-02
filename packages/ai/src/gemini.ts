@@ -1,4 +1,3 @@
-import { FilterDsl } from "@rezeptor/contracts";
 import { MIN_TAG_CONFIDENCE, TAG_GENERA, normalizeDraft, tagEntry } from "@rezeptor/core";
 import {
   AiExtractionError,
@@ -223,7 +222,7 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
     persons: string[];
     tags: string[];
     categories: string[];
-  }): Promise<FilterDsl> {
+  }): Promise<unknown> {
     const raw = await this.json<unknown>(
       this.textModel,
       FILTER_PROMPT,
@@ -239,9 +238,8 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
       ],
       15_000,
     );
-    const parsed = FilterDsl.safeParse(raw);
-    if (!parsed.success) throw new AiExtractionError("invalid_filter");
-    return parsed.data;
+    // The caller validates and repairs. A schema slip must reach it, not throw.
+    return raw;
   }
 }
 
@@ -411,7 +409,7 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
     persons: string[];
     tags: string[];
     categories: string[];
-  }): Promise<FilterDsl> {
+  }): Promise<unknown> {
     const raw = await this.json<unknown>(
       FILTER_PROMPT,
       [
@@ -422,8 +420,7 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
       ].join("\n"),
       30_000,
     );
-    const parsed = FilterDsl.safeParse(raw);
-    if (!parsed.success) throw new AiExtractionError("invalid_filter");
-    return parsed.data;
+    // The caller validates and repairs. A schema slip must reach it, not throw.
+    return raw;
   }
 }

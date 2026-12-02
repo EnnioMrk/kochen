@@ -16,7 +16,7 @@ import {
 import { buildShoppingList } from "../src/shopping";
 import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
-import { compileFilter, FilterValidationError, ingredientStem, personTokens, pruneUnknown, validateFilter } from "../src/filter";
+import { compileFilter, FilterValidationError, ingredientPattern, personTokens, pruneUnknown, validateFilter } from "../src/filter";
 import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
@@ -253,19 +253,20 @@ describe("filter", () => {
     expect(sql).toContain("from recipe_ingredients");
     expect(sql).not.toContain("recipe_tags");
     expect(sql).not.toContain("Pfirsich");
-    expect(params).toContain("%pfirsich%");
+    expect(params.some((value) => typeof value === "string" && value.includes("pfirsich"))).toBe(true);
   });
 
-  it("matches peach and peaches with one stem", () => {
-    expect(ingredientStem("Peaches")).toBe("peach");
-    expect(ingredientStem("Pfirsiche")).toBe("pfirsich");
-    expect(ingredientStem("Tomaten")).toBe("tomat");
+  it("keeps a short food exact and lets a long one wear a plural ending", () => {
+    expect(ingredientPattern("Ei")).toContain("(^|[^a-z0-9])ei($|[^a-z0-9])");
+    expect(ingredientPattern("Eis")).toContain("(^|[^a-z0-9])eis($|[^a-z0-9])");
+    expect(ingredientPattern("Nüsse")).toContain("nusse(e|en|er|es|se|sen|n|s)?");
+    expect(ingredientPattern("Pfirsiche")).toContain("pfirsiche");
   });
 
   it("reads a food avoidance as a not-exists", () => {
     const { sql, params } = compileFilter({ ...base, ingredientsExclude: ["Nüsse"] }, ctx);
     expect(sql).toContain("not exists (select 1 from recipe_ingredients");
-    expect(params).toContain("%nüss%");
+    expect(params.some((value) => typeof value === "string" && value.includes("nusse"))).toBe(true);
   });
 
   it("keeps an excluded tag out of the result", () => {

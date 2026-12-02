@@ -166,10 +166,19 @@ search.post("/", async (c) => {
     const select = recipeSelectWith(compiled.scoreSql ? `${compiled.scoreSql} as similarity` : "", true);
     const text = `${select} where ${compiled.whereSql} order by ${compiled.orderBy} limit 60`;
     // A heavy wish must not hold a database connection until the pool is empty.
-    const rows = await sql.begin(async (tx) => {
-      await tx`set local statement_timeout = '5000ms'`;
-      return tx.unsafe<(FlatRecipe & { similarity?: number })[]>(text, compiled.params);
-    });
+    let rows: (FlatRecipe & { similarity?: number })[];
+    try {
+      rows = await sql.begin(async (tx) => {
+        await tx`set local statement_timeout = '5000ms'`;
+        return tx.unsafe<(FlatRecipe & { similarity?: number })[]>(text, compiled.params);
+      });
+    } catch (error) {
+      // 57014 is the timeout. A wish too heavy to run is a limit, not a crash.
+      if ((error as { code?: string }).code === "57014") {
+        throw invalid("Der Wunsch ist zu aufwändig. Formuliere ihn bitte enger.");
+      }
+      throw error;
+    }
     const recipes = await toSummaries(rows.map(mapFlat), user.id);
     // The score tells the page how close a dish is to the named recipe.
     const similarity = Object.fromEntries(

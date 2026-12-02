@@ -1,4 +1,4 @@
-import { FilterDsl, type RecipeDetail } from "@rezeptor/contracts";
+import type { RecipeDetail } from "@rezeptor/contracts";
 import { TAG_GENERA, tagRulesText, type TagGenus } from "@rezeptor/core";
 
 export type ExtractionInput = {
@@ -51,7 +51,7 @@ export interface AiProvider {
     persons: string[];
     tags: string[];
     categories: string[];
-  }): Promise<FilterDsl>;
+  }): Promise<unknown>;
 }
 
 export class AiUnavailableError extends Error {

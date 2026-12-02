@@ -224,6 +224,7 @@ export function SearchPage() {
       )}
 
       {query && search.isError && (
+        <div role="alert">
         <Card className="mt-5 border-danger/30 bg-danger/5 p-4">
           <p className="flex items-start gap-2 text-sm text-danger">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -236,14 +237,15 @@ export function SearchPage() {
             <span className="self-center text-xs text-ink-soft">Dein Text bleibt im Feld.</span>
           </div>
         </Card>
+        </div>
       )}
 
       {query && search.data && (
         <div className="mt-5 space-y-3">
           <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
               So wurde dein Wunsch gelesen
-            </p>
+            </h2>
             <ul className="flex flex-wrap gap-1.5">
               {chips.map((chip, index) => (
                 <li key={`${chip}-${index}`}>
@@ -263,7 +265,7 @@ export function SearchPage() {
               </div>
             ) : (
               <>
-                <p className="px-2 pb-1 pt-2 text-sm text-ink-soft">
+                <p aria-live="polite" className="px-2 pb-1 pt-2 text-sm text-ink-soft">
                   {search.data.recipes.length >= 60
                     ? `Erste 60 Rezepte`
                     : `${search.data.recipes.length} ${plural(search.data.recipes.length, "Rezept", "Rezepte")}`} gefunden

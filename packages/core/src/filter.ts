@@ -74,8 +74,11 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = lower(${p(tag)}))`;
   const categoryCond = (category: string): string =>
     `exists (select 1 from recipe_categories rc join categories c on c.id = rc.category_id where rc.recipe_id = r.id and lower(c.name) = lower(${p(category)}))`;
+  // A word, not a fragment: "Ei" must not find "Eis", and "Nuss" must find
+  // "Nüsse". Both sides fold umlauts, and a long word may wear a plural ending.
   const ingredientCond = (food: string): string =>
-    `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ri.name ilike ${p(`%${ingredientStem(food)}%`)})`;
+    `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id
+       and translate(lower(ri.name), 'äöüß', 'aous') ~ ${p(ingredientPattern(food))})`;
   // Title and description only: the body of a long page must not match.
   const textCond = (word: string): string =>
     `(r.title ilike ${p(`%${word}%`)} or coalesce(r.description, '') ilike ${p(`%${word}%`)})`;
@@ -213,13 +216,15 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
 
   const sort =
     similarOrder
-      ? `${similarOrder}, ${dsl.sort === "newest" ? "r.created_at desc" : dsl.sort === "title" ? "r.title asc" : "coalesce((select avg(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) desc"}`
+      ? `${similarOrder}, ${dsl.sort === "newest" ? "r.created_at desc" : dsl.sort === "title" ? "r.title asc, r.created_at desc" : `((coalesce((select sum(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) + 12) / (coalesce((select count(*) from ratings ra where ra.recipe_id = r.id), 0) + 3)) desc, r.created_at desc`}`
       :
     dsl.sort === "newest"
       ? "r.created_at desc"
       : dsl.sort === "title"
-        ? "r.title asc"
-        : "coalesce((select avg(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) desc, r.created_at desc";
+        ? "r.title asc, r.created_at desc"
+        : // A prior of 3 votes at 4 stars: one 5-star does not beat twenty 4.8s.
+          `((coalesce((select sum(ra.stars) from ratings ra where ra.recipe_id = r.id), 0) + 12)
+             / (coalesce((select count(*) from ratings ra where ra.recipe_id = r.id), 0) + 3)) desc, r.created_at desc`;
 
   const whereSql = where.join(" and ");
   return {
@@ -323,9 +328,10 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext): FilterDsl {
       if (children.length === 0) return null;
       return children.length === 1 ? (children[0] as FilterNode) : { or: children };
     }
-    if (node.tag && !knownTags.has(node.tag.toLowerCase())) return node.ingredient || node.text ? node : null;
-    if (node.category && !knownCategories.has(node.category.toLowerCase())) return node.ingredient || node.text ? node : null;
-    return node;
+    const clean: FilterNode = { ...node };
+    if (clean.tag && !knownTags.has(clean.tag.toLowerCase())) delete clean.tag;
+    if (clean.category && !knownCategories.has(clean.category.toLowerCase())) delete clean.category;
+    return clean.tag || clean.category || clean.ingredient || clean.text ? clean : null;
   };
   const inTree = prune;
   const resolve = (name: string): boolean => {
@@ -347,13 +353,35 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext): FilterDsl {
   };
 }
 
+/** Fold one word the way the SQL side does: umlauts lose their dots, ß becomes s. */
+export function foldFood(word: string): string {
+  return word
+    .trim()
+    .toLowerCase()
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ß/g, "s")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
 /**
- * One food word as the ingredient list may spell it.
- * "peaches" and "Pfirsiche" must find "peach" and "Pfirsich".
+ * The pattern one food word becomes: at a word start, with a short plural
+ * ending allowed after a word of four letters or more. "Ei" stays "ei" and
+ * cannot match "Eis"; "Nuss" matches "Nüsse" (folded to "nusse").
  */
+export function ingredientPattern(word: string): string {
+  const folded = foldFood(word);
+  if (!folded) return "(?!)";
+  const escaped = folded.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = escaped.length >= 4 ? `${escaped}(e|en|er|es|se|sen|n|s)?` : escaped;
+  return `(^|[^a-z0-9])${body}($|[^a-z0-9])`;
+}
+
+/** Kept for the tests that compare a word with an ingredient line. */
 export function ingredientStem(word: string): string {
-  const lower = word.trim().toLowerCase();
-  return lower.length >= 5 ? lower.replace(/(en|er|es|e|n|s)$/, "") : lower;
+  return foldFood(word);
 }
 
 /** The model may only name persons the viewer can rate: self and friends. */
