@@ -5,10 +5,12 @@
  *  - an ingredient is never a tag,
  *  - one recipe keeps a tag once,
  *  - at most 30 tags per recipe, the strongest fit wins,
- *  - a tag without a genus stays as it is; the next save classifies it.
+ *  - one tag per question, with a second only for kitchen and occasion,
+ *  - a tag without a genus is dropped: no theme can hold it, so it would sit
+ *    in "Weitere" forever. The model names the genus again on the next import.
  *
- * The run is idempotent, so migrate.ts can call it on every boot.
- * Standalone: `bun run scripts/tags-migrate.ts` reports, `--apply` writes.
+ * The run is idempotent. Standalone: `bun run scripts/tags-migrate.ts` reports,
+ * `--apply` writes.
  */
 import { cleanTagEntries, normalizeTagName } from "../packages/core/src/index";
 import { closeDb, db } from "../packages/db/src/index";

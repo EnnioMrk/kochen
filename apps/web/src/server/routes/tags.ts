@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { TAG_GENERA, slugifyTag, tagGenusLabel } from "@rezeptor/core";
+import { TAG_GENERA, slugifyTag, tagGenus, tagGenusLabel } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { conflict, forbidden, ok } from "../errors";
@@ -74,14 +74,17 @@ tags.get("/tags", async (c) => {
 });
 
 tags.post("/tags", async (c) => {
-  const input = await body(c, z.object({ name: z.string().min(1).max(60) }));
+  // A tag without a genus answers no question and would land in "Weitere".
+  const input = await body(c, z.object({ name: z.string().min(1).max(60), genus: z.string().max(40) }));
+  const genus = tagGenus(input.genus);
+  if (!genus) throw conflict("Unbekanntes Thema.");
   const sql = db();
   const slug = slugifyTag(input.name);
   if (!slug) throw conflict("Tag ist leer.");
-  const rows = await sql<{ slug: string; label: string }[]>`
-    insert into tags (slug, label) values (${slug}, ${input.name.trim()})
-    on conflict (slug) do update set label = tags.label
-    returning slug, label
+  const rows = await sql<{ slug: string; label: string; genus: string }[]>`
+    insert into tags (slug, label, genus) values (${slug}, ${input.name.trim()}, ${genus})
+    on conflict (slug) do update set label = tags.label, genus = coalesce(tags.genus, excluded.genus)
+    returning slug, label, genus
   `;
   return ok(c, rows[0], 201);
 });

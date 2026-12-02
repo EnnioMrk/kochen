@@ -573,9 +573,29 @@ describe("normalize", () => {
       title: "Ofengemüse",
       ingredients: ["2 Tomaten", "1 Zwiebel", "200 g Kürbis"],
       steps: ["Alles backen."],
-      tags: ["tomatEN", "zwiebel", "kürbis", "hauptgericht", "ofengemüse"],
+      tags: [
+        { name: "tomatEN", genus: "gerichtform" },
+        { name: "zwiebel", genus: "gerichtform" },
+        { name: "kürbis", genus: "gerichtform" },
+        { name: "hauptgericht", genus: "speisenart" },
+        { name: "ofengemüse", genus: "garmethode" },
+      ],
     });
     expect(result.recipe.tagNames).toEqual(["hauptgericht", "ofengemüse"]);
+  });
+
+  it("drops a tag without a genus, because no theme can hold it", () => {
+    const plan = tagPlan(
+      [
+        { name: "beilage", genus: "speisenart", confidence: 0.9 },
+        { name: "schnell", confidence: 0.9 },
+        { name: "hausmannskost", genus: "erfunden", confidence: 0.9 },
+        "herbst",
+      ],
+      [],
+    );
+    expect(plan.kept.map((tag) => tag.name)).toEqual(["beilage"]);
+    expect(plan.suggestions).toEqual([]);
   });
 
   it("keeps the genus a tag names and orders by fit", () => {
@@ -606,16 +626,42 @@ describe("normalize", () => {
     expect(plan.suggestions.map((tag) => tag.name)).toEqual(["schnell"]);
   });
 
-  it("keeps tags unique and lowercase with no cap", () => {
+  it("keeps one answer per question, and two only for kitchen and occasion", () => {
+    const result = normalizeDraft({
+      title: "Strangolapreti",
+      ingredients: ["500 g Brot", "500 g Spinat"],
+      steps: ["Kochen."],
+      tags: [
+        { name: "knödel", genus: "gerichtform", confidence: 0.9 },
+        { name: "nockerl", genus: "gerichtform", confidence: 0.8 },
+        { name: "italienisch", genus: "kueche", confidence: 0.9 },
+        { name: "trentino-südtirol", genus: "kueche", confidence: 0.85 },
+        { name: "norditalienisch", genus: "kueche", confidence: 0.7 },
+        { name: "kochen", genus: "garmethode", confidence: 0.9 },
+      ],
+    });
+    expect(result.recipe.tagNames).toEqual([
+      "knödel",
+      "italienisch",
+      "kochen",
+      "trentino-südtirol",
+    ]);
+  });
+
+  it("keeps tags unique, lowercase and free of empty rows", () => {
     const result = normalizeDraft({
       title: "X",
       ingredients: ["Mehl"],
       steps: ["Backen."],
-      tags: [" Herbst ", "herbst", "beilage", "", 7, ...Array.from({ length: 12 }, (_, i) => `tag-${i}`)],
+      tags: [
+        { name: " Herbst ", genus: "saison" },
+        { name: "herbst", genus: "saison" },
+        { name: "beilage", genus: "speisenart" },
+        "",
+        7,
+      ],
     });
-    expect(result.recipe.tagNames[0]).toBe("herbst");
-    expect(result.recipe.tagNames).toHaveLength(14);
-    expect(new Set(result.recipe.tagNames).size).toBe(14);
+    expect(result.recipe.tagNames).toEqual(["herbst", "beilage"]);
   });
 });
 
@@ -625,6 +671,18 @@ describe("tag genera", () => {
     expect(tagGenus("  garmethode ")).toBe("garmethode");
     expect(tagGenus("zutat")).toBeNull();
     expect(TAG_GENERA.length).toBeGreaterThan(9);
+  });
+
+  it("reads the spelling a model writes instead of the label", () => {
+    // The label is "Gerichtsform". A model that writes the genus by sense,
+    // with an umlaut, in capitals or with a space still lands on it.
+    expect(tagGenus("Gerichtsform")).toBe("gerichtform");
+    expect(tagGenus("Gerichtform")).toBe("gerichtform");
+    expect(tagGenus(" Gerichts-Form ")).toBe("gerichtform");
+    expect(tagGenus("GERÄT")).toBe("geraetebedarf");
+    expect(tagGenus("Kueche")).toBe("kueche");
+    expect(tagGenus("Ernährung")).toBe("ernaehrungsform");
+    expect(tagGenus("Jahreszeit")).toBe("saison");
   });
 
   it("keeps one genus per question", () => {

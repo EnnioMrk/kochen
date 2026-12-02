@@ -1,5 +1,12 @@
 import { RecipeInput } from "@rezeptor/contracts";
-import { normalizeTagName, tagGenus, tagGenusLabel, type TagGenus } from "./tags";
+import {
+  TAG_GENUS_DEFAULT_MAX,
+  TAG_GENUS_MAX,
+  normalizeTagName,
+  tagGenus,
+  tagGenusLabel,
+  type TagGenus,
+} from "./tags";
 import type { Ingredient, RecipeInput as RecipeInputType, RecipeStep, Visibility } from "@rezeptor/contracts";
 import {
   convertTemperaturesToCelsius,
@@ -295,12 +302,46 @@ export type TagPlan = {
 };
 
 /** The same filter, but each kept tag keeps the fit it stated. */
-export function cleanTagEntries(raw: unknown, ingredientNames: string[]): TagEntry[] {
-  return tagPlan(raw, ingredientNames).kept;
+export function cleanTagEntries(
+  raw: unknown,
+  ingredientNames: string[],
+  options?: { requireGenus?: boolean },
+): TagEntry[] {
+  return tagPlan(raw, ingredientNames, options).kept;
 }
 
-/** A tag the model found but is not sure about: never applied, always offered. */
-export function tagPlan(raw: unknown, ingredientNames: string[]): TagPlan {
+/**
+ * One answer per question. The strongest tag of a genus wins; the kitchen and
+ * the occasion may keep a second one. A genus without a cap takes one only.
+ */
+function limitByGenus(entries: TagEntry[]): TagEntry[] {
+  const used = new Map<TagGenus, number>();
+  const kept: TagEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.genus) continue;
+    const max = TAG_GENUS_MAX[entry.genus] ?? TAG_GENUS_DEFAULT_MAX;
+    const count = used.get(entry.genus) ?? 0;
+    if (count >= max) continue;
+    used.set(entry.genus, count + 1);
+    kept.push(entry);
+  }
+  return kept;
+}
+
+/**
+ * A tag the model found but is not sure about: never applied, always offered.
+ *
+ * A tag without a genus answers no question, so it cannot be shown under a
+ * theme and lands in "Weitere". Such a tag is dropped, never stored. An older
+ * dataset that predates the taxonomy can opt out, so a cleanup run reports
+ * those tags instead of deleting them by accident.
+ */
+export function tagPlan(
+  raw: unknown,
+  ingredientNames: string[],
+  options?: { requireGenus?: boolean },
+): TagPlan {
+  const requireGenus = options?.requireGenus ?? true;
   const ingredientWords = new Set(
     ingredientNames.flatMap((name) => words(name).map(foldWord)).filter((word) => word.length >= 3),
   );
@@ -320,6 +361,7 @@ export function tagPlan(raw: unknown, ingredientNames: string[]): TagPlan {
       genus: parsed.genus ?? before?.genus ?? null,
       confidence: Math.max(before?.confidence ?? 0, parsed.confidence),
     };
+    if (requireGenus && !value.genus) continue;
     if (value.confidence >= MIN_TAG_CONFIDENCE) {
       kept.set(tag, value);
       weak.delete(tag);
@@ -327,8 +369,10 @@ export function tagPlan(raw: unknown, ingredientNames: string[]): TagPlan {
       weak.set(tag, value);
     }
   }
+  const ordered = [...kept.values()].sort((a, b) => b.confidence - a.confidence);
+  const chosen = requireGenus ? limitByGenus(ordered) : ordered;
   return {
-    kept: [...kept.values()].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_TAGS),
+    kept: chosen.slice(0, MAX_TAGS),
     suggestions: [...weak.values()].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_SUGGESTIONS),
   };
 }

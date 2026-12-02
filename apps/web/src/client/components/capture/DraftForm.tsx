@@ -184,6 +184,8 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
     const name = tag.name.trim();
     if (!name) continue;
     if (name.length > 60) return "Ein Tag ist zu lang (höchstens 60 Zeichen).";
+    // A tag without a theme answers no question, and the server would drop it.
+    if (!tag.theme) return `Der Tag „${name}“ hat kein Thema. Wähle ein Thema oder entferne ihn.`;
     if (!tagNames.includes(name)) tagNames.push(name);
   }
   if (tagNames.length > 30) return "Es sind höchstens 30 Tags erlaubt.";
