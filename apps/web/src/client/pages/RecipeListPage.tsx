@@ -1,18 +1,19 @@
 import { useMemo, useState } from "react";
 import type { RecipeSummary, Tag } from "@rezeptor/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, BookOpen, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, BookOpen, ChevronDown, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, qk } from "../lib/api";
 import { cn, errorText, plural } from "../lib/utils";
-import { Button, EmptyState, PageHeader } from "../components/ui";
+import { Button, EmptyState, Input, Modal, PageHeader } from "../components/ui";
 import { RecipeCard, RecipeCardSkeleton } from "../components/recipes/RecipeCard";
 
 /** A tag with the theme it belongs to. The theme is a plain word: "Küche", "Anlass". */
 type ListedTag = Tag & { theme?: string | null };
 
 const OTHER_THEME = "Weitere";
-const THEMES_AT_FIRST = 4;
+/** How many tags sit on the page beside the picker button. */
+const QUICK_TAGS = 6;
 
 const linkButton =
   "tap inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30";
@@ -44,21 +45,28 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
   const filtered = selectedTags.length > 0 || archived;
 
   const allTags = (tags.data ?? []) as ListedTag[];
-  // The order from the server already follows the themes.
+  const selected = allTags.filter((tag) => selectedTags.includes(tag.slug));
+  // Only a few tags stay on the page. The rest waits in one list behind a button.
+  const quickTags = useMemo(
+    () => [...allTags].sort((a, b) => b.usage - a.usage).slice(0, QUICK_TAGS),
+    [allTags],
+  );
   const themes = useMemo(() => {
-    const groups = new Map<string, ListedTag[]>();
+    const seen = new Map<string, number>();
     for (const tag of allTags) {
       const theme = tag.theme ?? OTHER_THEME;
-      const list = groups.get(theme) ?? [];
-      list.push(tag);
-      groups.set(theme, list);
+      seen.set(theme, (seen.get(theme) ?? 0) + 1);
     }
-    return [...groups.entries()];
+    return [...seen.entries()];
   }, [allTags]);
-  const [showAllThemes, setShowAllThemes] = useState(false);
-  const shownThemes = showAllThemes ? themes : themes.slice(0, THEMES_AT_FIRST);
-  const hiddenThemeCount = Math.max(0, themes.length - shownThemes.length);
-  const selected = allTags.filter((tag) => selectedTags.includes(tag.slug));
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTheme, setPickerTheme] = useState<string>("all");
+  const [pickerQuery, setPickerQuery] = useState("");
+  const pickerTags = allTags.filter((tag) => {
+    if (pickerTheme !== "all" && (tag.theme ?? OTHER_THEME) !== pickerTheme) return false;
+    const query = pickerQuery.trim().toLowerCase();
+    return !query || tag.label.toLowerCase().includes(query);
+  });
 
   const toggleTag = (slug: string) => {
     setSelectedTags((current) =>
@@ -96,62 +104,134 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
         }
       />
 
-      <div className="rounded-2xl border border-line bg-surface/60 p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-ink-soft">
-            <SlidersHorizontal className="size-3.5" />
-            Nach Themen filtern
-          </p>
-          {selected.length > 0 && (
-            <Button variant="ghost" size="sm" className="text-xs" onClick={() => setSelectedTags([])}>
-              Filter zurücksetzen
-            </Button>
-          )}
-        </div>
-
-        {allTags.length === 0 && <p className="mt-2 text-xs text-ink-soft">Noch keine Tags.</p>}
-
-        <div className="mt-2 space-y-2.5">
-          {shownThemes.map(([theme, list]) => (
-            <div key={theme} className="grid gap-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-start">
-              <p className="pt-1 text-xs font-medium text-ink-soft">{theme}</p>
-              <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
-                {list.map((tag) => {
-                  const active = selectedTags.includes(tag.slug);
-                  return (
-                    <button
-                      key={tag.slug}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => toggleTag(tag.slug)}
-                      className={cn(
-                        "tap tap-target min-h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium transition",
-                        active
-                          ? "border-ink bg-ink text-on-ink"
-                          : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
-                      )}
-                    >
-                      {tag.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {(hiddenThemeCount > 0 || showAllThemes) && (
+      <div className="no-scrollbar scroll-fade -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
+        <span className="mr-1 inline-flex shrink-0 items-center gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-ink-soft">
+          <SlidersHorizontal className="size-3.5" />
+          Tags
+        </span>
+        {(selected.length > 0 ? selected : quickTags).map((tag) => {
+          const active = selectedTags.includes(tag.slug);
+          return (
+            <button
+              key={tag.slug}
+              type="button"
+              aria-pressed={active}
+              onClick={() => toggleTag(tag.slug)}
+              className={cn(
+                "tap tap-target min-h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition",
+                active
+                  ? "border-ink bg-ink text-on-ink"
+                  : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
+              )}
+            >
+              {tag.label}
+              {tag.usage > 0 && (
+                <span className={cn("ml-1 tabular-nums", active ? "text-on-ink/60" : "text-ink-soft/70")}>
+                  {tag.usage}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          aria-haspopup="dialog"
+          className="tap tap-target inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-xs font-medium text-ink-soft transition hover:border-ink/30 hover:text-ink"
+        >
+          Alle Tags
+          <ChevronDown className="size-3.5" />
+        </button>
+        {selectedTags.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
-            className="mt-2 text-xs"
-            aria-expanded={showAllThemes}
-            onClick={() => setShowAllThemes((current) => !current)}
+            className="shrink-0 text-xs"
+            onClick={() => setSelectedTags([])}
           >
-            {showAllThemes ? "Weniger Themen" : `Alle Themen (${themes.length})`}
+            Filter zurücksetzen
           </Button>
         )}
       </div>
+
+      <Modal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        title="Tags filtern"
+        footer={
+          <>
+            {selectedTags.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => setSelectedTags([])}>
+                Alle entfernen
+              </Button>
+            )}
+            <Button size="sm" onClick={() => setPickerOpen(false)}>
+              Fertig
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            value={pickerQuery}
+            onChange={(event) => setPickerQuery(event.target.value)}
+            placeholder="Tag suchen"
+            aria-label="Tag suchen"
+            autoComplete="off"
+          />
+
+          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            {[["all", `Alle ${allTags.length}`] as const, ...themes.map(([theme, count]) => [theme, `${theme} ${count}`] as const)].map(
+              ([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={pickerTheme === value}
+                  onClick={() => setPickerTheme(value)}
+                  className={cn(
+                    "tap min-h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium transition",
+                    pickerTheme === value
+                      ? "border-ink bg-ink text-on-ink"
+                      : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
+                  )}
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {pickerTags.length === 0 && (
+              <p className="text-xs text-ink-soft">Kein Tag passt zu dieser Suche.</p>
+            )}
+            {pickerTags.map((tag) => {
+              const active = selectedTags.includes(tag.slug);
+              return (
+                <button
+                  key={tag.slug}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleTag(tag.slug)}
+                  className={cn(
+                    "tap min-h-9 rounded-full border px-2.5 text-xs font-medium transition",
+                    active
+                      ? "border-ink bg-ink text-on-ink"
+                      : "border-line bg-surface text-ink-soft hover:border-ink/30 hover:text-ink",
+                  )}
+                >
+                  {tag.label}
+                  {tag.usage > 0 && (
+                    <span className={cn("ml-1 tabular-nums", active ? "text-on-ink/60" : "text-ink-soft/70")}>
+                      {tag.usage}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Modal>
 
       {archived && (
         <p className="rounded-xl border border-gold/40 bg-gold/[0.08] px-3 py-2 text-sm text-ink">

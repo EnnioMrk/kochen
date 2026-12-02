@@ -617,7 +617,7 @@ export function DraftForm({
 
               {/* The field sits beside the chips and wraps to the next line when narrow. */}
               <form
-                className="flex min-w-40 flex-1 items-center gap-1 sm:flex-none"
+                className="ml-auto flex min-w-40 flex-1 items-center justify-end gap-1 sm:flex-none"
                 onSubmit={(event) => {
                   event.preventDefault();
                   addTag(group.theme, tagDrafts[group.theme] ?? "");
