@@ -40,9 +40,32 @@ export async function presignPut(key: string, contentType: string, size: number)
   );
 }
 
+/**
+ * A signature costs CPU, not a request, but a list page signs one URL per
+ * recipe. The map keeps a signature until shortly before it expires.
+ */
+const signedCache = new Map<string, { url: string; until: number }>();
+const SIGNED_CACHE_MAX = 2000;
+
+function pruneSignedCache(now: number): void {
+  if (signedCache.size < SIGNED_CACHE_MAX) return;
+  for (const [cacheKey, entry] of signedCache) {
+    if (entry.until <= now) signedCache.delete(cacheKey);
+    if (signedCache.size < SIGNED_CACHE_MAX / 2) break;
+  }
+}
+
 export async function signedGet(key: string, expiresIn = 3600): Promise<string> {
-  if (!env.r2Configured) return signMediaKey(key, expiresIn);
-  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: env.r2.bucket, Key: key }), { expiresIn });
+  const now = Date.now();
+  const cached = signedCache.get(key);
+  // A minute of head room: a URL must not expire between render and use.
+  if (cached && cached.until > now + 60_000) return cached.url;
+  const url: string = env.r2Configured
+    ? await getSignedUrl(s3(), new GetObjectCommand({ Bucket: env.r2.bucket, Key: key }), { expiresIn })
+    : await signMediaKey(key, expiresIn);
+  pruneSignedCache(now);
+  signedCache.set(key, { url, until: now + expiresIn * 1000 });
+  return url;
 }
 
 export async function putObject(key: string, body: Uint8Array, contentType: string): Promise<void> {

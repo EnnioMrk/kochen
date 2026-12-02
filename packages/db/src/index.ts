@@ -12,6 +12,9 @@ export function db(url = process.env.DATABASE_URL): Db {
     idle_timeout: 20,
     connect_timeout: 10,
     prepare: false,
+    // The floor under every query. A single heavy wish must not hold a
+    // connection until the pool is empty.
+    connection: { statement_timeout: Number(process.env.DB_STATEMENT_TIMEOUT ?? 15_000) },
     onnotice: () => {},
   });
   return instance;

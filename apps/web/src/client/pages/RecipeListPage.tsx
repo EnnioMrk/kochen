@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { RecipeSummary, Tag } from "@rezeptor/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Archive, BookOpen, ChevronDown, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, qk } from "../lib/api";
@@ -69,12 +69,20 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
   });
   if (selectedTags.length > 0) query.set("tags", selectedTags.join(","));
 
-  const list = useQuery({
+  // A page ends where the next one begins: the cursor is the last updatedAt.
+  const list = useInfiniteQuery({
     queryKey: [...qk.recipes(scope), selectedTags.join(","), archived] as const,
-    queryFn: () => api<{ items: RecipeSummary[] }>(`/api/recipes?${query.toString()}`),
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams(query);
+      if (pageParam) params.set("before", pageParam);
+      return api<{ items: RecipeSummary[] }>(`/api/recipes?${params.toString()}`);
+    },
+    getNextPageParam: (last) =>
+      last.items.length >= 60 ? last.items[last.items.length - 1]?.updatedAt : undefined,
   });
 
-  const items = list.data?.items ?? [];
+  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   const filtered = selectedTags.length > 0 || archived;
 
   const allTags = (tags.data ?? []) as ListedTag[];
@@ -346,6 +354,17 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               <RecipeCard key={recipe.id} recipe={recipe} />
             ))}
           </div>
+          {list.hasNextPage && (
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="secondary"
+                loading={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}
+              >
+                Mehr laden
+              </Button>
+            </div>
+          )}
         </>
       )}
     </div>

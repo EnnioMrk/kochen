@@ -175,6 +175,7 @@ export async function requireVisible(
 type Extras = {
   tags: Map<string, string[]>;
   tagWeights: Map<string, Record<string, number>>;
+  tagGenera: Map<string, Record<string, string>>;
   categories: Map<string, Array<{ id: string; name: string }>>;
   covers: Map<string, string>;
   ratings: Map<string, { avg: number | null; count: number }>;
@@ -188,6 +189,7 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
   const extras: Extras = {
     tags: new Map(),
     tagWeights: new Map(),
+    tagGenera: new Map(),
     categories: new Map(),
     covers: new Map(),
     ratings: new Map(),
@@ -198,8 +200,8 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
   if (ids.length === 0) return extras;
 
   // Strongest fit first: the page and the cards show this order.
-  const tagRows = await sql<{ recipeId: string; slug: string; weight: string }[]>`
-    select rt.recipe_id as "recipeId", t.slug, rt.weight
+  const tagRows = await sql<{ recipeId: string; slug: string; weight: string; genus: string | null }[]>`
+    select rt.recipe_id as "recipeId", t.slug, rt.weight, t.genus
     from recipe_tags rt join tags t on t.id = rt.tag_id
     where rt.recipe_id = any(${ids}::uuid[])
     order by rt.weight desc, t.slug
@@ -211,6 +213,11 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
     const weights = extras.tagWeights.get(row.recipeId) ?? {};
     weights[row.slug] = Number(row.weight);
     extras.tagWeights.set(row.recipeId, weights);
+    if (row.genus) {
+      const genera = extras.tagGenera.get(row.recipeId) ?? {};
+      genera[row.slug] = row.genus;
+      extras.tagGenera.set(row.recipeId, genera);
+    }
   }
 
   const categoryRows = await sql<{ recipeId: string; id: string; name: string }[]>`
@@ -282,6 +289,7 @@ export async function toSummaries(rows: RecipeRow[], viewerId: string): Promise<
     toSummary(row, {
       tags: extras.tags.get(row.id) ?? [],
       tagWeights: extras.tagWeights.get(row.id) ?? {},
+      tagGenera: extras.tagGenera.get(row.id) ?? {},
       categories: extras.categories.get(row.id) ?? [],
       coverUrl: extras.covers.get(row.id) ?? null,
       avgRating: extras.ratings.get(row.id)?.avg ?? null,
@@ -338,6 +346,7 @@ export async function detailFor(
     extras: {
       tags: extra.tags.get(row.id) ?? [],
       tagWeights: extra.tagWeights.get(row.id) ?? {},
+      tagGenera: extra.tagGenera.get(row.id) ?? {},
       categories: extra.categories.get(row.id) ?? [],
       coverUrl: extra.covers.get(row.id) ?? null,
       avgRating: extra.ratings.get(row.id)?.avg ?? null,

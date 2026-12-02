@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { Category, RecipeDetail, Tag, UnitKey } from "@rezeptor/contracts";
 import { DEFAULT_LIMITS } from "@rezeptor/contracts";
-import { UNITS } from "@rezeptor/core";
+import { TAG_GENERA, UNITS, slugifyTag, tagGenus } from "@rezeptor/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -104,6 +104,7 @@ const formSchema = z
     bakingTime: z.string(),
     visibility: z.enum(["private", "friends", "members"]),
     tagNames: z.array(z.string()),
+    tagGenera: z.record(z.string()),
     categoryIds: z.array(z.string()),
     ingredients: z.array(
       z.object({
@@ -205,6 +206,7 @@ const EMPTY_VALUES: FormValues = {
   bakingTime: "",
   visibility: "friends",
   tagNames: [],
+  tagGenera: {},
   categoryIds: [],
   ingredients: [{ amount: "", unit: "", name: "", note: "" }],
   steps: [{ text: "", minutes: "" }],
@@ -219,6 +221,8 @@ function fromDetail(recipe: RecipeDetail): FormValues {
     bakingTime: recipe.bakingTime ?? "",
     visibility: recipe.visibility,
     tagNames: recipe.tags,
+    // A saved tag keeps the theme the server holds for it.
+    tagGenera: { ...(recipe.tagGenera ?? {}) },
     categoryIds: recipe.categories.map((category) => category.id),
     ingredients:
       recipe.ingredients.length > 0
@@ -281,6 +285,7 @@ export function RecipeEditorPage() {
   const [initialized, setInitialized] = useState(!editing);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState("");
+  const [tagTheme, setTagTheme] = useState("");
   const [tagQuery, setTagQuery] = useState("");
   const [debouncedTagQuery, setDebouncedTagQuery] = useState("");
   const [categoryInput, setCategoryInput] = useState("");
@@ -366,7 +371,7 @@ export function RecipeEditorPage() {
   const tagResults = useQuery({
     queryKey: qk.tags(debouncedTagQuery),
     queryFn: () =>
-      api<Tag[]>(
+      api<Array<Tag & { theme?: string | null }>>(
         `/api/tags${
           debouncedTagQuery ? `?q=${encodeURIComponent(debouncedTagQuery)}` : ""
         }`,
@@ -410,6 +415,7 @@ export function RecipeEditorPage() {
         steps,
         visibility: values.visibility,
         tagNames: values.tagNames,
+      tagGenera: values.tagGenera,
         categoryIds: values.categoryIds,
       };
       if (editing && id) {
@@ -503,11 +509,21 @@ export function RecipeEditorPage() {
       toast.push("Ein Tag darf höchstens 60 Zeichen haben.", "error");
       return;
     }
+    // A new tag needs a theme; an existing one already has it.
+    const known = (tagResults.data ?? []).find(
+      (tag) => tag.label.toLowerCase() === clean.toLowerCase() || tag.slug === clean.toLowerCase(),
+    );
+    const theme = known?.theme ? (tagGenus(known.theme) ?? "") : tagGenus(tagTheme);
+    if (!theme) {
+      toast.push("Wähle zuerst ein Thema für den neuen Tag.", "error");
+      return;
+    }
     const duplicate = selectedTags.some(
       (tag) => tag.toLowerCase() === clean.toLowerCase(),
     );
     if (!duplicate) {
       setValue("tagNames", [...selectedTags, clean], { shouldDirty: true });
+      setValue("tagGenera", { ...watch("tagGenera"), [slugifyTag(clean)]: theme }, { shouldDirty: true });
     }
     setTagInput("");
   };
@@ -966,7 +982,7 @@ export function RecipeEditorPage() {
 
           <Field
             label="Tags"
-            hint="Frei eingeben. Der Server nutzt ähnliche Tags wieder."
+            hint="Wähle ein Thema und tippe den Tag. Der Server nutzt ähnliche Tags wieder."
           >
             <div className="flex flex-wrap gap-1.5">
               {selectedTags.map((tag) => (
@@ -995,7 +1011,21 @@ export function RecipeEditorPage() {
                 <span className="text-xs text-ink-soft">Noch keine Tags.</span>
               )}
             </div>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
+              {/* A new tag needs its theme, so the tag list keeps its order. */}
+              <Select
+                value={tagTheme}
+                aria-label="Thema des neuen Tags"
+                onChange={(event) => setTagTheme(event.target.value)}
+                className="w-40 shrink-0"
+              >
+                <option value="">Thema wählen</option>
+                {TAG_GENERA.map((genus) => (
+                  <option key={genus.id} value={genus.id}>
+                    {genus.label}
+                  </option>
+                ))}
+              </Select>
               <Input
                 value={tagInput}
                 onChange={(event) => {

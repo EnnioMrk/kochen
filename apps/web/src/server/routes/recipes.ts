@@ -102,7 +102,8 @@ recipes.get("/", async (c) => {
       `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and t.slug = ${p(tag)})`,
     );
   }
-  if (q.before) where.push(`r.created_at < ${p(q.before)}::timestamptz`);
+  // The cursor must follow the same column as the order, or a page repeats.
+  if (q.before) where.push(`r.updated_at < ${p(q.before)}::timestamptz`);
 
   const text = `${RECIPE_SELECT} where ${where.join(" and ")} order by r.updated_at desc limit ${p(q.limit)}`;
   const rows = await sql.unsafe<FlatRecipe[]>(text, params);

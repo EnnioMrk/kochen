@@ -223,6 +223,8 @@ export const RecipeSummary = z.object({
   tags: z.array(z.string()),
   /** How well each tag fits, keyed by the tag slug. Missing means certain. */
   tagWeights: z.record(z.number()).default({}),
+  /** The theme of each tag, keyed by the tag slug. */
+  tagGenera: z.record(z.string()).default({}),
   categories: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   visibility: Visibility,
   parentId: z.string().uuid().nullable(),
@@ -494,6 +496,8 @@ export const SearchResult = z.object({
   recipes: z.array(RecipeSummary),
   /** How close each recipe is to the named one, keyed by recipe id. */
   similarity: z.record(z.number()).default({}),
+  /** Plain sentences about what the search had to leave out. */
+  notes: z.array(z.string()).max(5).default([]),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
 

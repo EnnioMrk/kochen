@@ -32,8 +32,9 @@ ai.post("/answer", async (c) => {
     const { ingredients, steps, ...rest } = await (await import("../repo")).detailFor(visible.row, visible.access, user.id);
     recipe = { ...rest, ingredients, steps };
   }
-  const result = await aiCall((provider) =>
-    provider.answer({ question: input.question, recipe }),
+  const result = await aiCall(
+    (provider) => provider.answer({ question: input.question, recipe }),
+    "answer",
   );
   return ok(c, {
     answer: result.answer,
@@ -77,6 +78,7 @@ ai.post("/suggest-tags", async (c) => {
       existingTags,
       categories: categoryRows.map((category) => category.name),
     }),
+    "tags",
   );
   return ok(c, {
     existing: result.existing.map((label) => ({

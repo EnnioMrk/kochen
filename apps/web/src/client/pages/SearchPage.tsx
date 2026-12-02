@@ -255,6 +255,17 @@ export function SearchPage() {
             </ul>
           </div>
 
+          {search.data.notes.length > 0 && (
+            <ul className="space-y-1">
+              {search.data.notes.map((note) => (
+                <li key={note} className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/[0.06] px-3 py-2 text-xs text-ink">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+                  {note}
+                </li>
+              ))}
+            </ul>
+          )}
+
           <Card className="p-2 sm:p-3">
             {search.data.recipes.length === 0 ? (
               <div className="p-2">

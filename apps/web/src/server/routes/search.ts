@@ -76,8 +76,10 @@ search.post("/", async (c) => {
     const ask = async (query: string): Promise<{ filter: FilterDsl; problems: Array<{ message: string }>; parsed: boolean }> => {
       const parsed = await searchQueue.run(() =>
         abortable(
-          aiCall((provider) =>
-            provider.parseFilter({ query, persons: personNames, tags: knownTags, categories: knownCategories }),
+          aiCall(
+            (provider) =>
+              provider.parseFilter({ query, persons: personNames, tags: knownTags, categories: knownCategories }),
+            "search",
           ),
           signal,
         ),
@@ -113,7 +115,9 @@ search.post("/", async (c) => {
     // most, then the unknown parts are dropped so the wish still runs.
     let query = input.query;
     let answer = await ask(query);
+    let repairsUsed = 0;
     for (let round = 0; round < 2 && answer.problems.length > 0; round += 1) {
+      repairsUsed = round + 1;
       const list = answer.problems.map((problem) => `- ${problem.message}`).join("\n");
       query = `${input.query}\n\nDeine letzte Antwort war ungültig:\n${list}\nAntworte erneut und nutze nur Werte aus den Listen.`;
       answer = await ask(query);
@@ -186,7 +190,43 @@ search.post("/", async (c) => {
         .filter((row) => row.similarity !== undefined && row.similarity !== null)
         .map((row) => [row.id, Number(row.similarity)]),
     );
-    return ok(c, { filter, recipes, similarity });
+    // A wish with a time limit hides every recipe without measured step times.
+    // Say so instead of letting the result look complete.
+    const notes: string[] = [];
+    // A value the model invented was dropped. Say which, or the result looks
+    // like an exact answer to a wish it no longer matches.
+    if (answer.problems.length > 0) {
+      const words = [...new Set(answer.problems.map((problem) => problem.message.replace(/\.$/, "")))].slice(0, 3);
+      notes.push(`Nicht übernommen: ${words.join("; ")}`);
+    }
+    if (filter.maxMinutes !== null) {
+      const missing = await sql<{ count: number }[]>`
+        select count(*)::int as count from recipes r
+        where r.deleted_at is null and r.archived_at is null
+          and (r.visibility <> 'private' or r.owner_id = ${user.id})
+          and (select coalesce(sum(rs.duration_s), 0) from recipe_steps rs where rs.recipe_id = r.id) = 0
+      `;
+      const count = missing[0]?.count ?? 0;
+      if (count > 0) {
+        notes.push(`${count} ${count === 1 ? "Rezept hat" : "Rezepte haben"} keine Zeitangabe und fehlt${count === 1 ? "" : "en"} deshalb.`);
+      }
+    }
+
+    // One line per search: the wish, the filter, what came back, how many
+    // repairs it took. A week of these shows which wishes never land.
+    console.log(
+      JSON.stringify({
+        at: "search",
+        userId: user.id,
+        wish: input.query.slice(0, 200),
+        filter,
+        recipes: recipes.length,
+        repairs: repairsUsed,
+        note: notes.length > 0,
+      }),
+    );
+
+    return ok(c, { filter, recipes, similarity, notes });
   } catch (error) {
     if (signal.aborted) {
       throw new ApiError("conflict", 409, "Eine neue Suche hat diese Anfrage ersetzt.");
