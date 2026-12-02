@@ -23,7 +23,7 @@ import {
   type PreparedAudio,
 } from "../imports/media-prepare";
 import { isSocialUrl, prepareSource, type SourceMaterial } from "../imports/social";
-import { classifyDraftTags } from "../imports/tag-classify";
+import { nameDraftTags } from "../imports/tag-name";
 import { prepareVideo, prepareVideoFile, videoSignals, type VideoMaterial } from "../imports/video";
 import { SCREENSHOT_WARNING, germanWarnings } from "../imports/warnings";
 import { MediaError } from "../media";
@@ -455,11 +455,10 @@ async function processImport(job: JobRow): Promise<void> {
   if (jsonLdDraft) {
     tracker.skip("extract");
     await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
-    // The page names keywords, categories and cuisine but no taxonomy. One
-    // cheap call gives each word its genus, so the recipe keeps real tags and
-    // none of them land in "Weitere".
+    // A structured page names no tag of its own: the model names them, as it
+    // does for a video. The page's own keywords stay out.
     const taggedStartedAt = Date.now();
-    draftRaw = await classifyDraftTags(jsonLdDraft, () => createProvider());
+    draftRaw = await nameDraftTags(jsonLdDraft, () => createProvider());
     clock.span("tagMs", msSince(taggedStartedAt));
   } else {
     await setState(job.id, "understanding", 65, { timings: clock.snapshot() });

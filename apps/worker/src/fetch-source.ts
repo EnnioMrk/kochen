@@ -445,14 +445,6 @@ export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe |
       : typeof yields === "string"
         ? (parseAmount(yields) ?? null)
         : null;
-  const keywords = stringList(recipe.keywords).join(",");
-  const categories = stringList(recipe.recipeCategory);
-  // The cuisine is a word the source already knows and the taxonomy can hold.
-  const cuisines = stringList(recipe.recipeCuisine);
-  const tags = [...keywords.split(","), ...categories, ...cuisines]
-    .map((tag) => tag.trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 30);
   const sourceLang =
     typeof recipe.inLanguage === "string"
       ? recipe.inLanguage.slice(0, 16)
@@ -479,9 +471,6 @@ export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe |
       bakingTime: baking.bakingTime,
       ingredients: stringList(recipe.recipeIngredient),
       steps: stepTexts,
-      tags,
-      // The cuisine is exact source data, so it stays usable without a model.
-      cuisine: cuisines[0] ?? null,
       sourceLang,
       sourceUrl: pageUrl,
       rawText: bodyText,
