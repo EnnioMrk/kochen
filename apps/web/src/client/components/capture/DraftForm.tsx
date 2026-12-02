@@ -26,8 +26,8 @@ type IngredientForm = { amount: string; unit: UnitKey | ""; name: string; note: 
 /** A row carries its own id so reordering and deleting never target a stale index. */
 type IngredientRow = IngredientForm & { id: string };
 type StepForm = { text: string; minutes: string };
-/** A tag waits in a theme. The theme is a plain word; the value is its id or its own text. */
-type TagItem = { name: string; theme: string };
+/** A tag waits in a theme. A tag the member typed is not offered again after a delete. */
+type TagItem = { name: string; theme: string; source: "model" | "member" };
 /** A tag the model found but did not dare to apply: a plus button, not a tag. */
 type TagIdea = { name: string; theme: string; confidence: number };
 type ThemeGroup = { theme: string; label: string; tags: TagItem[]; ideas: TagIdea[] };
@@ -121,6 +121,7 @@ function toForm(draft: RecipeInput): FormState {
     tags: draft.tagNames.map((name) => ({
       name,
       theme: themeValue(draft.tagGenera?.[name.toLowerCase()] ?? ""),
+      source: "model" as const,
     })),
     tagIdeas: (draft.tagSuggestions ?? []).map((idea) => ({
       name: idea.name,
@@ -293,7 +294,7 @@ export function DraftForm({
   const [newTagTheme, setNewTagTheme] = useState("");
   const [newTagName, setNewTagName] = useState("");
 
-  const addTag = (theme: string, raw: string) => {
+  const addTag = (theme: string, raw: string, source: "model" | "member" = "member") => {
     const name = raw.trim().slice(0, 60);
     if (!name || !theme) return;
     setForm((current) => {
@@ -301,7 +302,7 @@ export function DraftForm({
       if (current.tags.length >= 30) return current;
       return {
         ...current,
-        tags: [...current.tags, { name, theme }],
+        tags: [...current.tags, { name, theme, source }],
         tagIdeas: current.tagIdeas.filter((idea) => idea.name.toLowerCase() !== name.toLowerCase()),
       };
     });
@@ -309,13 +310,19 @@ export function DraftForm({
   };
 
   const removeTag = (tag: TagItem) => {
-    setForm((current) => ({
-      ...current,
-      tags: current.tags.filter((item) => item.name !== tag.name),
-      tagIdeas: current.tagIdeas.some((idea) => idea.name === tag.name)
-        ? current.tagIdeas
-        : [{ name: tag.name, theme: tag.theme, confidence: 1 }, ...current.tagIdeas],
-    }));
+    setForm((current) => {
+      const tags = current.tags.filter((item) => item.name !== tag.name);
+      // A tag the model gave comes back as an offer. A tag the member typed
+      // is gone on purpose, so it is not offered again.
+      if (tag.source === "member") return { ...current, tags };
+      return {
+        ...current,
+        tags,
+        tagIdeas: current.tagIdeas.some((idea) => idea.name === tag.name)
+          ? current.tagIdeas
+          : [{ name: tag.name, theme: tag.theme, confidence: 1 }, ...current.tagIdeas],
+      };
+    });
   };
 
   const addIdea = (idea: TagIdea) => {
@@ -324,7 +331,7 @@ export function DraftForm({
       tagIdeas: current.tagIdeas.filter((item) => item.name !== idea.name),
       tags: current.tags.some((tag) => tag.name === idea.name)
         ? current.tags
-        : [...current.tags, { name: idea.name, theme: idea.theme }],
+        : [...current.tags, { name: idea.name, theme: idea.theme, source: "model" as const }],
     }));
   };
 

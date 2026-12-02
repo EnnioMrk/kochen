@@ -34,13 +34,18 @@ Nutze nur das gegebene Rezept. Wenn etwas fehlt, sage das.
 Antworte als JSON: {"answer": string, "kind": "answer"|"substitution"|"amount"|"success"|"missing_ingredient"}.`;
 
 const FILTER_PROMPT = `Du wandelst einen deutschen Wunsch in einen Filter um. Antworte nur mit JSON.
-Erlaubte Schlüssel: tagsAll, tagsAny, categories, ratings, cookedBy, owner, sort.
+Erlaubte Schlüssel: tagsAll, tagsAny, categories, ratings, cookedBy, authors, ingredients, owner, sort.
 - person: nur "me" oder ein Name aus der Liste.
 - min: halbe Sterne von 0.5 bis 5.
 - owner: "me"|"friends"|"all".
 - sort: "rating_desc"|"newest"|"title".
+- authors: wer das Rezept geschrieben hat ("ein Rezept von Anna", "von Anna"). Nicht "gekocht von Anna".
+- cookedBy: wer das Rezept schon gekocht hat ("was Anna schon gekocht hat").
+- ingredients: ein Lebensmittel, das im Rezept steckt ("mit Pfirsichen", "mit Hackfleisch"). Nenne das Grundwort in der Einzahl ("Pfirsich").
+- Ein Lebensmittel gehört nie in tagsAll oder tagsAny. Dort stehen nur Tags aus der Tag-Liste.
+- "ohne X" hat keinen Schlüssel. Lass es weg.
 - Keine anderen Schlüssel. Keine Erklärungen.
-Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"owner":"all","sort":"rating_desc"}`;
+Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"authors":[],"ingredients":["Pfirsich"],"owner":"all","sort":"rating_desc"}`;
 
 export class GeminiProvider implements AiProvider {
   readonly name = "gemini";

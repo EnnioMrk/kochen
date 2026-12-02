@@ -108,6 +108,19 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     );
   }
 
+  // "a recipe from Anna" is a recipe Anna wrote, not one she cooked.
+  if (dsl.authors.length > 0) {
+    const ids = dsl.authors.map(resolvePerson);
+    where.push(`r.owner_id = any(${p(ids)}::uuid[])`);
+  }
+
+  // A food is looked for in the ingredient lines. The tag list stays free of it.
+  for (const ingredient of dsl.ingredients) {
+    where.push(
+      `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ri.name ilike ${p(`%${ingredientStem(ingredient)}%`)})`,
+    );
+  }
+
   const sort =
     dsl.sort === "newest"
       ? "r.created_at desc"
@@ -122,6 +135,15 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     whereSql,
     orderBy: sort,
   };
+}
+
+/**
+ * One food word as the ingredient list may spell it.
+ * "peaches" and "Pfirsiche" must find "peach" and "Pfirsich".
+ */
+export function ingredientStem(word: string): string {
+  const lower = word.trim().toLowerCase();
+  return lower.length >= 5 ? lower.replace(/(en|er|es|e|n|s)$/, "") : lower;
 }
 
 /** The model may only name persons the viewer can rate: self and friends. */

@@ -92,7 +92,22 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
       .map(([theme, list]) => ({ theme, tags: list, usage: list.reduce((sum, tag) => sum + tag.usage, 0) }))
       .sort((a, b) => b.usage - a.usage || a.theme.localeCompare(b.theme, "de"));
   }, [allTags]);
-  const quickThemes = themes.slice(0, QUICK_THEMES);
+  // Rank the tags by how many recipes carry them, then take the first themes
+  // that appear, so the page offers the themes people really use.
+  const quickThemes = useMemo(() => {
+    const ranked = [...allTags].sort((a, b) => b.usage - a.usage);
+    const chosen: typeof themes = [];
+    const seen = new Set<string>();
+    for (const tag of ranked) {
+      const theme = tag.theme ?? OTHER_THEME;
+      if (seen.has(theme)) continue;
+      seen.add(theme);
+      const group = themes.find((entry) => entry.theme === theme);
+      if (group) chosen.push(group);
+      if (chosen.length >= QUICK_THEMES) break;
+    }
+    return chosen;
+  }, [allTags, themes]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTheme, setPickerTheme] = useState<string | null>(null);
   const [pickerQuery, setPickerQuery] = useState("");

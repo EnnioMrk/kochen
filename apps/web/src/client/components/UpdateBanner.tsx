@@ -55,7 +55,11 @@ export function UpdateBanner() {
   };
 
   return (
-    <div role="status" className="border-b border-brand/20 bg-brand/[0.06]">
+    <div
+      role="status"
+      className="fixed inset-x-0 top-0 z-50 border-b border-brand/20 bg-paper shadow-sm"
+      style={{ paddingTop: "var(--safe-top, 0px)" }}
+    >
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 sm:px-6">
         <RefreshCw className="size-4 shrink-0 text-brand" aria-hidden />
         <p className="min-w-0 flex-1 text-sm text-ink">

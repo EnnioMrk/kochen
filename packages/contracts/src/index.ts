@@ -430,6 +430,10 @@ export const FilterDsl = z
       .max(10)
       .default([]),
     cookedBy: z.array(z.string()).max(10).default([]),
+    /** People who wrote the recipe, not people who cooked it. */
+    authors: z.array(z.string()).max(10).default([]),
+    /** Words that must appear in an ingredient line, such as "peach" or "Pfirsich". */
+    ingredients: z.array(z.string().min(2).max(40)).max(20).default([]),
     owner: z.enum(["me", "friends", "all"]).default("all"),
     sort: z.enum(["rating_desc", "newest", "title"]).default("rating_desc"),
   })

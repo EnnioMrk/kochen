@@ -16,7 +16,7 @@ import {
 import { buildShoppingList } from "../src/shopping";
 import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
-import { compileFilter, FilterValidationError, personTokens } from "../src/filter";
+import { compileFilter, FilterValidationError, ingredientStem, personTokens } from "../src/filter";
 import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
@@ -202,6 +202,8 @@ describe("filter", () => {
         categories: ["Wochenende"],
         ratings: [{ person: "Anna", min: 4 }],
         cookedBy: ["me"],
+        authors: [],
+        ingredients: [],
         owner: "friends",
         sort: "newest",
       },
@@ -215,7 +217,7 @@ describe("filter", () => {
 
   it("rejects an unknown person, tag or category", () => {
     const base = {
-      tagsAll: [], tagsAny: [], categories: [], cookedBy: [],
+      tagsAll: [], tagsAny: [], categories: [], cookedBy: [], authors: [], ingredients: [],
       owner: "all" as const, sort: "newest" as const,
     };
     expect(() => compileFilter({ ...base, ratings: [{ person: "Fremd", min: 4 }] }, ctx)).toThrow(
@@ -227,10 +229,48 @@ describe("filter", () => {
 
   it("never returns a private recipe of another person", () => {
     const { sql } = compileFilter(
-      { tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [], owner: "all", sort: "title" },
+      {
+        tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [], authors: [], ingredients: [],
+        owner: "all", sort: "title",
+      },
       ctx,
     );
     expect(sql).toContain("r.visibility <> 'private'");
+  });
+
+  it("reads a recipe from a person as their own recipe, not one they cooked", () => {
+    const { sql, params } = compileFilter(
+      {
+        tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [],
+        authors: ["Anna"], ingredients: [],
+        owner: "all", sort: "newest",
+      },
+      ctx,
+    );
+    expect(sql).toContain("r.owner_id = any(");
+    expect(sql).not.toContain("cook_events");
+    expect(params.flat()).toContain("friend-id");
+  });
+
+  it("looks for a food in the ingredient lines, not in the tags", () => {
+    const { sql, params } = compileFilter(
+      {
+        tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [], authors: [],
+        ingredients: ["Pfirsich"],
+        owner: "all", sort: "newest",
+      },
+      ctx,
+    );
+    expect(sql).toContain("from recipe_ingredients");
+    expect(sql).not.toContain("recipe_tags");
+    expect(sql).not.toContain("Pfirsich");
+    expect(params).toContain("%pfirsich%");
+  });
+
+  it("matches peach and peaches with one stem", () => {
+    expect(ingredientStem("Peaches")).toBe("peach");
+    expect(ingredientStem("Pfirsiche")).toBe("pfirsich");
+    expect(ingredientStem("Tomaten")).toBe("tomat");
   });
 
   it("maps German person tokens", () => {

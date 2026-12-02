@@ -43,6 +43,8 @@ function sortLabel(sort: FilterDsl["sort"]): string {
 function filterChips(filter: FilterDsl): string[] {
   const chips: string[] = [];
   for (const tag of filter.tagsAll) chips.push(`Tag: ${tag}`);
+  for (const author of filter.authors) chips.push(`Rezept von ${personLabel(author)}`);
+  for (const ingredient of filter.ingredients) chips.push(`Mit Zutat: ${ingredient}`);
   for (const tag of filter.tagsAny) chips.push(`Tag (einer): ${tag}`);
   for (const category of filter.categories) chips.push(`Kategorie: ${category}`);
   for (const rating of filter.ratings) {
