@@ -186,6 +186,12 @@ describe("diff", () => {
 });
 
 describe("filter", () => {
+  const base = {
+    tagsAll: [], tagsAny: [], tagsNone: [], categories: [], ratings: [], cookedBy: [],
+    neverCookedBy: [], cookedBeforeDays: null, authors: [], ingredients: [],
+    ingredientsExclude: [], text: [], maxMinutes: null, similarTo: null, groups: [],
+    owner: "all" as const, sort: "newest" as const,
+  };
   const ctx = {
     viewerId: "me-id",
     friendIds: ["friend-id"],
@@ -197,13 +203,11 @@ describe("filter", () => {
   it("compiles tags, persons and sort to parameters", () => {
     const { sql, params } = compileFilter(
       {
+        ...base,
         tagsAll: ["vegetarisch"],
-        tagsAny: [],
         categories: ["Wochenende"],
         ratings: [{ person: "Anna", min: 4 }],
         cookedBy: ["me"],
-        authors: [],
-        ingredients: [],
         owner: "friends",
         sort: "newest",
       },
@@ -216,10 +220,6 @@ describe("filter", () => {
   });
 
   it("rejects an unknown person, tag or category", () => {
-    const base = {
-      tagsAll: [], tagsAny: [], categories: [], cookedBy: [], authors: [], ingredients: [],
-      owner: "all" as const, sort: "newest" as const,
-    };
     expect(() => compileFilter({ ...base, ratings: [{ person: "Fremd", min: 4 }] }, ctx)).toThrow(
       FilterValidationError,
     );
@@ -229,10 +229,7 @@ describe("filter", () => {
 
   it("never returns a private recipe of another person", () => {
     const { sql } = compileFilter(
-      {
-        tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [], authors: [], ingredients: [],
-        owner: "all", sort: "title",
-      },
+      { ...base, sort: "title" },
       ctx,
     );
     expect(sql).toContain("r.visibility <> 'private'");
@@ -240,11 +237,7 @@ describe("filter", () => {
 
   it("reads a recipe from a person as their own recipe, not one they cooked", () => {
     const { sql, params } = compileFilter(
-      {
-        tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [],
-        authors: ["Anna"], ingredients: [],
-        owner: "all", sort: "newest",
-      },
+      { ...base, authors: ["Anna"] },
       ctx,
     );
     expect(sql).toContain("r.owner_id = any(");
@@ -254,11 +247,7 @@ describe("filter", () => {
 
   it("looks for a food in the ingredient lines, not in the tags", () => {
     const { sql, params } = compileFilter(
-      {
-        tagsAll: [], tagsAny: [], categories: [], ratings: [], cookedBy: [], authors: [],
-        ingredients: ["Pfirsich"],
-        owner: "all", sort: "newest",
-      },
+      { ...base, ingredients: ["Pfirsich"] },
       ctx,
     );
     expect(sql).toContain("from recipe_ingredients");
@@ -271,6 +260,74 @@ describe("filter", () => {
     expect(ingredientStem("Peaches")).toBe("peach");
     expect(ingredientStem("Pfirsiche")).toBe("pfirsich");
     expect(ingredientStem("Tomaten")).toBe("tomat");
+  });
+
+  it("reads a food avoidance as a not-exists", () => {
+    const { sql, params } = compileFilter({ ...base, ingredientsExclude: ["Nüsse"] }, ctx);
+    expect(sql).toContain("not exists (select 1 from recipe_ingredients");
+    expect(params).toContain("%nüss%");
+  });
+
+  it("keeps an excluded tag out of the result", () => {
+    const { sql } = compileFilter({ ...base, tagsNone: ["vegetarisch"] }, ctx);
+    expect(sql).toContain("not exists (select 1 from recipe_tags");
+    expect(() => compileFilter({ ...base, tagsNone: ["gibt-es-nicht"] }, ctx)).toThrow(FilterValidationError);
+  });
+
+  it("looks in the title and description, never in the body text", () => {
+    const { sql } = compileFilter({ ...base, text: ["Ofen"] }, ctx);
+    expect(sql).toContain("r.title ilike");
+    expect(sql).toContain("r.description");
+    expect(sql).not.toContain("raw_text");
+  });
+
+  it("filters by measured minutes and by the last cook", () => {
+    const { sql, params } = compileFilter({ ...base, maxMinutes: 30, cookedBeforeDays: 10 }, ctx);
+    expect(sql).toContain("sum(rs.duration_s)");
+    expect(params).toContain(1800);
+    expect(sql).toContain("max(ce.cooked_at)");
+    expect(params).toContain(10);
+  });
+
+  it("reads never cooked as no cook event", () => {
+    const { sql } = compileFilter({ ...base, neverCookedBy: ["me"] }, ctx);
+    expect(sql).toContain("not exists (select 1 from cook_events");
+  });
+
+  it("joins the ways of one word with or", () => {
+    const { sql } = compileFilter(
+      {
+        ...base,
+        tagsAll: ["vegetarisch"],
+        groups: [{ anyOf: [{ text: "Pfirsich" }, { ingredient: "Pfirsich" }, { tag: "pfirsiche" }] }],
+      },
+      { ...ctx, knownTags: ["vegetarisch", "pfirsiche"] },
+    );
+    const block = sql.slice(sql.indexOf("(r.title ilike"));
+    expect(block).toContain(" or ");
+    expect(block).toContain("recipe_ingredients");
+    expect(sql).toContain("lower(t.slug) = lower(");
+  });
+
+  it("drops a way that names an unknown tag", () => {
+    const withUnknown = compileFilter(
+      { ...base, groups: [{ anyOf: [{ tag: "gibt-es-nicht" }, { text: "Pfirsich" }] }] },
+      ctx,
+    );
+    expect(withUnknown.sql).toContain("r.title ilike");
+    expect(() =>
+      compileFilter({ ...base, groups: [{ anyOf: [{ tag: "gibt-es-nicht" }] }] }, ctx),
+    ).not.toThrow();
+  });
+
+  it("needs a resolved recipe for a similar wish", () => {
+    expect(() => compileFilter({ ...base, similarTo: "Omas Kuchen" }, ctx)).toThrow(FilterValidationError);
+    const { sql } = compileFilter(
+      { ...base, similarTo: "Omas Kuchen" },
+      { ...ctx, similarToId: "target-id" },
+    );
+    expect(sql).toContain("r.id <> ");
+    expect(sql).toContain("recipe_ingredients");
   });
 
   it("maps German person tokens", () => {

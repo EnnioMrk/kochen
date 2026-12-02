@@ -34,18 +34,25 @@ Nutze nur das gegebene Rezept. Wenn etwas fehlt, sage das.
 Antworte als JSON: {"answer": string, "kind": "answer"|"substitution"|"amount"|"success"|"missing_ingredient"}.`;
 
 const FILTER_PROMPT = `Du wandelst einen deutschen Wunsch in einen Filter um. Antworte nur mit JSON.
-Erlaubte Schlüssel: tagsAll, tagsAny, categories, ratings, cookedBy, authors, ingredients, owner, sort.
+Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, categories, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, groups, owner, sort.
 - person: nur "me" oder ein Name aus der Liste.
 - min: halbe Sterne von 0.5 bis 5.
 - owner: "me"|"friends"|"all".
 - sort: "rating_desc"|"newest"|"title".
-- authors: wer das Rezept geschrieben hat ("ein Rezept von Anna", "von Anna"). Nicht "gekocht von Anna".
-- cookedBy: wer das Rezept schon gekocht hat ("was Anna schon gekocht hat").
-- ingredients: ein Lebensmittel, das im Rezept steckt ("mit Pfirsichen", "mit Hackfleisch"). Nenne das Grundwort in der Einzahl ("Pfirsich").
+- authors: wer das Rezept geschrieben hat ("ein Rezept von Anna"). Nicht "gekocht von Anna".
+- cookedBy: wer das Rezept schon gekocht hat. neverCookedBy: wer es noch nie gekocht hat ("noch nie gekocht" ist ["me"]).
+- cookedBeforeDays: eine Zahl. Nur Rezepte, deren letzter Kochvorgang von dir mindestens so viele Tage her ist ("lange nicht gekocht", "seit 30 Tagen nicht").
+- ingredients: ein klar genanntes Lebensmittel ("mit Pfirsichen", "mit Hackfleisch"). Grundwort in der Einzahl ("Pfirsich").
+- ingredientsExclude: ein Lebensmittel, das nicht vorkommen darf ("ohne Nüsse").
+- text: Wörter, die im Titel oder in der Beschreibung stehen müssen. Nie im Rezepttext.
+- maxMinutes: eine Zahl in Minuten ("unter 30 Minuten" ist 30).
+- tagsNone: vorhandene Tags, die nicht gelten dürfen ("nicht vegetarisch").
+- similarTo: der Titel eines Rezepts, wenn der Wunsch "so wie X" oder "ähnlich wie X" lautet.
+- groups: eine Liste von ODER-Blöcken. Jeder Block hat "anyOf" mit Wegen: {"tag": ...}, {"ingredient": ...}, {"text": ...}, {"category": ...}. Die Blöcke gelten zusammen mit den anderen Schlüsseln (UND). Nutze einen Block, wenn dasselbe Wort an verschiedenen Stellen stehen kann ("irgendwas mit Pfirsich" → Titel, Zutat oder Tag). Ein klar genanntes Lebensmittel gehört in ingredients, nicht in einen Block.
 - Ein Lebensmittel gehört nie in tagsAll oder tagsAny. Dort stehen nur Tags aus der Tag-Liste.
-- "ohne X" hat keinen Schlüssel. Lass es weg.
-- Keine anderen Schlüssel. Keine Erklärungen.
-Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"authors":[],"ingredients":["Pfirsich"],"owner":"all","sort":"rating_desc"}`;
+- "ohne X" hat keinen Tag-Schlüssel. Nutze ingredientsExclude oder tagsNone.
+- Keine anderen Schlüssel. Keine Erklärungen. Leere Listen bleiben leer, nichts erfinden.
+Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"categories":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":["Pfirsich"],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"groups":[{"anyOf":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]}],"owner":"all","sort":"rating_desc"}`;
 
 export class GeminiProvider implements AiProvider {
   readonly name = "gemini";

@@ -63,6 +63,22 @@ search.post("/", async (c) => {
 
     // The model may answer with keys outside the schema; validate again here.
     const filter = FilterDsl.parse(parsed);
+
+    // "so wie Omas Kuchen" names a title, not an id. Resolve it to a recipe
+    // the viewer may see, so the compiler can compare tags and ingredients.
+    let similarToId: string | null = null;
+    if (filter.similarTo) {
+      const similar = await sql<{ id: string }[]>`
+        select id from recipes
+        where deleted_at is null and archived_at is null
+          and (visibility <> 'private' or owner_id = ${user.id})
+          and title ilike ${`%${filter.similarTo}%`}
+        order by length(title)
+        limit 1
+      `;
+      similarToId = similar[0]?.id ?? null;
+    }
+
     let compiled;
     try {
       compiled = compileFilter(filter, {
@@ -71,6 +87,7 @@ search.post("/", async (c) => {
         persons,
         knownTags: tagRows.map((tag) => tag.slug),
         knownCategories: categoryRows.map((category) => category.name),
+        similarToId,
       });
     } catch (error) {
       if (error instanceof FilterValidationError) throw invalid(error.message);

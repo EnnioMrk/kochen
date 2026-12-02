@@ -40,11 +40,30 @@ function sortLabel(sort: FilterDsl["sort"]): string {
   return "beste Bewertung zuerst";
 }
 
+function matchLabel(match: FilterDsl["groups"][number]["anyOf"][number]): string {
+  if (match.tag) return `Tag „${match.tag}“`;
+  if (match.ingredient) return `Zutat „${match.ingredient}“`;
+  if (match.category) return `Kategorie „${match.category}“`;
+  if (match.text) return `Wort „${match.text}“ im Titel`;
+  return "";
+}
+
 function filterChips(filter: FilterDsl): string[] {
   const chips: string[] = [];
   for (const tag of filter.tagsAll) chips.push(`Tag: ${tag}`);
+  for (const tag of filter.tagsNone) chips.push(`Nicht: ${tag}`);
   for (const author of filter.authors) chips.push(`Rezept von ${personLabel(author)}`);
   for (const ingredient of filter.ingredients) chips.push(`Mit Zutat: ${ingredient}`);
+  for (const ingredient of filter.ingredientsExclude) chips.push(`Ohne Zutat: ${ingredient}`);
+  for (const word of filter.text) chips.push(`Im Titel: ${word}`);
+  for (const group of filter.groups) {
+    const parts = group.anyOf.map(matchLabel).filter(Boolean);
+    if (parts.length > 0) chips.push(parts.join(" oder "));
+  }
+  for (const person of filter.neverCookedBy) chips.push(`Noch nie gekocht von ${personLabel(person)}`);
+  if (filter.cookedBeforeDays !== null) chips.push(`Zuletzt gekocht vor mindestens ${filter.cookedBeforeDays} Tagen`);
+  if (filter.maxMinutes !== null) chips.push(`Höchstens ${filter.maxMinutes} Minuten`);
+  if (filter.similarTo) chips.push(`Ähnlich wie „${filter.similarTo}“`);
   for (const tag of filter.tagsAny) chips.push(`Tag (einer): ${tag}`);
   for (const category of filter.categories) chips.push(`Kategorie: ${category}`);
   for (const rating of filter.ratings) {

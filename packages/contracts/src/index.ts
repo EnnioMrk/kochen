@@ -415,10 +415,29 @@ export const AiAnswer = z.object({
   kind: z.enum(["answer", "substitution", "amount", "success", "missing_ingredient"]),
 });
 
+/** One way a wish can be satisfied: a tag, a food, a word or a category. */
+export const FilterMatch = z
+  .object({
+    tag: z.string().max(60).optional(),
+    ingredient: z.string().min(2).max(40).optional(),
+    text: z.string().min(2).max(60).optional(),
+    category: z.string().max(60).optional(),
+  })
+  .strict();
+export type FilterMatch = z.infer<typeof FilterMatch>;
+
+/**
+ * One OR block. The blocks are ANDed with the rest of the filter, so a wish
+ * such as "peaches, wherever they sit" becomes one block with several ways.
+ */
+export const FilterGroup = z.object({ anyOf: z.array(FilterMatch).min(1).max(8) }).strict();
+export type FilterGroup = z.infer<typeof FilterGroup>;
+
 export const FilterDsl = z
   .object({
     tagsAll: z.array(z.string()).max(20).default([]),
     tagsAny: z.array(z.string()).max(20).default([]),
+    tagsNone: z.array(z.string()).max(20).default([]),
     categories: z.array(z.string()).max(20).default([]),
     ratings: z
       .array(
@@ -430,10 +449,24 @@ export const FilterDsl = z
       .max(10)
       .default([]),
     cookedBy: z.array(z.string()).max(10).default([]),
+    /** People who never cooked this recipe. */
+    neverCookedBy: z.array(z.string()).max(10).default([]),
+    /** Only recipes whose last cook by the viewer is at least these days ago. */
+    cookedBeforeDays: z.number().int().min(1).max(3650).nullable().default(null),
     /** People who wrote the recipe, not people who cooked it. */
     authors: z.array(z.string()).max(10).default([]),
     /** Words that must appear in an ingredient line, such as "peach" or "Pfirsich". */
     ingredients: z.array(z.string().min(2).max(40)).max(20).default([]),
+    /** Foods that must not appear in an ingredient line. */
+    ingredientsExclude: z.array(z.string().min(2).max(40)).max(20).default([]),
+    /** Words that must appear in the title or the description, never the body. */
+    text: z.array(z.string().min(2).max(60)).max(10).default([]),
+    /** Only recipes whose measured minutes stay at or under this limit. */
+    maxMinutes: z.number().int().min(1).max(1440).nullable().default(null),
+    /** Title of a recipe to find similar dishes to. */
+    similarTo: z.string().max(200).nullable().default(null),
+    /** OR blocks, ANDed with everything above. */
+    groups: z.array(FilterGroup).max(6).default([]),
     owner: z.enum(["me", "friends", "all"]).default("all"),
     sort: z.enum(["rating_desc", "newest", "title"]).default("rating_desc"),
   })

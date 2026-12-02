@@ -14,6 +14,8 @@ export type FilterContext = {
   persons: Record<string, string>;
   knownTags: string[];
   knownCategories: string[];
+  /** The recipe the wish called similar, already resolved by the caller. */
+  similarToId?: string | null;
 };
 
 export type CompiledFilter = {
@@ -60,6 +62,20 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     throw new FilterValidationError(`unknown_person:${token}`);
   };
 
+  const tagCond = (tag: string): string =>
+    `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = lower(${p(tag)}))`;
+  const categoryCond = (category: string): string =>
+    `exists (select 1 from recipe_categories rc join categories c on c.id = rc.category_id where rc.recipe_id = r.id and lower(c.name) = lower(${p(category)}))`;
+  const ingredientCond = (food: string): string =>
+    `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ri.name ilike ${p(`%${ingredientStem(food)}%`)})`;
+  // Title and description only: the body of a long page must not match.
+  const textCond = (word: string): string =>
+    `(r.title ilike ${p(`%${word}%`)} or coalesce(r.description, '') ilike ${p(`%${word}%`)})`;
+  const tagOverlap = (target: string): string =>
+    `exists (select 1 from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(target)}::uuid)`;
+  const ingredientOverlap = (target: string): string =>
+    `exists (select 1 from recipe_ingredients ri join recipe_ingredients ri2 on lower(ri2.name) = lower(ri.name) where ri.recipe_id = r.id and ri2.recipe_id = ${p(target)}::uuid)`;
+
   const where: string[] = ["r.deleted_at is null", "r.archived_at is null"];
   const viewer = p(ctx.viewerId);
   where.push(`(r.visibility <> 'private' or r.owner_id = ${viewer})`);
@@ -81,9 +97,7 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   }
 
   for (const tag of dsl.tagsAll) {
-    where.push(
-      `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = lower(${p(tag)}))`,
-    );
+    where.push(tagCond(tag));
   }
   if (dsl.tagsAny.length > 0) {
     where.push(
@@ -116,9 +130,53 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
 
   // A food is looked for in the ingredient lines. The tag list stays free of it.
   for (const ingredient of dsl.ingredients) {
+    where.push(ingredientCond(ingredient));
+  }
+  for (const ingredient of dsl.ingredientsExclude) {
+    where.push(`not ${ingredientCond(ingredient)}`);
+  }
+  for (const word of dsl.text) {
+    where.push(textCond(word));
+  }
+  for (const tag of dsl.tagsNone) {
+    if (!knownTags.has(tag.toLowerCase())) throw new FilterValidationError(`unknown_tag:${tag}`);
+    where.push(`not ${tagCond(tag)}`);
+  }
+  for (const person of dsl.neverCookedBy) {
+    const personId = resolvePerson(person);
     where.push(
-      `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ri.name ilike ${p(`%${ingredientStem(ingredient)}%`)})`,
+      `not exists (select 1 from cook_events ce where ce.recipe_id = r.id and ce.user_id = ${p(personId)}::uuid)`,
     );
+  }
+  if (dsl.cookedBeforeDays !== null) {
+    // Cooked at some point, and that point is at least this far back.
+    const viewerAgain = p(ctx.viewerId);
+    where.push(
+      `coalesce((select max(ce.cooked_at) from cook_events ce where ce.recipe_id = r.id and ce.user_id = ${viewerAgain}::uuid), null) <= now() - make_interval(days => ${p(dsl.cookedBeforeDays)})`,
+    );
+  }
+  if (dsl.maxMinutes !== null) {
+    where.push(
+      `(select coalesce(sum(rs.duration_s), 0) from recipe_steps rs where rs.recipe_id = r.id) between 1 and ${p(dsl.maxMinutes * 60)}`,
+    );
+  }
+  if (dsl.similarTo) {
+    const target = ctx.similarToId;
+    if (!target) throw new FilterValidationError(`unknown_recipe:${dsl.similarTo}`);
+    where.push(`r.id <> ${p(target)}`);
+    where.push(`(${tagOverlap(target)} or ${ingredientOverlap(target)})`);
+  }
+
+  // Each block is one OR: the wish may sit in the title, a tag or a food.
+  for (const group of dsl.groups) {
+    const parts: string[] = [];
+    for (const match of group.anyOf) {
+      if (match.tag && knownTags.has(match.tag.toLowerCase())) parts.push(tagCond(match.tag));
+      if (match.category && knownCategories.has(match.category.toLowerCase())) parts.push(categoryCond(match.category));
+      if (match.ingredient) parts.push(ingredientCond(match.ingredient));
+      if (match.text) parts.push(textCond(match.text));
+    }
+    if (parts.length > 0) where.push(`(${parts.join(" or ")})`);
   }
 
   const sort =
