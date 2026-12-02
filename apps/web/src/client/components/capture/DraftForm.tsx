@@ -594,7 +594,7 @@ export function DraftForm({
           <div key={group.theme || "weitere"} className="rounded-xl border border-line/70 bg-paper/40 p-3">
             <p className="text-xs font-semibold uppercase tracking-[0.1em] text-ink-soft">{group.label}</p>
 
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {group.tags.length === 0 && (
                 <span className="text-xs text-ink-soft">Noch kein Tag in diesem Thema.</span>
               )}
@@ -614,6 +614,32 @@ export function DraftForm({
                   </button>
                 </span>
               ))}
+
+              {/* The field sits beside the chips and wraps to the next line when narrow. */}
+              <form
+                className="flex min-w-40 flex-1 items-center gap-1 sm:flex-none"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addTag(group.theme, tagDrafts[group.theme] ?? "");
+                }}
+              >
+                <Input
+                  value={tagDrafts[group.theme] ?? ""}
+                  maxLength={60}
+                  aria-label={`Tag zu ${group.label} hinzufügen`}
+                  placeholder="Tag hinzufügen"
+                  onChange={(event) => setTagDrafts((current) => ({ ...current, [group.theme]: event.target.value }))}
+                  className="h-7 min-w-28 rounded-full text-xs sm:w-40"
+                />
+                <button
+                  type="submit"
+                  aria-label={`Tag zu ${group.label} hinzufügen`}
+                  disabled={!(tagDrafts[group.theme] ?? "").trim()}
+                  className="tap inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink-soft transition hover:border-ink/30 hover:text-ink disabled:opacity-40"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </form>
             </div>
 
             {group.ideas.length > 0 && (
@@ -634,25 +660,6 @@ export function DraftForm({
               </div>
             )}
 
-            <form
-              className="mt-2 flex items-center gap-1.5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                addTag(group.theme, tagDrafts[group.theme] ?? "");
-              }}
-            >
-              <Input
-                value={tagDrafts[group.theme] ?? ""}
-                maxLength={60}
-                aria-label={`Tag zu ${group.label} hinzufügen`}
-                placeholder="Tag hinzufügen"
-                onChange={(event) => setTagDrafts((current) => ({ ...current, [group.theme]: event.target.value }))}
-                className="h-8 text-xs"
-              />
-              <Button type="submit" variant="ghost" size="sm" className="text-xs">
-                Hinzufügen
-              </Button>
-            </form>
           </div>
         ))}
 
