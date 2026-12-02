@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { RecipeInput, UnitKey } from "@rezeptor/contracts";
 import { TAG_GENERA, tagGenus, tagGenusLabel } from "@rezeptor/core";
-import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { Badge, Button, Card, Field, IconButton, Input, Select, Textarea } from "../ui";
 
 const UNITS: Array<{ value: UnitKey; label: string }> = [
@@ -672,12 +672,13 @@ export function DraftForm({
           }}
         >
           <span className="text-xs text-ink-soft">Neuer Tag</span>
-          <div className="w-36 shrink-0">
-            <Select
+          {/* A plain select: it sizes to its longest theme and centres the text itself. */}
+          <div className="relative inline-flex shrink-0 items-center">
+            <select
               value={newTagTheme}
               aria-label="Thema für den neuen Tag"
               onChange={(event) => setNewTagTheme(event.target.value)}
-              className="h-8 px-2.5 py-0 text-xs leading-none"
+              className="h-8 w-auto appearance-none rounded-full border border-line bg-surface pl-3 pr-8 text-xs text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15"
             >
               <option value="" disabled>
                 Thema wählen
@@ -687,7 +688,8 @@ export function DraftForm({
                   {genus.label}
                 </option>
               ))}
-            </Select>
+            </select>
+            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 size-3.5 text-ink-soft" />
           </div>
           <Input
             value={newTagName}
