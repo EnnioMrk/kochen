@@ -166,7 +166,7 @@ docker build --target worker -t kochen-worker .
 
 Dokploy (Ennio, `84.247.128.111`):
 
-- Project `Kochen`.
+- Project `Rezeptor`.
 - `PostgreSQL` service with a volume and a daily backup.
 - Application `web`: Git source, Dockerfile target `web`, port 3000, domains
   `rezeptor.ennio.vip`, `rezepte.ennio.vip` and `kochen.ennio.vip`, health

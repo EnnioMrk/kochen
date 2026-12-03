@@ -708,7 +708,7 @@ concurrency of 1 keep memory flat. The worker image is built once per release.
 
 ## 14. Deploy and operations
 
-- Dokploy on Ennio (`84.247.128.111`), project `Kochen`:
+- Dokploy on Ennio (`84.247.128.111`), project `Rezeptor`:
   - application `web` (Swarm service), port 3000, domains
     `rezeptor.ennio.vip`, `rezepte.ennio.vip` and `kochen.ennio.vip`;
   - application `worker`, no domain;
