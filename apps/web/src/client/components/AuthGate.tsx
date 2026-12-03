@@ -1,21 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "./ui";
 import { BrandMark, BrandWordmark } from "./Brand";
+import { AccessNotify } from "./AccessNotify";
 import {
   accessState,
   login as platformLogin,
   logout as platformLogout,
+  PROJECT,
   requestAccess,
+  requestFor,
   signup as platformSignup,
+  type AccessRequest,
 } from "../lib/platform";
 import { setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
 
-type Mode = "login" | "signup" | "request" | "pending";
+type Mode = "checking" | "login" | "signup" | "request" | "pending";
 
 export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry: () => void }) {
-  const [mode, setMode] = useState<Mode>(code === "not_member" ? "request" : "login");
+  const [mode, setMode] = useState<Mode>(code === "not_member" ? "checking" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -23,23 +27,47 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dev, setDev] = useState("");
+  const [answer, setAnswer] = useState<AccessRequest | null>(null);
 
-  useEffect(() => {
-    if (code === "not_member" && mode === "login") setMode("request");
-  }, [code, mode]);
+  /* `onRetry` is a fresh closure on every render. Keep it in a ref so the
+     gate check runs once per code, not once per render. */
+  const retry = useRef(onRetry);
+  retry.current = onRetry;
 
+  /**
+   * A known account without access lands here on every reload. Ask the
+   * platform what it already knows before showing the form: a pending request
+   * belongs on the waiting screen, not behind a second request.
+   */
   useEffect(() => {
-    if (code !== "not_member") return;
+    if (code !== "not_member") {
+      setMode("login");
+      return;
+    }
     let alive = true;
+    setMode("checking");
     accessState()
       .then((state) => {
         if (!alive) return;
-        const pending = state.requests.some(
-          (request) => request.status === "pending" && request.message !== undefined,
-        );
-        if (pending) setMode("pending");
+        if (state.projects.includes(PROJECT)) {
+          retry.current();
+          return;
+        }
+        const request = requestFor(state.requests, PROJECT);
+        setAnswer(request);
+        if (request?.status === "pending") {
+          setMode("pending");
+          return;
+        }
+        if (request?.status === "approved") {
+          retry.current();
+          return;
+        }
+        setMode("request");
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setMode("request");
+      });
     return () => {
       alive = false;
     };
@@ -83,7 +111,9 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
         ? "Konto erstellen"
         : mode === "request"
           ? "Zugang anfragen"
-          : "Anfrage ist unterwegs";
+          : mode === "pending"
+            ? "Anfrage ist unterwegs"
+            : "Einen Moment";
 
   const lede =
     mode === "login"
@@ -92,7 +122,9 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
         ? "Ein Konto reicht für alle privaten Seiten. Der Zugang zu Rezeptor wird danach freigegeben."
         : mode === "request"
           ? "Dein Konto ist bekannt, aber Rezeptor ist noch nicht freigegeben. Schreib eine kurze Nachricht – der Betreiber antwortet."
-          : "Der Betreiber sieht deine Anfrage. Du bekommst eine E-Mail, sobald sie beantwortet ist.";
+          : mode === "pending"
+            ? "Der Betreiber sieht deine Anfrage. Du bekommst eine E-Mail, sobald sie beantwortet ist."
+            : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
 
   return (
     <div
@@ -115,17 +147,29 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
           <h2 className="text-xl">{title}</h2>
           <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{lede}</p>
 
-          {mode === "pending" ? (
+          {mode === "checking" ? (
+            <div className="mt-6 flex items-center gap-2 text-sm text-ink-soft">
+              <Loader2 className="size-4 animate-spin text-brand" />
+              Zugang wird geprüft …
+            </div>
+          ) : mode === "pending" ? (
             <div className="mt-6 space-y-3">
               <div className="rounded-xl bg-sage-soft px-4 py-3 text-sm text-sage-text">
                 Deine Anfrage liegt beim Betreiber. Nichts weiter zu tun.
               </div>
+              <AccessNotify />
               <Button variant="secondary" className="w-full" onClick={() => void signOut()}>
                 Abmelden
               </Button>
             </div>
           ) : (
             <form className="mt-5 space-y-3" onSubmit={submit}>
+              {mode === "request" && answer?.status === "denied" && (
+                <p className="rounded-lg bg-ink/5 px-3 py-2 text-sm leading-relaxed text-ink-soft">
+                  Die letzte Anfrage wurde abgelehnt.{answer.note ? ` ${answer.note}` : ""} Du kannst es erneut
+                  versuchen.
+                </p>
+              )}
               {mode === "signup" && (
                 <Field label="Name">
                   <Input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />

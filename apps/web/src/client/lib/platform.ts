@@ -19,10 +19,32 @@ export type PlatformUser = {
   projects: string[];
 };
 
+export type AccessRequest = {
+  id: string;
+  projectId: string;
+  projectSlug: string | null;
+  status: string;
+  message: string;
+  note: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
 export type AccessState = {
   projects: string[];
-  requests: Array<{ id: string; projectId: string; status: string; message: string; createdAt: string }>;
+  requests: AccessRequest[];
 };
+
+/**
+ * The request that decides this gate. A pending one wins over an older answer,
+ * so a second request never hides the one still on the table.
+ */
+export function requestFor(requests: AccessRequest[], slug: string): AccessRequest | null {
+  const mine = requests
+    .filter((request) => request.projectSlug === slug)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return mine.find((request) => request.status === "pending") ?? mine[0] ?? null;
+}
 
 export class PlatformError extends Error {
   constructor(
@@ -100,7 +122,31 @@ export function requestAccess(message: string): Promise<unknown> {
 }
 
 export function accessState(): Promise<AccessState> {
-  return call("/access");
+  return call("/auth/access");
+}
+
+export type AccessPushKey = { publicKey: string; enabled: boolean };
+
+/** The VAPID key for this browser's one notification about the access. */
+export function accessPushKey(): Promise<AccessPushKey> {
+  return call("/access/push/key");
+}
+
+export function subscribeAccessPush(input: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}): Promise<unknown> {
+  return call("/access/push", {
+    method: "POST",
+    body: JSON.stringify({ slug: PROJECT, ...input }),
+  });
+}
+
+export function unsubscribeAccessPush(endpoint: string): Promise<unknown> {
+  return call("/access/push", {
+    method: "DELETE",
+    body: JSON.stringify({ endpoint }),
+  });
 }
 
 /* --------------------------------------------------------------- token ---- */
