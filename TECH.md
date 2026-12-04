@@ -21,6 +21,8 @@ These facts are verified against the live platform and the `portfolio` source.
 - The token `name` is not a display name. On first open the app asks for a
   first and last name (`users.first_name`, `users.last_name`) and derives
   `users.name` from them. The name is not public.
+- Signup sends only the first name to the platform. The last name stays in
+  this browser until the account can save its name in rezeptor.
 - The backend verifies the token with the public key from
   `https://api.ennio.vip/v1/.well-known/jwks.json` (kid `ennio-1`). No round
   trip per request.

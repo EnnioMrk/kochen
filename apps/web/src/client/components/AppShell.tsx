@@ -82,7 +82,7 @@ export function AppShell() {
 
   /* The name is the identity everywhere: recipes, comments and friends. No
      other screen opens before the account has one. */
-  if (!me.firstName?.trim() || !me.lastName?.trim()) return <NameOnboarding />;
+  if (!me.firstName?.trim() || !me.lastName?.trim()) return <NameOnboarding email={me.email} />;
 
   const onCooking = /^\/rezept\/[^/]+\/kochen/.test(location.pathname);
   const onPrint = /\/drucken$/.test(location.pathname);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, qk } from "../lib/api";
+import { clearSignupName, readSignupName } from "../lib/signup-name";
 import { Button, Card, Field, Input } from "./ui";
 import { BrandMark, BrandWordmark } from "./Brand";
 
@@ -8,16 +9,20 @@ import { BrandMark, BrandWordmark } from "./Brand";
  * Blocks the app until a member states a first and last name. The platform
  * handle is never shown, so the first open of every account lands here.
  */
-export function NameOnboarding() {
+export function NameOnboarding({ email }: { email: string | null }) {
   const queryClient = useQueryClient();
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+  const [draft] = useState(() => readSignupName(email));
+  const [firstName, setFirstName] = useState(draft?.firstName ?? "");
+  const [lastName, setLastName] = useState(draft?.lastName ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
     mutationFn: (body: { firstName: string; lastName: string }) =>
       api<{ updated: boolean }>("/api/me", { method: "PATCH", body }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.me }),
+    onSuccess: async () => {
+      clearSignupName(email);
+      await queryClient.invalidateQueries({ queryKey: qk.me });
+    },
     onError: (caught) =>
       setError(caught instanceof Error ? caught.message : "Der Name konnte nicht gespeichert werden."),
   });
@@ -57,6 +62,11 @@ export function NameOnboarding() {
             Rezeptor ist nicht öffentlich. Deinen Namen sehen nur deine Freunde. Trage deshalb deinen
             Vor- und Nachnamen ein. Dein ennio.vip-Benutzername wird nicht angezeigt.
           </p>
+          {draft && (
+            <p className="mt-2 rounded-lg bg-sage-soft px-3 py-2 text-sm leading-relaxed text-sage-text">
+              Deine Angaben aus der Anmeldung sind schon eingetragen. Prüfe sie bitte.
+            </p>
+          )}
 
           <form className="mt-5 space-y-3" onSubmit={submit}>
             <div className="grid gap-3 sm:grid-cols-2">

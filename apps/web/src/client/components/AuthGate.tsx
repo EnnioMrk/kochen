@@ -20,6 +20,7 @@ import {
 } from "../lib/platform";
 import { setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
+import { saveSignupName } from "../lib/signup-name";
 
 type Mode = "checking" | "login" | "signup" | "verify" | "request" | "pending" | "stuck";
 
@@ -56,7 +57,8 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   const [mode, setMode] = useState<Mode>(code === "not_member" ? "checking" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [message, setMessage] = useState("");
   const [digits, setDigits] = useState("");
   const [busy, setBusy] = useState(false);
@@ -130,6 +132,12 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const first = firstName.trim();
+    const last = lastName.trim();
+    if (mode === "signup" && (!first || !last)) {
+      setError("Bitte trage deinen Vor- und Nachnamen ein.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -137,7 +145,10 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
         const result =
           mode === "login"
             ? await platformLogin(email.trim(), password)
-            : await platformSignup(email.trim(), password, name.trim());
+            : await platformSignup(email.trim(), password, first);
+        /* Only the first name goes to the platform. The last name waits in
+           this browser until the account can save its rezeptor name. */
+        if (mode === "signup") saveSignupName(email.trim(), first, last);
         /* The code screen owns the session now; a project token would only
            bounce back as a member without a grant. */
         if (result.user && result.user.emailVerified === false) {
@@ -287,9 +298,31 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                 </p>
               )}
               {mode === "signup" && (
-                <Field label="Name">
-                  <Input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
-                </Field>
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Vorname">
+                      <Input
+                        value={firstName}
+                        onChange={(event) => setFirstName(event.target.value)}
+                        autoComplete="given-name"
+                        maxLength={60}
+                        required
+                      />
+                    </Field>
+                    <Field label="Nachname">
+                      <Input
+                        value={lastName}
+                        onChange={(event) => setLastName(event.target.value)}
+                        autoComplete="family-name"
+                        maxLength={60}
+                        required
+                      />
+                    </Field>
+                  </div>
+                  <p className="text-xs leading-relaxed text-ink-soft">
+                    An ennio.vip geht nur dein Vorname. Den Nachnamen speichert Rezeptor.
+                  </p>
+                </>
               )}
               {(mode === "login" || mode === "signup") && (
                 <>
