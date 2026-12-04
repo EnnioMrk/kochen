@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   BookOpen,
@@ -50,6 +51,16 @@ const BOTTOM: NavItem[] = [
 export function AppShell() {
   const { data: me, isError, error, refetch, isLoading } = useMe();
   const location = useLocation();
+  const queryClient = useQueryClient();
+
+  /* A sign-out must leave the shell at once. The cached session answered the
+     next render without a request, so the page looked signed in until a
+     reload. Clear the cache and open the gate. */
+  async function signOut() {
+    await logout();
+    queryClient.clear();
+    window.location.assign("/");
+  }
 
   if (isLoading) return <LoadingScreen />;
 
@@ -142,7 +153,7 @@ export function AppShell() {
                 <Avatar name={me.name} url={me.avatarUrl} size={34} />
               </Link>
               <button
-                onClick={() => void logout()}
+                onClick={() => void signOut()}
                 aria-label="Abmelden"
                 title="Abmelden"
                 className="hidden size-9 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/5 sm:inline-flex"
