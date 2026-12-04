@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import sharp from "sharp";
 
@@ -72,6 +72,13 @@ beforeAll(async () => {
   );
 });
 
+// Each test starts from a valid link and a cover, so one failed assertion
+// cannot change the state the next test runs with.
+beforeEach(() => {
+  state.link = true;
+  state.cover = true;
+});
+
 describe("recipe preview page", () => {
   it("shows the recipe title and its own card image", async () => {
     const response = await get(`/r/${ID}?link=${TOKEN}`);
@@ -91,8 +98,7 @@ describe("recipe preview page", () => {
     state.link = false;
     const html = await (await get(`/r/${ID}?link=${TOKEN}`)).text();
     expect(html).not.toContain("Ofengemüse");
-    expect(html).toContain('property="og:title" content="Rezeptor"');
-    state.link = true;
+    expect(html).toContain('<meta property="og:site_name" content="Rezeptor" />');
   });
 });
 
