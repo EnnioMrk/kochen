@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { rankFriendSuggestions } from "@rezeptor/core";
 import { ThemeChoice, type Profile } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
@@ -110,6 +111,60 @@ social.get("/friends", async (c) => {
     order by u.name
   `;
   return ok(c, rows.map((row) => publicUser({ ...row, deletedAt: row.deletedAt })));
+});
+
+social.get("/friends/suggestions", async (c) => {
+  const user = c.get("user");
+  const sql = db();
+  // One query: every accepted friendship of every accepted friend of mine.
+  // The joins already drop me, my existing friends and deleted accounts, so
+  // the ranking below only has to order the rows.
+  const rows = await sql<
+    {
+      candidateId: string;
+      sourceId: string;
+      mySince: Date;
+      sourceSince: Date;
+      name: string;
+      avatarUrl: string | null;
+    }[]
+  >`
+    with mine as (
+      select case when f.user_low = ${user.id} then f.user_high else f.user_low end as friend_id,
+             coalesce(f.accepted_at, f.created_at) as since
+      from friendships f
+      where f.status = 'accepted' and (f.user_low = ${user.id} or f.user_high = ${user.id})
+    )
+    select
+      case when f.user_low = mine.friend_id then f.user_high else f.user_low end as "candidateId",
+      mine.friend_id as "sourceId",
+      mine.since as "mySince",
+      coalesce(f.accepted_at, f.created_at) as "sourceSince",
+      u.name, u.avatar_url as "avatarUrl"
+    from mine
+    join friendships f
+      on f.status = 'accepted'
+     and (f.user_low = mine.friend_id or f.user_high = mine.friend_id)
+    join users u on u.id = case when f.user_low = mine.friend_id then f.user_high else f.user_low end
+    where u.deleted_at is null
+      and case when f.user_low = mine.friend_id then f.user_high else f.user_low end <> ${user.id}
+      and not exists (
+        select 1 from mine other
+        where other.friend_id = case when f.user_low = mine.friend_id then f.user_high else f.user_low end
+      )
+  `;
+  const people = new Map(rows.map((row) => [row.candidateId, row]));
+  const ranked = rankFriendSuggestions(rows);
+  return ok(
+    c,
+    ranked.map(({ candidateId, mutualCount }) => {
+      const person = people.get(candidateId)!;
+      return {
+        ...publicUser({ id: candidateId, name: person.name, avatarUrl: person.avatarUrl, deletedAt: null }),
+        mutualCount,
+      };
+    }),
+  );
 });
 
 social.post("/friends/invites", async (c) => {

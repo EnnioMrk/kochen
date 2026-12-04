@@ -121,6 +121,7 @@ export const qk = {
   diff: (id: string) => ["diff", id] as const,
   tags: (q: string) => ["tags", q] as const,
   friends: ["friends"] as const,
+  friendSuggestions: ["friend-suggestions"] as const,
   friendRequests: ["friend-requests"] as const,
   profile: (id: string) => ["profile", id] as const,
   notifications: ["notifications"] as const,

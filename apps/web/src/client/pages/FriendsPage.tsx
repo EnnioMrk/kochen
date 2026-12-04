@@ -20,6 +20,8 @@ import {
 } from "../components/ui";
 import { formatDate, relativeTime } from "../lib/utils";
 
+type Suggestion = PublicUser & { mutualCount: number };
+
 type RequestRow = {
   id: string;
   createdAt: string;
@@ -60,6 +62,10 @@ export function FriendsPage() {
     queryKey: qk.friendRequests,
     queryFn: () => api<RequestRow[]>("/api/friends/requests"),
   });
+  const suggestionsQuery = useQuery({
+    queryKey: qk.friendSuggestions,
+    queryFn: () => api<Suggestion[]>("/api/friends/suggestions"),
+  });
 
   const [invite, setInvite] = useState<{ url: string; expiresAt: string } | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -68,6 +74,7 @@ export function FriendsPage() {
   const [inviteErrorText, setInviteErrorText] = useState<string | null>(null);
 
   const [removing, setRemoving] = useState<PublicUser | null>(null);
+  const [showAllSuggestions, setShowAllSuggestions] = useState(false);
 
   const respond = useMutation({
     mutationFn: ({ id, action }: { id: string; action: "accept" | "deny" }) =>
@@ -75,6 +82,7 @@ export function FriendsPage() {
     onSuccess: (_data, variables) => {
       toast.push(variables.action === "accept" ? "Freundschaft bestätigt." : "Anfrage abgelehnt.", "success");
       void queryClient.invalidateQueries({ queryKey: qk.friends });
+      void queryClient.invalidateQueries({ queryKey: qk.friendSuggestions });
       void queryClient.invalidateQueries({ queryKey: qk.friendRequests });
       void queryClient.invalidateQueries({ queryKey: qk.me });
     },
@@ -87,6 +95,7 @@ export function FriendsPage() {
       toast.push("Freund entfernt.", "info");
       setRemoving(null);
       void queryClient.invalidateQueries({ queryKey: qk.friends });
+      void queryClient.invalidateQueries({ queryKey: qk.friendSuggestions });
       void queryClient.invalidateQueries({ queryKey: qk.friendRequests });
       void queryClient.invalidateQueries({ queryKey: qk.me });
       void queryClient.invalidateQueries({ queryKey: qk.profile(id) });
@@ -153,6 +162,8 @@ export function FriendsPage() {
   );
 
   const friendListVisible = me.data?.friendListVisible ?? true;
+  const suggestions = suggestionsQuery.data ?? [];
+  const shownSuggestions = showAllSuggestions ? suggestions : suggestions.slice(0, 5);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -338,6 +349,44 @@ export function FriendsPage() {
             </ul>
           )}
         </Card>
+
+        {suggestions.length > 0 && (
+          <Card className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Users className="size-5 text-sage" />
+              <h2 className="text-lg">Vielleicht kennst du sie</h2>
+              <Badge tone="neutral">{suggestions.length}</Badge>
+            </div>
+            <p className="mt-1 text-sm leading-relaxed text-ink-soft">Freunde von Freunden.</p>
+
+            <ul className="mt-3 divide-y divide-line/60">
+              {shownSuggestions.map((person) => (
+                <li key={person.id} className="flex items-center gap-3 py-2.5">
+                  <Avatar name={person.name} url={person.avatarUrl} size={38} />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to={`/profil/${person.id}`}
+                      className="flex min-h-11 min-w-0 items-center truncate text-sm font-medium text-ink underline-offset-4 hover:underline"
+                    >
+                      {person.name}
+                    </Link>
+                    <span className="block text-xs text-ink-soft">
+                      {person.mutualCount === 1
+                        ? "1 gemeinsamer Freund"
+                        : `${person.mutualCount} gemeinsame Freunde`}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {!showAllSuggestions && suggestions.length > 5 && (
+              <Button variant="secondary" size="sm" className="mt-3" onClick={() => setShowAllSuggestions(true)}>
+                Mehr anzeigen ({suggestions.length - 5})
+              </Button>
+            )}
+          </Card>
+        )}
       </div>
 
       <Modal
