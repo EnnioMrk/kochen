@@ -82,6 +82,19 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
     return api<T>(path, { ...options, retry: true });
   }
 
+  /* A grant can land while this tab holds a token that was minted before it.
+     The old token answers `not_member`. Drop it and ask once for a new one,
+     or the gate retries the same stale token without end. */
+  if (response.status === 403 && !options.retry) {
+    const refused = (await response.clone().json().catch(() => null)) as
+      | { ok?: boolean; code?: string }
+      | null;
+    if (refused?.ok === false && refused.code === "not_member") {
+      clearToken();
+      return api<T>(path, { ...options, retry: true });
+    }
+  }
+
   if (options.raw) {
     if (!response.ok) throw new ApiError("http_" + response.status, "Anfrage fehlgeschlagen.", response.status);
     return response as unknown as T;

@@ -21,7 +21,36 @@ import {
 import { setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
 
-type Mode = "checking" | "login" | "signup" | "verify" | "request" | "pending";
+type Mode = "checking" | "login" | "signup" | "verify" | "request" | "pending" | "stuck";
+
+/* One automatic retry per half minute. Without it, a token that still lacks
+   the grant after a refresh would bounce the gate forever. */
+const RETRY_KEY = "rezeptor.gateRetryAt";
+
+function retriedRecently(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(RETRY_KEY));
+    return Number.isFinite(at) && at > 0 && Date.now() - at < 30_000;
+  } catch {
+    return false;
+  }
+}
+
+function markRetry(): void {
+  try {
+    sessionStorage.setItem(RETRY_KEY, String(Date.now()));
+  } catch {
+    // Private mode may refuse storage. The stack still retries once per mount.
+  }
+}
+
+function clearRetry(): void {
+  try {
+    sessionStorage.removeItem(RETRY_KEY);
+  } catch {
+    // Nothing to clear when storage is refused.
+  }
+}
 
 export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry: () => void }) {
   const [mode, setMode] = useState<Mode>(code === "not_member" ? "checking" : "login");
@@ -50,6 +79,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
    */
   useEffect(() => {
     if (code !== "not_member") {
+      clearRetry();
       setMode("login");
       return;
     }
@@ -59,9 +89,15 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       .then(([state, { user }]) => {
         if (!alive) return;
         if (state.projects.includes(PROJECT)) {
+          if (retriedRecently()) {
+            setMode("stuck");
+            return;
+          }
+          markRetry();
           retry.current();
           return;
         }
+        clearRetry();
         if (user && user.emailVerified === false) {
           setEmail(user.email);
           setMode("verify");
@@ -74,6 +110,11 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
           return;
         }
         if (request?.status === "approved") {
+          if (retriedRecently()) {
+            setMode("stuck");
+            return;
+          }
+          markRetry();
           retry.current();
           return;
         }
@@ -153,6 +194,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
 
   async function signOut() {
     clearToken();
+    clearRetry();
     await platformLogout().catch(() => undefined);
     setMode("login");
     setPassword("");
@@ -173,7 +215,9 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
             ? "Zugang anfragen"
             : mode === "pending"
               ? "Anfrage ist unterwegs"
-              : "Einen Moment";
+              : mode === "stuck"
+                ? "Sitzung ist alt"
+                : "Einen Moment";
 
   const lede =
     mode === "login"
@@ -186,7 +230,13 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
             ? "Dein Konto ist bekannt, aber Rezeptor ist noch nicht freigegeben. Schreib eine kurze Nachricht – der Betreiber antwortet."
             : mode === "pending"
               ? "Der Betreiber sieht deine Anfrage. Du bekommst eine E-Mail, sobald sie beantwortet ist."
-              : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
+              : mode === "stuck"
+                ? "Dein Zugang ist freigegeben, aber dieser Tab hält noch eine alte Anmeldung. Lade die Seite neu."
+                : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
+
+  /* One screen while the gate checks. The spinner inside the card made the
+     page flash between two layouts on every check. */
+  if (mode === "checking") return <LoadingScreen />;
 
   return (
     <div
@@ -209,18 +259,22 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
           <h2 className="text-xl">{title}</h2>
           <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{lede}</p>
 
-          {mode === "checking" ? (
-            <div className="mt-6 flex items-center gap-2 text-sm text-ink-soft">
-              <Loader2 className="size-4 animate-spin text-brand" />
-              Zugang wird geprüft …
-            </div>
-          ) : mode === "pending" ? (
+          {mode === "pending" ? (
             <div className="mt-6 space-y-3">
               <div className="rounded-xl bg-sage-soft px-4 py-3 text-sm text-sage-text">
                 Deine Anfrage liegt beim Betreiber. Nichts weiter zu tun.
               </div>
               <AccessNotify />
               <Button variant="secondary" className="w-full" onClick={() => void signOut()}>
+                Abmelden
+              </Button>
+            </div>
+          ) : mode === "stuck" ? (
+            <div className="mt-6 space-y-3">
+              <Button className="w-full" onClick={() => window.location.reload()}>
+                Neu laden
+              </Button>
+              <Button variant="ghost" className="w-full" onClick={() => void signOut()}>
                 Abmelden
               </Button>
             </div>
