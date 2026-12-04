@@ -17,6 +17,8 @@ export type PlatformUser = {
   name: string;
   role: string;
   projects: string[];
+  /** False until the person typed the code from the confirmation mail. */
+  emailVerified?: boolean;
 };
 
 export type AccessRequest = {
@@ -89,6 +91,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 function germanFor(status: number, code?: string, message?: string): string {
+  const known = codeMessage(code, message);
+  if (known) return known;
   if (status === 401) return "E-Mail oder Passwort stimmen nicht.";
   if (status === 403) return "Dieses Konto hat noch keinen Zugang.";
   if (status === 409) return "Für diese Adresse gibt es schon ein Konto. Melde dich an.";
@@ -96,6 +100,20 @@ function germanFor(status: number, code?: string, message?: string): string {
   if (status === 400) return message ?? "Die Eingabe ist ungültig.";
   if (status >= 500) return "Der Kontodienst hat ein Problem. Bitte später erneut versuchen.";
   return message ?? "Der Kontodienst hat die Anfrage abgelehnt.";
+}
+
+/** German for the codes of the confirmation flow. The platform speaks English. */
+export function codeMessage(code?: string, message?: string): string | null {
+  if (code === "email_unverified") return "Bestätige zuerst deine E-Mail-Adresse.";
+  if (code === "cooldown") return "Warte eine Minute, bevor du eine neue E-Mail anforderst.";
+  if (code === "no_code") return "Es liegt kein Code vor. Fordere eine neue E-Mail an.";
+  if (code === "code_spent") return "Der Code ist verbraucht. Fordere eine neue E-Mail an.";
+  if (code === "code_wrong") {
+    const left = Number((message ?? "").match(/\d+/)?.[0]);
+    if (!Number.isFinite(left) || left <= 0) return "Der Code stimmt nicht.";
+    return `Der Code stimmt nicht. Noch ${left} ${left === 1 ? "Versuch" : "Versuche"}.`;
+  }
+  return null;
 }
 
 export function login(email: string, password: string): Promise<{ user: PlatformUser }> {
@@ -108,6 +126,23 @@ export function signup(email: string, password: string, name: string): Promise<{
 
 export function session(): Promise<{ user: PlatformUser | null }> {
   return call("/auth/session");
+}
+
+/** The four digits from the confirmation mail. */
+export function verifyCode(code: string): Promise<{ verified: boolean; alreadyVerified?: boolean }> {
+  return call("/auth/verify/code", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+/** A fresh code. The older mail stops working. */
+export function resendVerification(): Promise<{
+  sent: boolean;
+  alreadyVerified?: boolean;
+  devCode?: string;
+}> {
+  return call("/auth/verify/request", { method: "POST" });
 }
 
 export function logout(): Promise<{ signedOut: boolean }> {

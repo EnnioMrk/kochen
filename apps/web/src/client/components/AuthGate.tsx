@@ -7,16 +7,20 @@ import {
   accessState,
   login as platformLogin,
   logout as platformLogout,
+  PlatformError,
   PROJECT,
   requestAccess,
   requestFor,
+  resendVerification,
+  session as platformSession,
   signup as platformSignup,
+  verifyCode,
   type AccessRequest,
 } from "../lib/platform";
 import { setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
 
-type Mode = "checking" | "login" | "signup" | "request" | "pending";
+type Mode = "checking" | "login" | "signup" | "verify" | "request" | "pending";
 
 export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry: () => void }) {
   const [mode, setMode] = useState<Mode>(code === "not_member" ? "checking" : "login");
@@ -24,8 +28,11 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
+  const [digits, setDigits] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [verifyNote, setVerifyNote] = useState<string | null>(null);
   const [dev, setDev] = useState("");
   const [answer, setAnswer] = useState<AccessRequest | null>(null);
 
@@ -37,7 +44,8 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   /**
    * A known account without access lands here on every reload. Ask the
    * platform what it already knows before showing the form: a pending request
-   * belongs on the waiting screen, not behind a second request.
+   * belongs on the waiting screen, not behind a second request, and an
+   * unconfirmed address belongs on the code screen, not behind a refusal.
    */
   useEffect(() => {
     if (code !== "not_member") {
@@ -46,11 +54,16 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     }
     let alive = true;
     setMode("checking");
-    accessState()
-      .then((state) => {
+    Promise.all([accessState(), platformSession().catch(() => ({ user: null }))])
+      .then(([state, { user }]) => {
         if (!alive) return;
         if (state.projects.includes(PROJECT)) {
           retry.current();
+          return;
+        }
+        if (user && user.emailVerified === false) {
+          setEmail(user.email);
+          setMode("verify");
           return;
         }
         const request = requestFor(state.requests, PROJECT);
@@ -78,10 +91,25 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     setBusy(true);
     setError(null);
     try {
-      if (mode === "login") {
-        await platformLogin(email.trim(), password);
-      } else if (mode === "signup") {
-        await platformSignup(email.trim(), password, name.trim());
+      if (mode === "login" || mode === "signup") {
+        const result =
+          mode === "login"
+            ? await platformLogin(email.trim(), password)
+            : await platformSignup(email.trim(), password, name.trim());
+        /* The code screen owns the session now; a project token would only
+           bounce back as a member without a grant. */
+        if (result.user && result.user.emailVerified === false) {
+          clearToken();
+          setVerifyNote(null);
+          setDigits("");
+          setMode("verify");
+          return;
+        }
+      } else if (mode === "verify") {
+        await verifyCode(digits);
+        clearToken();
+        onRetry();
+        return;
       } else if (mode === "request") {
         await requestAccess(message.trim());
         setMode("pending");
@@ -90,9 +118,35 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       clearToken();
       onRetry();
     } catch (caught) {
+      if (caught instanceof PlatformError && caught.code === "email_unverified") {
+        setVerifyNote("Bestätige zuerst deine E-Mail-Adresse. Danach kannst du den Zugang anfragen.");
+        setMode("verify");
+        return;
+      }
       setError(caught instanceof Error ? caught.message : "Das hat nicht geklappt.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setResending(true);
+    setError(null);
+    setVerifyNote(null);
+    try {
+      const result = await resendVerification();
+      setVerifyNote(
+        result.alreadyVerified
+          ? "Die Adresse ist schon bestätigt. Lade die Seite neu."
+          : result.sent
+            ? "Eine neue E-Mail ist unterwegs. Der Code aus der alten E-Mail gilt nicht mehr."
+            : "Ein neuer Code liegt bereit. Im Entwicklungsmodus gibt es keinen Versand.",
+      );
+      setDigits("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Die E-Mail konnte nicht gesendet werden.");
+    } finally {
+      setResending(false);
     }
   }
 
@@ -101,6 +155,9 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     await platformLogout().catch(() => undefined);
     setMode("login");
     setPassword("");
+    setDigits("");
+    setVerifyNote(null);
+    setError(null);
     onRetry();
   }
 
@@ -109,22 +166,26 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       ? "Willkommen zurück"
       : mode === "signup"
         ? "Konto erstellen"
-        : mode === "request"
-          ? "Zugang anfragen"
-          : mode === "pending"
-            ? "Anfrage ist unterwegs"
-            : "Einen Moment";
+        : mode === "verify"
+          ? "E-Mail bestätigen"
+          : mode === "request"
+            ? "Zugang anfragen"
+            : mode === "pending"
+              ? "Anfrage ist unterwegs"
+              : "Einen Moment";
 
   const lede =
     mode === "login"
       ? "Melde dich mit deinem ennio.vip-Konto an."
       : mode === "signup"
-        ? "Ein Konto reicht für alle privaten Seiten. Der Zugang zu Rezeptor wird danach freigegeben."
-        : mode === "request"
-          ? "Dein Konto ist bekannt, aber Rezeptor ist noch nicht freigegeben. Schreib eine kurze Nachricht – der Betreiber antwortet."
-          : mode === "pending"
-            ? "Der Betreiber sieht deine Anfrage. Du bekommst eine E-Mail, sobald sie beantwortet ist."
-            : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
+        ? "Ein Konto reicht für alle privaten Seiten. Bestätige danach deine E-Mail-Adresse, dann kannst du den Zugang anfragen."
+        : mode === "verify"
+          ? `Wir haben einen vierstelligen Code an ${email || "deine Adresse"} geschickt. Tippe ihn hier ein. Der Zugang zu Rezeptor lässt sich erst danach anfragen.`
+          : mode === "request"
+            ? "Dein Konto ist bekannt, aber Rezeptor ist noch nicht freigegeben. Schreib eine kurze Nachricht – der Betreiber antwortet."
+            : mode === "pending"
+              ? "Der Betreiber sieht deine Anfrage. Du bekommst eine E-Mail, sobald sie beantwortet ist."
+              : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
 
   return (
     <div
@@ -175,7 +236,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                   <Input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
                 </Field>
               )}
-              {mode !== "request" && (
+              {(mode === "login" || mode === "signup") && (
                 <>
                   <Field label="E-Mail">
                     <Input
@@ -198,6 +259,22 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                   </Field>
                 </>
               )}
+              {mode === "verify" && (
+                <Field label="Code" hint="Vier Ziffern aus der E-Mail.">
+                  <Input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]*"
+                    maxLength={4}
+                    required
+                    autoFocus
+                    placeholder="0000"
+                    className="text-center text-lg tracking-[0.5em]"
+                    value={digits}
+                    onChange={(event) => setDigits(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                  />
+                </Field>
+              )}
               {mode === "request" && (
                 <Field label="Nachricht" hint="Optional. Ein Satz reicht.">
                   <Textarea
@@ -210,6 +287,12 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                 </Field>
               )}
 
+              {verifyNote && mode === "verify" && (
+                <p className="rounded-lg bg-sage-soft px-3 py-2 text-sm leading-relaxed text-sage-text">
+                  {verifyNote}
+                </p>
+              )}
+
               {error && (
                 <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
                   {error}
@@ -217,8 +300,34 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
               )}
 
               <Button type="submit" className="w-full" loading={busy}>
-                {mode === "login" ? "Anmelden" : mode === "signup" ? "Konto erstellen" : "Anfrage senden"}
+                {mode === "login"
+                  ? "Anmelden"
+                  : mode === "signup"
+                    ? "Konto erstellen"
+                    : mode === "verify"
+                      ? "Code bestätigen"
+                      : "Anfrage senden"}
               </Button>
+
+              {mode === "verify" && (
+                <div className="flex items-center justify-between pt-1 text-sm">
+                  <button
+                    type="button"
+                    className="text-ink-soft underline-offset-4 hover:text-ink hover:underline disabled:opacity-60"
+                    disabled={resending}
+                    onClick={() => void resend()}
+                  >
+                    {resending ? "Wird gesendet …" : "Neue E-Mail anfordern"}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+                    onClick={() => void signOut()}
+                  >
+                    Anderes Konto
+                  </button>
+                </div>
+              )}
 
               {mode === "login" && (
                 <div className="flex items-center justify-between pt-1 text-sm">

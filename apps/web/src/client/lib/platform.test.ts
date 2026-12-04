@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { requestFor, type AccessRequest } from "./platform";
+import { codeMessage, requestFor, type AccessRequest } from "./platform";
 
 function request(patch: Partial<AccessRequest> & { id: string }): AccessRequest {
   return {
@@ -43,5 +43,30 @@ describe("requestFor", () => {
       "kochen",
     );
     expect(found?.id).toBe("denied");
+  });
+});
+
+describe("codeMessage", () => {
+  it("names the confirmation step for a request from an unconfirmed address", () => {
+    expect(codeMessage("email_unverified")).toBe("Bestätige zuerst deine E-Mail-Adresse.");
+  });
+
+  it("keeps the number of tries from the platform message", () => {
+    expect(codeMessage("code_wrong", "That code is not right. 4 tries left.")).toBe(
+      "Der Code stimmt nicht. Noch 4 Versuche.",
+    );
+    expect(codeMessage("code_wrong", "That code is not right. 1 try left.")).toBe(
+      "Der Code stimmt nicht. Noch 1 Versuch.",
+    );
+  });
+
+  it("reads the mail cooldown and spent codes", () => {
+    expect(codeMessage("cooldown")).toBe("Warte eine Minute, bevor du eine neue E-Mail anforderst.");
+    expect(codeMessage("code_spent")).toBe("Der Code ist verbraucht. Fordere eine neue E-Mail an.");
+    expect(codeMessage("no_code")).toBe("Es liegt kein Code vor. Fordere eine neue E-Mail an.");
+  });
+
+  it("leaves other codes to the status text", () => {
+    expect(codeMessage("something_else", "Hm.")).toBeNull();
   });
 });
