@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, Download, Share, Smartphone, SquarePlus } from "lucide-react";
 import { Button, Card, useToast } from "../components/ui";
 import { BrandMark, BrandWordmark } from "../components/Brand";
+import { session as platformSession } from "../lib/platform";
 import {
   installPromptAvailable,
   isIosDevice,
@@ -10,6 +11,7 @@ import {
   promptInstall,
   subscribeInstall,
   wasInstalledThisSession,
+  wasPromptSpent,
 } from "../lib/install";
 
 function Step({ children }: { children: React.ReactNode }) {
@@ -28,16 +30,38 @@ export function InstallPage() {
   const standalone = isStandalone();
   const installed = standalone || wasInstalledThisSession();
   const ios = isIosDevice();
+  const spent = wasPromptSpent();
+
+  /* The way back to the recipes only makes sense for a signed in person: a
+     visitor without an account would land on the gate. The session cookie is
+     the answer, so ask the platform. No answer means no link. */
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    platformSession()
+      .then(({ user }) => {
+        if (alive) setSignedIn(Boolean(user));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const install = async () => {
     const outcome = await promptInstall();
     if (outcome === "accepted") {
       toast.push("Die App wird installiert.", "success");
-    } else if (outcome === "dismissed") {
-      toast.push("Die Installation wurde abgebrochen.", "info");
-    } else {
-      toast.push("Dein Browser meldet kein Installationsfenster. Nutze die Anleitung unten.", "error");
+      return;
     }
+    if (outcome === "dismissed") {
+      toast.push("Abgebrochen. Der Browser zeigt sein Fenster erst nach einem Neuladen wieder.", "info");
+    } else {
+      toast.push("Dein Browser zeigt kein Installationsfenster. Die Anleitung steht unten.", "info");
+    }
+    /* Never a dead end: the steps are the way when the browser has no window
+       left, because a cancel spends its one prompt for this page load. */
+    document.getElementById("install-anleitung")?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   return (
@@ -48,13 +72,15 @@ export function InstallPage() {
         paddingBottom: "calc(1.5rem + var(--safe-bottom))",
       }}
     >
-      <Link
-        to="/"
-        className="tap inline-flex min-h-10 w-fit items-center gap-1.5 text-sm font-medium text-ink-soft transition hover:text-ink"
-      >
-        <ArrowLeft className="size-4" />
-        Zu den Rezepten
-      </Link>
+      {signedIn && (
+        <Link
+          to="/"
+          className="tap inline-flex min-h-10 w-fit items-center gap-1.5 text-sm font-medium text-ink-soft transition hover:text-ink"
+        >
+          <ArrowLeft className="size-4" />
+          Zu den Rezepten
+        </Link>
+      )}
 
       <div className="mt-8 flex items-center gap-3">
         <BrandMark className="h-14 w-auto" />
@@ -82,13 +108,10 @@ export function InstallPage() {
           </div>
         ) : (
           <>
-            {available ? (
+            {/* Never disabled: a spent browser prompt must still lead somewhere.
+                On iOS there is no window at all, so only the steps show. */}
+            {!ios && (
               <Button size="lg" className="w-full" onClick={() => void install()}>
-                <Download className="size-4" />
-                App installieren
-              </Button>
-            ) : (
-              <Button size="lg" className="w-full" disabled>
                 <Download className="size-4" />
                 App installieren
               </Button>
@@ -100,7 +123,7 @@ export function InstallPage() {
                 Rezeptor im App-Menü und auf dem Home-Bildschirm.
               </p>
             ) : ios ? (
-              <div className="space-y-2">
+              <div id="install-anleitung" className="space-y-2">
                 <p className="flex items-center gap-2 font-medium text-ink">
                   <Smartphone className="size-4 text-brand" />
                   So installierst du die App auf iPhone und iPad
@@ -122,7 +145,7 @@ export function InstallPage() {
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div id="install-anleitung" className="space-y-2">
                 <p className="font-medium text-ink">So installierst du die App</p>
                 <ol className="space-y-2">
                   <Step>Öffne das Browsermenü mit den drei Punkten.</Step>
@@ -134,6 +157,12 @@ export function InstallPage() {
                 <p className="text-xs leading-relaxed text-ink-soft">
                   Manche Browser bieten keine Installation an. Chrome, Edge und Safari können es.
                 </p>
+                {spent && (
+                  <p className="rounded-lg bg-ink/5 px-3 py-2 text-xs leading-relaxed text-ink-soft">
+                    Der Browser hat sein Installationsfenster schon einmal geöffnet. Er zeigt es erst
+                    nach einem Neuladen der Seite wieder. Bis dahin führt das Browsermenü zum Ziel.
+                  </p>
+                )}
               </div>
             )}
           </>
@@ -151,10 +180,15 @@ export function InstallPage() {
       </Card>
 
       <p className="mt-6 text-center text-xs leading-relaxed text-ink-soft">
-        Diese Seite ist nur für die Installation da.{" "}
-        <Link to="/" className="text-brand underline-offset-4 hover:underline">
-          Weiter zu den Rezepten
-        </Link>
+        Diese Seite ist nur für die Installation da.
+        {signedIn && (
+          <>
+            {" "}
+            <Link to="/" className="text-brand underline-offset-4 hover:underline">
+              Weiter zu den Rezepten
+            </Link>
+          </>
+        )}
       </p>
     </div>
   );

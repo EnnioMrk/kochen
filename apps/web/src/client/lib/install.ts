@@ -10,6 +10,8 @@ export type InstallPromptEvent = Event & {
 
 let deferred: InstallPromptEvent | null = null;
 let installedThisSession = false;
+/** The browser allows one prompt per page load. After a cancel it is gone. */
+let promptSpent = false;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -57,6 +59,14 @@ export function wasInstalledThisSession(): boolean {
   return installedThisSession;
 }
 
+/**
+ * True after the browser showed its install window once on this page load.
+ * A cancel spends it: only a reload brings the window back.
+ */
+export function wasPromptSpent(): boolean {
+  return promptSpent;
+}
+
 /** iOS and iPadOS never fire the prompt; the page shows Safari steps there. */
 export function isIosDevice(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -70,6 +80,7 @@ export async function promptInstall(): Promise<"accepted" | "dismissed" | "unava
   if (!event) return "unavailable";
   // The prompt can be used one time only.
   deferred = null;
+  promptSpent = true;
   emit();
   await event.prompt();
   const choice = await event.userChoice.catch(() => null);
