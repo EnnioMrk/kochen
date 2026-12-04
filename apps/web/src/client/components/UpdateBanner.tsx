@@ -57,8 +57,10 @@ export function UpdateBanner() {
   return (
     <div
       role="status"
-      className="fixed inset-x-0 top-0 z-50 border-b border-brand/20 bg-paper shadow-sm"
-      style={{ paddingTop: "var(--safe-top, 0px)" }}
+      /* Sticky under the header, not over it: the header keeps its place and
+         the strip sits in the same column, so neither hides the other. */
+      className="sticky z-30 border-b border-brand/20 bg-paper shadow-sm"
+      style={{ top: "calc(4rem + var(--safe-top, 0px))" }}
     >
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 sm:px-6">
         <RefreshCw className="size-4 shrink-0 text-brand" aria-hidden />
