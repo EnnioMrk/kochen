@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "./ui";
 import { BrandMark, BrandWordmark } from "./Brand";
@@ -380,6 +381,17 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
             ennio.vip
           </a>
           .
+        </p>
+
+        {/* The install page needs no account. Offer it here, where a visitor
+            without one lands. */}
+        <p className="mt-4 text-center">
+          <Link
+            to="/installieren"
+            className="inline-flex min-h-9 items-center gap-1.5 text-sm text-ink-soft underline-offset-4 transition hover:text-ink hover:underline"
+          >
+            Rezeptor als App installieren
+          </Link>
         </p>
 
         {import.meta.env.DEV && (

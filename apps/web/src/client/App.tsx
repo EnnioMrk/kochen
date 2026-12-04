@@ -65,6 +65,8 @@ export function App() {
               </Route>
               <Route path="/rezept/:id/kochen" element={<CookingPage />} />
               <Route path="/rezept/:id/drucken" element={<PrintPage />} />
+              {/* Outside AppShell on purpose: the install page needs no account,
+                  so a visitor without one can add the app first and sign in later. */}
               <Route path="/installieren" element={<InstallPage />} />
               <Route path="/app" element={<Navigate to="/installieren" replace />} />
             </Routes>
