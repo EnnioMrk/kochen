@@ -88,7 +88,6 @@ export function InstallPage() {
           <h1 className="text-3xl leading-tight">
             <BrandWordmark className="inline-block h-6 w-auto align-[-2px] text-ink" label="Rezeptor" /> als App
           </h1>
-          <p className="mt-1 text-sm text-ink-soft">Auf dem Home-Bildschirm. Ohne App Store.</p>
         </div>
       </div>
 
