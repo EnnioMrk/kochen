@@ -45,23 +45,42 @@ social.get("/me", async (c) => {
 
 social.patch("/me", async (c) => {
   const user = c.get("user");
+  const NamePart = z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .regex(/^[^\u0000-\u001F\u007F]+$/, "name has a control character");
   const input = await body(
     c,
-    z.object({
-      friendListVisible: z.boolean().optional(),
-      cookingView: z.enum(["steps", "overview"]).optional(),
-      tutorialDone: z.boolean().optional(),
-      theme: ThemeChoice.nullable().optional(),
-    }),
+    z
+      .object({
+        friendListVisible: z.boolean().optional(),
+        cookingView: z.enum(["steps", "overview"]).optional(),
+        tutorialDone: z.boolean().optional(),
+        theme: ThemeChoice.nullable().optional(),
+        firstName: NamePart.optional(),
+        lastName: NamePart.optional(),
+      })
+      .refine(
+        (value) => (value.firstName === undefined) === (value.lastName === undefined),
+        { message: "firstName and lastName go together", path: ["lastName"] },
+      ),
   );
   const sql = db();
   // `sql.json` sends OID 3802. A text parameter with a ::jsonb cast would be
   // JSON-encoded twice by the driver and arrive as a jsonb string.
   const themeValue = input.theme === undefined || input.theme === null ? null : sql.json(input.theme);
+  const firstName = input.firstName ?? null;
+  const lastName = input.lastName ?? null;
+  const displayName = firstName === null ? null : `${firstName} ${lastName}`;
   await sql`
     update users set
       friend_list_visible = coalesce(${input.friendListVisible ?? null}, friend_list_visible),
       cooking_view = coalesce(${input.cookingView ?? null}, cooking_view),
+      first_name = case when ${firstName === null} then first_name else ${firstName} end,
+      last_name = case when ${lastName === null} then last_name else ${lastName} end,
+      name = case when ${displayName === null} then name else ${displayName} end,
       tutorial_done_at = case
         when ${input.tutorialDone === undefined} then tutorial_done_at
         when ${input.tutorialDone === true} then now()

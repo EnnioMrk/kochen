@@ -18,6 +18,9 @@ These facts are verified against the live platform and the `portfolio` source.
 - A subpage asks for a short JWT: `EnnioAuth.token("kochen")`.
   Claims: `sub`, `email`, `name`, `role`, `projects`, `iss`, `aud`, `exp`.
   Lifetime 5 minutes. Ed25519. `aud` is the project slug.
+- The token `name` is not a display name. On first open the app asks for a
+  first and last name (`users.first_name`, `users.last_name`) and derives
+  `users.name` from them. The name is not public.
 - The backend verifies the token with the public key from
   `https://api.ennio.vip/v1/.well-known/jwks.json` (kid `ennio-1`). No round
   trip per request.
@@ -157,7 +160,8 @@ migrations.
 ### Core tables (sketch)
 
 ```
-users(id, platform_sub unique, email, name, role, deleted_at)
+users(id, platform_sub unique, email, name, first_name, last_name,
+      role, deleted_at)
 recipes(id, owner_id, title, description, servings, source_type, source_url,
         raw_text, transcript, original_lang, visibility,
         baking_temperature, baking_time,

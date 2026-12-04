@@ -10,6 +10,8 @@ export type LocalUser = {
   platformSub: string;
   email: string | null;
   name: string;
+  firstName: string;
+  lastName: string;
   role: "member" | "admin" | "owner";
   avatarUrl: string | null;
   friendListVisible: boolean;
@@ -89,17 +91,20 @@ export function hasGrant(claims: TokenClaims): boolean {
 export async function upsertUser(claims: TokenClaims): Promise<LocalUser> {
   const sql = db();
   const role = claims.role === "owner" || claims.role === "admin" ? claims.role : "member";
+  /* The platform handle is never a display name. A new account starts empty
+     and the name screen fills it in on first open. */
   const rows = await sql<LocalUser[]>`
     insert into users (platform_sub, email, name, role)
-    values (${claims.sub}, ${claims.email ?? null}, ${claims.name ?? "Mitglied"}, ${role})
+    values (${claims.sub}, ${claims.email ?? null}, '', ${role})
     on conflict (platform_sub) do update
       set email = coalesce(excluded.email, users.email),
-          name = case when excluded.name <> '' then excluded.name else users.name end,
           role = case when excluded.role in ('owner','admin') then excluded.role else users.role end
     returning id,
               platform_sub as "platformSub",
               email,
               name,
+              first_name as "firstName",
+              last_name as "lastName",
               role,
               avatar_url as "avatarUrl",
               friend_list_visible as "friendListVisible",

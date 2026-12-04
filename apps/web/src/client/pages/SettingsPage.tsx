@@ -58,6 +58,8 @@ export function SettingsPage() {
 
   const [cookingView, setCookingView] = useState<"steps" | "overview">("steps");
   const [friendListVisible, setFriendListVisible] = useState(true);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [limitForm, setLimitForm] = useState<LimitForm | null>(null);
   const [limitError, setLimitError] = useState<string | null>(null);
@@ -66,7 +68,9 @@ export function SettingsPage() {
     if (!me.data) return;
     setCookingView(me.data.cookingView);
     setFriendListVisible(me.data.friendListVisible);
-  }, [me.data?.cookingView, me.data?.friendListVisible]);
+    setFirstName(me.data.firstName ?? "");
+    setLastName(me.data.lastName ?? "");
+  }, [me.data?.cookingView, me.data?.friendListVisible, me.data?.firstName, me.data?.lastName]);
 
   const patchMe = useMutation({
     mutationFn: (body: { cookingView?: "steps" | "overview"; friendListVisible?: boolean }) =>
@@ -87,6 +91,26 @@ export function SettingsPage() {
   });
 
   const isAdmin = me.data?.role === "admin" || me.data?.role === "owner";
+
+  const saveName = useMutation({
+    mutationFn: (body: { firstName: string; lastName: string }) =>
+      api<{ updated: boolean }>("/api/me", { method: "PATCH", body }),
+    onSuccess: () => {
+      toast.push("Name gespeichert.", "success");
+      void queryClient.invalidateQueries({ queryKey: qk.me });
+    },
+    onError: () => toast.push("Der Name konnte nicht gespeichert werden.", "error"),
+  });
+
+  const submitName = () => {
+    const first = firstName.trim();
+    const last = lastName.trim();
+    if (!first || !last) {
+      toast.push("Bitte trage einen Vor- und einen Nachnamen ein.", "error");
+      return;
+    }
+    saveName.mutate({ firstName: first, lastName: last });
+  };
 
   const settingsQuery = useQuery({
     queryKey: qk.settings,
@@ -174,6 +198,34 @@ export function SettingsPage() {
 
       <Card className="p-4 sm:p-5">
         <ThemePicker />
+      </Card>
+
+      <Card className="p-4 sm:p-5">
+        <h2 className="text-lg">Name</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          So sehen dich deine Freunde. Rezeptor ist nicht öffentlich, dein Name bleibt im Freundeskreis.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label="Vorname">
+            <Input
+              value={firstName}
+              onChange={(event) => setFirstName(event.target.value)}
+              autoComplete="given-name"
+              maxLength={60}
+            />
+          </Field>
+          <Field label="Nachname">
+            <Input
+              value={lastName}
+              onChange={(event) => setLastName(event.target.value)}
+              autoComplete="family-name"
+              maxLength={60}
+            />
+          </Field>
+        </div>
+        <Button className="mt-3" loading={saveName.isPending} onClick={submitName}>
+          Namen speichern
+        </Button>
       </Card>
 
       <Card className="p-4 sm:p-5">

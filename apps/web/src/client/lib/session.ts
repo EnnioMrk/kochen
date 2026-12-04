@@ -7,6 +7,8 @@ export type SessionUser = {
   platformSub: string;
   email: string | null;
   name: string;
+  firstName: string;
+  lastName: string;
   role: "member" | "admin" | "owner";
   avatarUrl: string | null;
   friendListVisible: boolean;

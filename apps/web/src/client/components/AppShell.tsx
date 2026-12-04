@@ -21,6 +21,7 @@ import { AuthGate, LoadingScreen } from "./AuthGate";
 import { BrandMark, BrandWordmark } from "./Brand";
 import { TutorialProvider } from "./tutorial/TutorialProvider";
 import { UpdateBanner } from "./UpdateBanner";
+import { NameOnboarding } from "./NameOnboarding";
 
 type NavItem = {
   to: string;
@@ -67,6 +68,10 @@ export function AppShell() {
       </div>
     );
   }
+
+  /* The name is the identity everywhere: recipes, comments and friends. No
+     other screen opens before the account has one. */
+  if (!me.firstName?.trim() || !me.lastName?.trim()) return <NameOnboarding />;
 
   const onCooking = /^\/rezept\/[^/]+\/kochen/.test(location.pathname);
   const onPrint = /\/drucken$/.test(location.pathname);
