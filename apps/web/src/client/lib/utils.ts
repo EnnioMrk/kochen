@@ -45,10 +45,7 @@ export function limitLabel(value: number, unit: string): string {
   return `${new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 }).format(value)} ${unit}`;
 }
 
-export function errorText(error: unknown): string {
-  if (error && typeof error === "object" && "message" in error) return String((error as Error).message);
-  return "Etwas ist schiefgelaufen.";
-}
+export { errorText } from "./errors";
 
 export function downloadUrl(path: string): string {
   return path;

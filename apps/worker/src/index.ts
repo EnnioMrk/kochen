@@ -123,7 +123,7 @@ async function main(): Promise<void> {
       await failJob(
         job,
         "internal",
-        "Beim Verarbeiten ist ein unerwarteter Fehler aufgetreten.",
+        "Beim Verarbeiten ist ein unerwarteter Fehler aufgetreten. Bitte versuche es erneut. Wenn es wieder passiert, melde es dem Betreiber.",
         true,
       ).catch(() => {});
     }

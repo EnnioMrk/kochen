@@ -2,19 +2,27 @@ import type { Context } from "hono";
 import type { ErrorCode } from "@rezeptor/contracts";
 
 const GERMAN: Record<string, string> = {
-  unauthenticated: "Bitte melde dich an.",
-  not_member: "Dein Konto hat noch keinen Zugang. Bitte stelle eine Anfrage.",
-  forbidden: "Du hast keine Berechtigung für diese Aktion.",
-  not_found: "Nicht gefunden.",
-  validation_failed: "Die Eingabe ist ungültig.",
-  limit_exceeded: "Die Grenze wurde überschritten.",
-  ai_unavailable: "Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen.",
-  rate_limited: "Zu viele Anfragen. Bitte warte einen Moment.",
-  busy: "Gerade nutzen viele die Suche. Bitte in einem Moment erneut.",
-  extraction_failed: "Das Rezept konnte nicht erkannt werden.",
-  conflict: "Das kollidiert mit einem vorhandenen Eintrag.",
-  internal: "Ein Fehler ist aufgetreten.",
+  unauthenticated: "Deine Sitzung ist abgelaufen. Bitte melde dich neu an.",
+  not_member: "Dein Konto hat noch keinen Zugang. Bitte stelle eine Zugangsanfrage.",
+  forbidden: "Du hast keine Berechtigung für diese Aktion. Bitte frage den Betreiber, wenn du sie brauchst.",
+  not_found: "Das gibt es nicht mehr. Vielleicht wurde es gelöscht. Bitte lade die Seite neu.",
+  validation_failed: "Die Eingabe ist nicht gültig. Bitte prüfe die Angaben.",
+  limit_exceeded: "Die Grenze wurde überschritten. Bitte verkleinere die Auswahl.",
+  ai_unavailable: "Der KI-Dienst ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten erneut.",
+  rate_limited: "Zu viele Anfragen in kurzer Zeit. Bitte warte eine Minute und versuche es erneut.",
+  busy: "Gerade nutzen viele die Suche. Bitte versuche es in einem Moment erneut.",
+  extraction_failed: "Das Rezept konnte nicht erkannt werden. Bitte versuche es mit einem Foto oder Screenshot.",
+  conflict: "Das kollidiert mit einem vorhandenen Eintrag. Bitte lade die Seite neu.",
+  internal: "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es erneut.",
 };
+
+/**
+ * A short reference for an unexpected failure. It is logged with the error and
+ * sent to the person, so a report can be matched to the log line.
+ */
+function failureRef(): string {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+}
 
 export class ApiError extends Error {
   constructor(
@@ -52,6 +60,17 @@ export function errorResponse(error: unknown, c: Context) {
     );
   }
   const message = error instanceof Error ? error.message : "unknown";
-  console.error(JSON.stringify({ level: "error", message, stack: error instanceof Error ? error.stack : undefined }));
-  return c.json({ ok: false as const, error: GERMAN.internal!, code: "internal" }, 500);
+  const ref = failureRef();
+  console.error(
+    JSON.stringify({
+      level: "error",
+      ref,
+      message,
+      stack: error instanceof Error ? error.stack : undefined,
+    }),
+  );
+  return c.json(
+    { ok: false as const, error: GERMAN.internal!, code: "internal", detail: { ref } },
+    500,
+  );
 }

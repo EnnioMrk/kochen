@@ -1,16 +1,7 @@
-export class ApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly status: number,
-    readonly detail?: unknown,
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
-
+import { ApiError } from "./apiError";
 import { clearToken, logout as platformLogout, PlatformError, platformToken } from "./platform";
+
+export { ApiError } from "./apiError";
 
 const DEV_TOKEN_KEY = "rezeptor.devToken";
 

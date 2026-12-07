@@ -2,6 +2,7 @@ import type { ImportInput, Limits } from "@rezeptor/contracts";
 
 export type UploadKindValue = "photo" | "pdf" | "video" | "audio" | "text" | "link";
 import { ApiError, api, authToken } from "../../lib/api";
+import { limitDetailText } from "../../lib/errors";
 
 export const MB = 1024 * 1024;
 
@@ -306,23 +307,7 @@ const VALIDATION_MESSAGES: Record<string, string> = {
   bad_request_id: "Die Anfrage ist ungültig.",
 };
 
-function limitMessage(detail: unknown): string | null {
-  if (!detail || typeof detail !== "object") return null;
-  const values = detail as { limit?: unknown; allowed?: unknown; actual?: unknown };
-  const allowed = typeof values.allowed === "number" ? values.allowed : null;
-  const actual = typeof values.actual === "number" ? values.actual : null;
-  if (allowed === null) return null;
-  switch (values.limit) {
-    case "maxPhotos":
-      return `Erlaubt sind ${allowed} Fotos. Du hast ${actual ?? "zu viele"} ausgewählt.`;
-    case "maxPhotoMb":
-      return `Erlaubt sind ${number.format(allowed)} MB je Datei. Deine Datei hat ${actual !== null ? number.format(actual) : "mehr"} MB.`;
-    case "maxTotalMb":
-      return `Erlaubt sind ${number.format(allowed)} MB insgesamt. Deine Auswahl hat ${actual !== null ? number.format(actual) : "mehr"} MB.`;
-    default:
-      return null;
-  }
-}
+
 
 export type UploadErrorContext = "upload" | "import";
 
@@ -382,7 +367,7 @@ export function uploadErrorMessage(error: unknown, context: UploadErrorContext =
         return `Der Import wurde nicht gefunden.${http}`;
       case "limit_exceeded":
         return `${
-          limitMessage(error.detail) ?? "Die Datei ist zu groß für diesen Server. Bitte verkleinere sie."
+          limitDetailText(error.detail) ?? "Die Datei ist zu groß für diesen Server. Bitte verkleinere sie."
         }${http}`;
       case "storage_rejected":
         return `Der Speicher hat den Upload abgelehnt. Bitte melde das dem Betreiber.${http}`;

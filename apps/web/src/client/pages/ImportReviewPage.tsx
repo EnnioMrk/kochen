@@ -73,7 +73,7 @@ function failedMessage(job: ImportJob): string {
     case "cancelled":
       return "Der Import wurde abgebrochen.";
     default:
-      return "Der Import ist fehlgeschlagen.";
+      return "Der Import ist fehlgeschlagen. Bitte starte ihn neu. Wenn es wieder passiert, melde den Fehler dem Betreiber.";
   }
 }
 
@@ -410,7 +410,9 @@ export function ImportReviewPage() {
                 {job.errorMessage?.trim() || failedMessage(job)}
               </p>
               {job.errorCode && (
-                <p className="mt-2 text-xs text-ink-soft/80">Fehlercode: {job.errorCode}</p>
+                <p className="mt-2 text-xs text-ink-soft/80">
+                  Fehlercode für die Meldung an den Betreiber: {job.errorCode}
+                </p>
               )}
               <p className="mt-2 text-xs text-ink-soft">Zuletzt aktualisiert: {formatDateTime(job.updatedAt)}</p>
             </div>

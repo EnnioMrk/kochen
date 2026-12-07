@@ -93,13 +93,15 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 function germanFor(status: number, code?: string, message?: string): string {
   const known = codeMessage(code, message);
   if (known) return known;
-  if (status === 401) return "E-Mail oder Passwort stimmen nicht.";
-  if (status === 403) return "Dieses Konto hat noch keinen Zugang.";
+  if (status === 401) return "E-Mail oder Passwort stimmen nicht. Bitte prüfe die Angaben.";
+  if (status === 403) return "Dieses Konto hat noch keinen Zugang. Bitte stelle eine Zugangsanfrage.";
   if (status === 409) return "Für diese Adresse gibt es schon ein Konto. Melde dich an.";
-  if (status === 429) return "Zu viele Versuche. Bitte warte einen Moment.";
-  if (status === 400) return message ?? "Die Eingabe ist ungültig.";
-  if (status >= 500) return "Der Kontodienst hat ein Problem. Bitte später erneut versuchen.";
-  return message ?? "Der Kontodienst hat die Anfrage abgelehnt.";
+  if (status === 429) return "Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute und versuche es erneut.";
+  if (status === 400) return "Die Eingabe ist nicht gültig. Bitte prüfe die Angaben.";
+  if (status >= 500) {
+    return "Der Kontodienst ist gerade nicht erreichbar. Das liegt nicht an dir. Bitte versuche es in einer Minute erneut.";
+  }
+  return "Der Kontodienst hat die Anfrage abgelehnt. Bitte versuche es erneut.";
 }
 
 /** German for the codes of the confirmation flow. The platform speaks English. */

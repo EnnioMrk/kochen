@@ -290,7 +290,11 @@ function toJobFailure(error: unknown): JobFailure {
     return new JobFailure("extraction_failed", "Die Quelle konnte nicht verarbeitet werden.", true);
   }
   logger.error({ err: error instanceof Error ? error.message : String(error) }, "import_unhandled");
-  return new JobFailure("internal", "Beim Verarbeiten ist ein Fehler aufgetreten.", true);
+  return new JobFailure(
+    "internal",
+    "Beim Verarbeiten ist ein Fehler aufgetreten. Bitte versuche es erneut. Wenn es wieder passiert, melde es dem Betreiber.",
+    true,
+  );
 }
 
 export async function runImportJob(job: JobRow): Promise<void> {
