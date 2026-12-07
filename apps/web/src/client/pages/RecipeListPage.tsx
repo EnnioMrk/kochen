@@ -332,7 +332,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button onClick={() => navigate("/erfassen")} data-tour="capture">
                   <Link2 className="size-4" />
-                  Rezept per Link erfassen
+                  Erfassen
                 </Button>
                 <Button variant="ghost" onClick={() => navigate("/neu")}>
                   <Plus className="size-4" />
