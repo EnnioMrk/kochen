@@ -20,6 +20,7 @@ import {
   prepareAudio,
   preparePdf,
   preparePhotos,
+  isPixelLimitError,
   type PreparedAudio,
 } from "../imports/media-prepare";
 import { isSocialUrl, prepareSource, type SourceMaterial } from "../imports/social";
@@ -241,6 +242,12 @@ async function applyUploadedVideo(video: VideoMaterial, trace?: StepTrace): Prom
 
 function toJobFailure(error: unknown): JobFailure {
   if (error instanceof JobFailure) return error;
+  if (isPixelLimitError(error)) {
+    return new JobFailure(
+      "limit_exceeded",
+      "Das Foto hat zu viele Bildpunkte. Bitte verkleinere es oder lade es als JPEG hoch.",
+    );
+  }
   if (error instanceof AiUnavailableError) {
     return new JobFailure(
       "ai_unavailable",

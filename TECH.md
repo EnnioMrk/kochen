@@ -322,8 +322,12 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   job. The push opens `/import/<id>`.
 - Images: HEIC/HEIF from iPhone is converted to JPEG. Use `sharp` with a
   libheif build; fall back to `heic-convert` when the build cannot read HEIC.
-  EXIF is stripped. Long edge is capped at 2048 px for the model, and 1600 px
-  for display. Variants: 320, 800, 1600.
+  EXIF is stripped. A photo can arrive up to 50 MB. The server downscales the
+  long edge to 1920 px and stores one lossless WebP variant; the model reads a
+  1920 px JPEG copy, so the AI payload stays small. The sharp pixel guard is
+  250 MP, far above any phone sensor, and a limit hit reads as a user limit,
+  not as an internal error. A cover uploaded from the editor takes the same
+  path in the web server; the raw upload is removed after the WebP exists.
 - A browser that cannot decode HEIC (Chrome) shows a file tile with the name
   in the photo list, not a broken image. The conversion happens on the worker,
   so the import is unaffected.

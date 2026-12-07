@@ -22,6 +22,7 @@ import {
 
 import { attachTags } from "../tags-lib";
 import { createRecipe, bakingText, writeLines } from "../recipe-write";
+import { normalizeUploadedPhoto } from "../photo-normalize";
 import { purgeExpiredRecipes, TRASH_RETENTION_DAYS } from "../trash";
 import type { AppEnv } from "../types";
 import { body, idParam, linkToken, query } from "../validate";
@@ -222,6 +223,9 @@ recipes.post("/:id/images", async (c) => {
   if (!access.edit) throw forbidden();
   const input = await body(c, ImageInput);
   const sql = db();
+  // Every photo is downscaled to 1080p and stored as lossless WebP. The raw
+  // upload goes away, so the recipe never links to a 50 MB camera file.
+  const photo = await normalizeUploadedPhoto(input.key);
   // A new cover wins: every older cover moves one step back.
   if (input.kind === "cover") {
     await sql`
@@ -231,7 +235,8 @@ recipes.post("/:id/images", async (c) => {
   }
   await sql`
     insert into images (recipe_id, r2_key, width, height, kind, position)
-    values (${row.id}, ${input.key}, ${input.width ?? null}, ${input.height ?? null}, ${input.kind}, ${input.position})
+    values (${row.id}, ${photo.key}, ${photo.width ?? input.width ?? null},
+            ${photo.height ?? input.height ?? null}, ${input.kind}, ${input.position})
   `;
   return ok(c, { attached: true });
 });

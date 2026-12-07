@@ -662,10 +662,19 @@ export const DEFAULT_LIMITS: Limits = {
   maxVideoMinutes: 20,
   maxAudioMinutes: 20,
   maxPhotos: 10,
-  maxPhotoMb: 10,
-  maxTotalMb: 25,
+  maxPhotoMb: 50,
+  maxTotalMb: 50,
   maxPdfPages: 10,
 };
+
+/** Longest edge of a stored photo. The server downscales every upload to it. */
+export const PHOTO_DISPLAY_EDGE = 1920;
+
+/**
+ * Pixel guard for decoding a camera photo before the downscale. The limit sits
+ * far above any phone sensor; it only stops a decompression bomb.
+ */
+export const PHOTO_MAX_INPUT_PIXELS = 250_000_000;
 
 /** Shopping list. */
 export const ShoppingInput = z.object({

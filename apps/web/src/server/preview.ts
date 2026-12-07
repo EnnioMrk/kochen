@@ -15,6 +15,7 @@
 import { readFile } from "node:fs/promises";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { PHOTO_MAX_INPUT_PIXELS } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { sha256hex } from "./crypto";
 import { getObject } from "./media";
@@ -236,7 +237,7 @@ export async function renderCoverCard(key: string): Promise<Buffer> {
   }
   const { default: sharp } = await import("sharp");
   const bytes = await getObject(key);
-  const card = await sharp(bytes, { failOn: "none", limitInputPixels: 40_000_000 })
+  const card = await sharp(bytes, { failOn: "none", limitInputPixels: PHOTO_MAX_INPUT_PIXELS })
     .rotate()
     .resize(CARD_WIDTH, CARD_HEIGHT, { fit: "cover", position: sharp.strategy.attention })
     .jpeg({ quality: 80, mozjpeg: true, progressive: true, chromaSubsampling: "4:2:0" })

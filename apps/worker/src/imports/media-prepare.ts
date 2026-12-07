@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import heicConvert from "heic-convert";
 import sharp from "sharp";
-import type { Limits } from "@rezeptor/contracts";
+import { PHOTO_DISPLAY_EDGE, PHOTO_MAX_INPUT_PIXELS, type Limits } from "@rezeptor/contracts";
 import { env } from "../config";
 import { JobFailure } from "../errors";
 import { derivedKey, getObject, putObject } from "../media";
@@ -11,9 +11,14 @@ import { runOrFail } from "../tools";
 import { traceStep, type StepTrace } from "./timing";
 
 const MB = 1024 * 1024;
-const MAX_MODEL_EDGE = 2048;
-const VARIANT_WIDTHS = [320, 800, 1600] as const;
+/** The model reads a smaller JPEG: text stays legible, the payload stays small. */
+const MAX_MODEL_EDGE = PHOTO_DISPLAY_EDGE;
 const MAX_INLINE_AUDIO_BYTES = 13 * MB;
+
+/** Sharp's pixel guard reads as a user limit, not as an internal error. */
+export function isPixelLimitError(error: unknown): boolean {
+  return error instanceof Error && /pixel limit/i.test(error.message);
+}
 
 /**
  * Read the uploaded source from the media store. A failed getObject (missing
@@ -57,7 +62,10 @@ async function jpegSource(
 ): Promise<Buffer> {
   if (format !== "heic") return Buffer.from(bytes);
   try {
-    return await sharp(Buffer.from(bytes), { limitInputPixels: 40_000_000, failOn: "none" })
+    return await sharp(Buffer.from(bytes), {
+      limitInputPixels: PHOTO_MAX_INPUT_PIXELS,
+      failOn: "none",
+    })
       .rotate()
       .jpeg({ quality: 92 })
       .toBuffer();
@@ -79,11 +87,24 @@ async function jpegSource(
   }
 }
 
-async function renderJpeg(input: Buffer, edge: number, quality: number): Promise<Buffer> {
-  return sharp(input, { limitInputPixels: 40_000_000, failOn: "none" })
+/** JPEG for the model: one small copy, never stored as the recipe photo. */
+async function renderModelJpeg(input: Buffer, edge: number): Promise<Buffer> {
+  return sharp(input, { limitInputPixels: PHOTO_MAX_INPUT_PIXELS, failOn: "none" })
     .rotate()
     .resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality, mozjpeg: true })
+    .jpeg({ quality: 85, mozjpeg: true })
+    .toBuffer();
+}
+
+/**
+ * The stored photo: downscaled to 1080p and encoded as lossless WebP. The
+ * downscale is the only quality step; the encoder adds no further loss.
+ */
+async function renderDisplayWebp(input: Buffer, edge: number): Promise<Buffer> {
+  return sharp(input, { limitInputPixels: PHOTO_MAX_INPUT_PIXELS, failOn: "none" })
+    .rotate()
+    .resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
+    .webp({ lossless: true, effort: 4 })
     .toBuffer();
 }
 
@@ -133,18 +154,16 @@ export async function preparePhotos(
       jpegSource(bytes, format, warnings),
     );
     const model = await traceStep(trace, "convert", () =>
-      renderJpeg(jpeg, MAX_MODEL_EDGE, 85),
+      renderModelJpeg(jpeg, MAX_MODEL_EDGE),
     );
     images.push({ data: model.toString("base64"), mime: "image/jpeg" });
 
-    let displayKey: string | null = null;
-    for (const width of VARIANT_WIDTHS) {
-      const variant = await traceStep(trace, "convert", () => renderJpeg(jpeg, width, 82));
-      const variantKey = derivedKey(key, String(width), "jpg");
-      await traceStep(trace, "upload", () => putObject(variantKey, variant, "image/jpeg"));
-      if (width === 1600) displayKey = variantKey;
-    }
-    if (displayKey) imageKeys.push(displayKey);
+    const display = await traceStep(trace, "convert", () =>
+      renderDisplayWebp(jpeg, PHOTO_DISPLAY_EDGE),
+    );
+    const displayKey = derivedKey(key, String(PHOTO_DISPLAY_EDGE), "webp");
+    await traceStep(trace, "upload", () => putObject(displayKey, display, "image/webp"));
+    imageKeys.push(displayKey);
   }
 
   return { images, imageKeys, sourceKeys: keys, warnings };
@@ -213,14 +232,14 @@ export async function preparePdf(
     for (const [index, file] of files.entries()) {
       const page = await traceStep(trace, "pdf", () => readFile(join(dir, file)));
       const model = await traceStep(trace, "pdf", () =>
-        renderJpeg(page, MAX_MODEL_EDGE, 85),
+        renderModelJpeg(page, MAX_MODEL_EDGE),
       );
       images.push({ data: model.toString("base64"), mime: "image/jpeg" });
       if (index === 0) {
         coverKey = await traceStep(trace, "upload", async () => {
-          const cover = await renderJpeg(page, 1600, 82);
-          const coverName = derivedKey(key, "cover", "jpg");
-          await putObject(coverName, cover, "image/jpeg");
+          const cover = await renderDisplayWebp(page, PHOTO_DISPLAY_EDGE);
+          const coverName = derivedKey(key, "cover", "webp");
+          await putObject(coverName, cover, "image/webp");
           return coverName;
         });
       }

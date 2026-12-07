@@ -23,6 +23,13 @@ export function mediaKey(prefix: string, name: string): string {
   return `${prefix}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${clean}`;
 }
 
+/** Key for a processed derivative of an upload (downscaled photo). */
+export function derivedKey(sourceKey: string, suffix: string, extension: string): string {
+  const base = sourceKey.replace(/\.[a-zA-Z0-9]{1,8}$/, "");
+  const safeSuffix = suffix.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `${base}-${safeSuffix}.${extension}`;
+}
+
 export async function presignPut(key: string, contentType: string, size: number): Promise<string> {
   if (!env.r2Configured) {
     // Local disk fallback. The client PUTs with a bearer token.
