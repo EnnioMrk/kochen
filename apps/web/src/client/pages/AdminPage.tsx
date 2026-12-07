@@ -511,7 +511,7 @@ export function AdminPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
-        title="Verwaltung"
+        title="Admin"
         subtitle="Zugänge für Plattformen und die neuesten Meldungen des Servers."
       />
 

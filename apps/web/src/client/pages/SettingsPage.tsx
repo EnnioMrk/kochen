@@ -348,10 +348,10 @@ export function SettingsPage() {
 
           <p className="mt-2 text-sm">
             <Link
-              to="/verwaltung"
+              to="/admin"
               className="tap-target inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline"
             >
-              Verwaltung: Zugänge und Logs
+              Admin: Zugänge und Logs
             </Link>
           </p>
 

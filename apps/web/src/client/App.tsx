@@ -58,7 +58,9 @@ export function App() {
                 <Route path="profil/:id" element={<ProfilePage />} />
                 <Route path="benachrichtigungen" element={<NotificationsPage />} />
                 <Route path="einstellungen" element={<SettingsPage />} />
-                <Route path="verwaltung" element={<AdminPage />} />
+                <Route path="admin" element={<AdminPage />} />
+                {/* The old name stays reachable, so a saved link still works. */}
+                <Route path="verwaltung" element={<Navigate to="/admin" replace />} />
                 <Route path="teilen" element={<ShareTargetPage />} />
                 <Route path="f/:token" element={<InvitePage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

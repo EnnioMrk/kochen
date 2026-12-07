@@ -6,10 +6,10 @@ import {
   BookOpen,
   Camera,
   Compass,
-  KeyRound,
   LogOut,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingBasket,
   UserRound,
   Users,
@@ -91,7 +91,7 @@ export function AppShell() {
   if (onCooking || onPrint || onShare) return <Outlet />;
 
   const isAdmin = me.role === "admin" || me.role === "owner";
-  const nav = isAdmin ? [...NAV, { to: "/verwaltung", label: "Verwaltung", icon: KeyRound }] : NAV;
+  const nav = isAdmin ? [...NAV, { to: "/admin", label: "Admin", icon: ShieldCheck }] : NAV;
 
   return (
     <TutorialProvider autoStart={!me.tutorialDone}>
@@ -124,6 +124,16 @@ export function AppShell() {
               ))}
             </nav>
             <div className="ml-auto flex items-center gap-1">
+              {isAdmin && (
+                <Link
+                  to="/admin"
+                  className="tap tap-target inline-flex size-10 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink md:hidden"
+                  aria-label="Admin"
+                  title="Admin"
+                >
+                  <ShieldCheck className="size-5" />
+                </Link>
+              )}
               <Link
                 to="/suche"
                 data-tour="search"
