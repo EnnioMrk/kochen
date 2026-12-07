@@ -310,6 +310,12 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   A blocked cross-origin `PUT` (status 0, browser online) reads as "the storage
   refused the upload". Every message shows the HTTP status when one exists and
   never shows raw English server text.
+- A photo can be edited in the browser before the upload: rotate, mirror and
+  crop on a canvas. The edited result replaces the selected file, so the upload
+  path and the server limits stay the same. The editor caps its working canvas
+  at 2560 px, sends the original bytes when nothing changed, and leaves a file
+  the browser cannot decode untouched. An edit is written as JPEG, PNG or WebP
+  to match the input; a JPEG source is re-encoded once.
 - Worker steps: `queued → fetching → normalizing → understanding →
   needs_review → done | failed`. Each step writes state, so the UI can show
   progress.

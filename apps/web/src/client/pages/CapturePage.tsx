@@ -10,6 +10,7 @@ import {
   ImagePlus,
   Link2,
   Loader2,
+  Pencil,
   Upload,
   Video,
   X,
@@ -36,6 +37,7 @@ import {
   startImport,
   uploadFiles,
 } from "../components/capture/upload";
+import { PhotoEditorDialog } from "../components/capture/PhotoEditor";
 
 type Kind = "photo" | "link" | "video" | "text" | "pdf";
 
@@ -168,6 +170,16 @@ export function CapturePage() {
     setPhotos(next);
     setPhotoError(checkFiles(next, "photo", limits));
     setError(null);
+  };
+
+  const [editingPhoto, setEditingPhoto] = useState<{ index: number; file: File } | null>(null);
+
+  const replacePhoto = (edited: File) => {
+    if (!editingPhoto) return;
+    const next = photos.map((item, index) => (index === editingPhoto.index ? edited : item));
+    setPhotos(next);
+    setPhotoError(checkFiles(next, "photo", limits));
+    setEditingPhoto(null);
   };
 
   /* --------------------------------------------------------------- link */
@@ -380,10 +392,21 @@ export function CapturePage() {
                     Auswahl entfernen
                   </Button>
                 </div>
+                <p className="mb-2 text-xs leading-relaxed text-ink-soft">
+                  Mit dem Stift drehst, spiegelst oder schneidest du ein Foto zu, bevor es
+                  hochgeladen wird.
+                </p>
                 <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {previews.slice(0, PREVIEW_LIMIT).map((item, index) => (
                     <li key={`${item.file.name}-${index}`} className="relative overflow-hidden rounded-lg border border-line">
                       <PhotoPreviewTile file={item.file} className="aspect-square w-full" />
+                      <IconButton
+                        label={`${item.file.name} bearbeiten`}
+                        className="absolute left-0.5 top-0.5 size-7 bg-surface/90 text-ink shadow-sm"
+                        onClick={() => setEditingPhoto({ index, file: item.file })}
+                      >
+                        <Pencil className="size-3.5" />
+                      </IconButton>
                       <IconButton
                         label={`${item.file.name} entfernen`}
                         className="absolute right-0.5 top-0.5 size-7 bg-surface/90 text-ink shadow-sm"
@@ -610,6 +633,14 @@ export function CapturePage() {
           </div>
         )}
       </Card>
+
+      {editingPhoto && (
+        <PhotoEditorDialog
+          file={editingPhoto.file}
+          onCancel={() => setEditingPhoto(null)}
+          onSave={replacePhoto}
+        />
+      )}
 
       <div className="mt-5 space-y-3">
         {limitsQuery.isPending ? (

@@ -26,6 +26,7 @@ import {
   uploadErrorMessage,
   uploadFiles,
 } from "../components/capture/upload";
+import { PhotoEditorDialog } from "../components/capture/PhotoEditor";
 import {
   Button,
   Card,
@@ -287,6 +288,7 @@ export function RecipeEditorPage() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [editingCover, setEditingCover] = useState<File | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
   const detail = useQuery({
@@ -461,6 +463,11 @@ export function RecipeEditorPage() {
       toast.push(problem, "error");
       return;
     }
+    setEditingCover(file);
+  };
+
+  const useCover = (file: File) => {
+    setEditingCover(null);
     setCoverFile(file);
     setCoverPreview(URL.createObjectURL(file));
   };
@@ -1060,6 +1067,14 @@ export function RecipeEditorPage() {
           </Button>
         </div>
       </form>
+
+      {editingCover && (
+        <PhotoEditorDialog
+          file={editingCover}
+          onCancel={() => setEditingCover(null)}
+          onSave={useCover}
+        />
+      )}
     </div>
   );
 }

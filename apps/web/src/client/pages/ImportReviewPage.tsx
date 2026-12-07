@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImportJob, JobState, RecipeInput } from "@rezeptor/contracts";
-import { AlertTriangle, ImagePlus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ImagePlus, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { api, qk } from "../lib/api";
 import {
   Badge,
@@ -24,6 +24,7 @@ import {
   uploadFiles,
 } from "../components/capture/upload";
 import { PhotoPreviewTile } from "./CapturePage";
+import { PhotoEditorDialog } from "../components/capture/PhotoEditor";
 import { cn, formatDateTime } from "../lib/utils";
 import { formatStepMs } from "../lib/import-progress";
 
@@ -82,6 +83,7 @@ function ScreenshotPanel({ reason, onStarted }: { reason: string; onStarted: (id
   const [busy, setBusy] = useState(false);
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const blocked = file ? unreadableFileMessage(file) : null;
 
   const send = async () => {
@@ -127,6 +129,7 @@ function ScreenshotPanel({ reason, onStarted }: { reason: string; onStarted: (id
               const next = event.target.files?.[0] ?? null;
               setFile(next);
               setError(next ? unreadableFileMessage(next) : null);
+              setEditing(Boolean(next));
               event.target.value = "";
             }}
           />
@@ -142,6 +145,17 @@ function ScreenshotPanel({ reason, onStarted }: { reason: string; onStarted: (id
             <p className="truncate text-sm text-ink">{file.name}</p>
             <p className="text-xs text-ink-soft">{formatMb(file.size)}</p>
           </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto shrink-0"
+            disabled={busy}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil className="size-4" />
+            Bearbeiten
+          </Button>
         </div>
       )}
       {busy && (
@@ -156,6 +170,17 @@ function ScreenshotPanel({ reason, onStarted }: { reason: string; onStarted: (id
         <p role="alert" className="mt-3 text-sm text-danger">
           {error}
         </p>
+      )}
+      {editing && file && (
+        <PhotoEditorDialog
+          file={file}
+          onCancel={() => setEditing(false)}
+          onSave={(edited) => {
+            setFile(edited);
+            setError(null);
+            setEditing(false);
+          }}
+        />
       )}
     </Card>
   );

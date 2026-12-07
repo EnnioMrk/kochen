@@ -11,6 +11,7 @@ import {
   uploadErrorMessage,
   uploadFiles,
 } from "../capture/upload";
+import { PhotoEditorDialog } from "../capture/PhotoEditor";
 
 /**
  * One photo control. It reuses the capture upload path, so size limits,
@@ -33,6 +34,7 @@ export function CoverUpload({
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<File | null>(null);
 
   const limitsQuery = useQuery({
     queryKey: qk.limits,
@@ -76,7 +78,13 @@ export function CoverUpload({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) void upload(file);
+          if (!file) return;
+          const problem = checkFiles([file], "photo", limits) ?? unreadableFileMessage(file);
+          if (problem) {
+            toast.push(problem, "error");
+            return;
+          }
+          setPending(file);
         }}
       />
       <Button
@@ -89,6 +97,16 @@ export function CoverUpload({
         <Camera className="size-4" />
         {label}
       </Button>
+      {pending && (
+        <PhotoEditorDialog
+          file={pending}
+          onCancel={() => setPending(null)}
+          onSave={(edited) => {
+            setPending(null);
+            void upload(edited);
+          }}
+        />
+      )}
     </>
   );
 }
