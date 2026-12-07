@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { ApiError, errorResponse, invalid } from "./errors";
+
+vi.mock("@rezeptor/db", () => ({ writeLog: async () => {} }));
 
 function appWith(make: () => unknown) {
   const app = new Hono();

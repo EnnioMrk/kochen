@@ -91,7 +91,7 @@ export function AppShell() {
   if (onCooking || onPrint || onShare) return <Outlet />;
 
   const isAdmin = me.role === "admin" || me.role === "owner";
-  const nav = isAdmin ? [...NAV, { to: "/verwaltung", label: "Zugänge", icon: KeyRound }] : NAV;
+  const nav = isAdmin ? [...NAV, { to: "/verwaltung", label: "Verwaltung", icon: KeyRound }] : NAV;
 
   return (
     <TutorialProvider autoStart={!me.tutorialDone}>

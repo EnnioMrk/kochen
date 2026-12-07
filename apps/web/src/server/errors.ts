@@ -1,5 +1,7 @@
 import type { Context } from "hono";
 import type { ErrorCode } from "@rezeptor/contracts";
+import { writeLog } from "@rezeptor/db";
+import type { AppEnv } from "./types";
 
 const GERMAN: Record<string, string> = {
   unauthenticated: "Deine Sitzung ist abgelaufen. Bitte melde dich neu an.",
@@ -52,6 +54,16 @@ export function ok<T>(c: Context, data: T, status = 200) {
   return c.json({ ok: true as const, data }, status as 200);
 }
 
+/** The signed-in person, when the failure happened inside a member route. */
+function currentUser(c: Context): { id: string; name?: string } | null {
+  try {
+    const user = (c as Context<AppEnv>).get("user");
+    return user && typeof user.id === "string" ? user : null;
+  } catch {
+    return null;
+  }
+}
+
 export function errorResponse(error: unknown, c: Context) {
   if (error instanceof ApiError) {
     return c.json(
@@ -60,15 +72,21 @@ export function errorResponse(error: unknown, c: Context) {
     );
   }
   const message = error instanceof Error ? error.message : "unknown";
+  const stack = error instanceof Error ? error.stack : undefined;
   const ref = failureRef();
-  console.error(
-    JSON.stringify({
-      level: "error",
-      ref,
-      message,
-      stack: error instanceof Error ? error.stack : undefined,
-    }),
-  );
+  console.error(JSON.stringify({ level: "error", ref, message, stack }));
+  // The admin page reads this row. The response still hides the cause.
+  void writeLog({
+    level: "error",
+    source: "web",
+    code: "internal",
+    ref,
+    message,
+    detail: stack ? { stack } : null,
+    path: c.req.path,
+    method: c.req.method,
+    userId: currentUser(c)?.id ?? null,
+  });
   return c.json(
     { ok: false as const, error: GERMAN.internal!, code: "internal", detail: { ref } },
     500,

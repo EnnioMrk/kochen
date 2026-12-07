@@ -73,6 +73,30 @@ export const PlatformTestStatus = z.object({
 });
 export type PlatformTestStatus = z.infer<typeof PlatformTestStatus>;
 
+/** One row of the operator log: an error or warning of the server or worker. */
+export const LogEntry = z.object({
+  id: z.number(),
+  createdAt: z.string(),
+  level: z.string(),
+  source: z.string(),
+  code: z.string().nullable(),
+  ref: z.string().nullable(),
+  message: z.string(),
+  path: z.string().nullable(),
+  method: z.string().nullable(),
+  jobId: z.string().nullable(),
+  userName: z.string().nullable(),
+  detail: z.unknown().nullable(),
+});
+export type LogEntry = z.infer<typeof LogEntry>;
+
+export const LogPage = z.object({
+  items: z.array(LogEntry),
+  /** The id to send as `before` for the next older page. */
+  nextCursor: z.number().nullable(),
+});
+export type LogPage = z.infer<typeof LogPage>;
+
 export const Visibility = z.enum(["private", "friends", "members"]);
 export type Visibility = z.infer<typeof Visibility>;
 

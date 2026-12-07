@@ -10,6 +10,7 @@ import { sealSecret, cookieSessionProblem } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { forbidden, invalid, notFound, ok, ApiError } from "../errors";
+import { buildLogQuery, parseLogFilters, toLogEntry, type LogRow } from "../log-query";
 import { body, idParam } from "../validate";
 import type { AppEnv } from "../types";
 
@@ -133,6 +134,18 @@ admin.delete("/platforms/:platform", async (c) => {
   const sql = db();
   await sql`delete from platform_credentials where platform = ${platform}`;
   return ok(c, { deleted: true });
+});
+
+/** The operator log, newest first, with a search and two filters. */
+admin.get("/logs", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const filters = parseLogFilters(c.req.query());
+  const { text, values } = buildLogQuery(filters);
+  const rows = await db().unsafe<LogRow[]>(text, values);
+  const items = rows.slice(0, filters.limit).map(toLogEntry);
+  const nextCursor = rows.length > filters.limit ? items.at(-1)?.id ?? null : null;
+  return ok(c, { items, nextCursor });
 });
 
 /**

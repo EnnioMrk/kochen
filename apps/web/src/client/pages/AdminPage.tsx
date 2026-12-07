@@ -1,7 +1,12 @@
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PlatformCredential, PlatformName, PlatformTestStatus } from "@rezeptor/contracts";
-import { KeyRound } from "lucide-react";
+import { useDeferredValue, useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  LogPage,
+  PlatformCredential,
+  PlatformName,
+  PlatformTestStatus,
+} from "@rezeptor/contracts";
+import { KeyRound, RefreshCw, ScrollText, Search } from "lucide-react";
 import { api, qk } from "../lib/api";
 import { useMe } from "../lib/session";
 import { cn, errorText, formatDateTime } from "../lib/utils";
@@ -13,6 +18,7 @@ import {
   Field,
   Input,
   PageHeader,
+  Segmented,
   Skeleton,
   Textarea,
   useToast,
@@ -259,8 +265,223 @@ function PlatformCard({
   );
 }
 
+type LevelFilter = "all" | "error" | "warn";
+type SourceFilter = "all" | "web" | "worker";
+
+const LEVEL_OPTIONS: Array<{ value: LevelFilter; label: string }> = [
+  { value: "all", label: "Alle" },
+  { value: "error", label: "Fehler" },
+  { value: "warn", label: "Warnung" },
+];
+
+const SOURCE_OPTIONS: Array<{ value: SourceFilter; label: string }> = [
+  { value: "all", label: "Alle" },
+  { value: "web", label: "Server" },
+  { value: "worker", label: "Worker" },
+];
+
+const logTime = new Intl.DateTimeFormat("de-DE", {
+  dateStyle: "short",
+  timeStyle: "medium",
+  timeZone: "Europe/Berlin",
+});
+
+function formatLogTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : logTime.format(date);
+}
+
+function levelBadge(level: string): { text: string; tone: "danger" | "gold" | "neutral" } {
+  if (level === "warn") return { text: "Warnung", tone: "gold" };
+  if (level === "fatal") return { text: "Ausfall", tone: "danger" };
+  if (level === "info") return { text: "Info", tone: "neutral" };
+  return { text: "Fehler", tone: "danger" };
+}
+
+function detailText(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  try {
+    return JSON.stringify(detail, null, 2) ?? String(detail);
+  } catch {
+    return String(detail);
+  }
+}
+
+function LogRow({
+  entry,
+}: {
+  entry: LogPage["items"][number];
+}) {
+  const badge = levelBadge(entry.level);
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={badge.tone}>{badge.text}</Badge>
+        <Badge>{entry.source === "worker" ? "Worker" : "Server"}</Badge>
+        <span className="text-xs text-ink-soft">{formatLogTime(entry.createdAt)}</span>
+        {entry.ref && (
+          <span className="ml-auto font-mono text-xs text-ink-soft">{entry.ref}</span>
+        )}
+      </div>
+
+      <p className="mt-2 text-sm leading-relaxed break-words text-ink">{entry.message}</p>
+
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-soft">
+        {entry.code && (
+          <span>
+            Code: <code className="font-mono">{entry.code}</code>
+          </span>
+        )}
+        {entry.method && entry.path && (
+          <span className="break-all">
+            {entry.method} {entry.path}
+          </span>
+        )}
+        {entry.jobId && <span className="break-all">Auftrag: {entry.jobId}</span>}
+        {entry.userName && <span>Von: {entry.userName}</span>}
+      </div>
+
+      {entry.detail != null && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs font-medium text-ink-soft">
+            Details
+          </summary>
+          <pre className="mt-1 max-h-64 overflow-auto rounded-lg bg-paper-2 p-2 text-[11px] leading-relaxed">
+            {detailText(entry.detail)}
+          </pre>
+        </details>
+      )}
+    </Card>
+  );
+}
+
+function LogsPanel() {
+  const [search, setSearch] = useState("");
+  const [level, setLevel] = useState<LevelFilter>("all");
+  const [source, setSource] = useState<SourceFilter>("all");
+  // The field updates at once; the request waits until typing pauses.
+  const query = useDeferredValue(search.trim());
+
+  const logs = useInfiniteQuery({
+    queryKey: ["admin", "logs", query, level, source],
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      if (query) params.set("q", query);
+      if (level !== "all") params.set("level", level);
+      if (source !== "all") params.set("source", source);
+      if (pageParam !== null) params.set("before", String(pageParam));
+      const suffix = params.toString();
+      return api<LogPage>(`/api/admin/logs${suffix ? `?${suffix}` : ""}`);
+    },
+    getNextPageParam: (last) => last.nextCursor,
+    refetchInterval: 20_000,
+  });
+
+  const items = logs.data?.pages.flatMap((page) => page.items) ?? [];
+  const filtered = query !== "" || level !== "all" || source !== "all";
+
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3 p-4">
+        <label className="relative block">
+          <span className="sr-only">Suche in den Logs</span>
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-soft" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Suche in Meldung, Code, Referenz oder Pfad"
+            className="pl-9"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            value={level}
+            options={LEVEL_OPTIONS}
+            onChange={setLevel}
+            ariaLabel="Stufe"
+          />
+          <Segmented
+            value={source}
+            options={SOURCE_OPTIONS}
+            onChange={setSource}
+            ariaLabel="Quelle"
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={logs.isFetching}
+            onClick={() => void logs.refetch()}
+            className="ml-auto"
+          >
+            <RefreshCw className="size-4" />
+            Aktualisieren
+          </Button>
+        </div>
+
+        <p className="text-xs text-ink-soft">
+          Jeder Eintrag bleibt 90 Tage. Ein Fehler des Servers trägt dieselbe
+          Referenz wie die Meldung für die betroffene Person.
+        </p>
+      </Card>
+
+      {logs.isPending && (
+        <div className="space-y-3">
+          {[0, 1, 2].map((index) => (
+            <Skeleton key={index} className="h-24 w-full rounded-[var(--radius-card)]" />
+          ))}
+        </div>
+      )}
+
+      {logs.isError && (
+        <Card className="p-4">
+          <p className="text-sm text-ink">Die Logs konnten nicht geladen werden.</p>
+          <p className="mt-1 text-sm text-ink-soft">{errorText(logs.error)}</p>
+          <Button
+            variant="secondary"
+            className="mt-3"
+            onClick={() => void logs.refetch()}
+          >
+            Erneut versuchen
+          </Button>
+        </Card>
+      )}
+
+      {!logs.isPending && !logs.isError && items.length === 0 && (
+        <EmptyState
+          title="Keine Einträge"
+          body={
+            filtered
+              ? "Kein Eintrag passt zu Suche und Filter."
+              : "Der Server hat noch keine Fehler oder Warnungen gemeldet."
+          }
+          icon={<ScrollText className="size-8" />}
+        />
+      )}
+
+      {items.map((entry) => (
+        <LogRow key={entry.id} entry={entry} />
+      ))}
+
+      {logs.hasNextPage && (
+        <Button
+          variant="secondary"
+          className="w-full"
+          loading={logs.isFetchingNextPage}
+          onClick={() => void logs.fetchNextPage()}
+        >
+          Ältere Einträge laden
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function AdminPage() {
   const me = useMe();
+  const [tab, setTab] = useState<"zugaenge" | "logs">("zugaenge");
   const credentials = useQuery({
     queryKey: qk.platformCredentials,
     queryFn: () => api<PlatformCredential[]>("/api/admin/platforms"),
@@ -270,7 +491,7 @@ export function AdminPage() {
   const admin = me.data?.role === "admin" || me.data?.role === "owner";
   if (me.isPending) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4">
+      <div className="mx-auto max-w-4xl space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
       </div>
@@ -288,12 +509,27 @@ export function AdminPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-4xl">
       <PageHeader
-        title="Zugänge"
-        subtitle="Anmeldedaten für Plattformen, die den Server sonst blockieren."
+        title="Verwaltung"
+        subtitle="Zugänge für Plattformen und die neuesten Meldungen des Servers."
       />
 
+      <div className="mb-4">
+        <Segmented
+          value={tab}
+          options={[
+            { value: "zugaenge", label: "Zugänge" },
+            { value: "logs", label: "Logs" },
+          ]}
+          onChange={setTab}
+          ariaLabel="Bereich"
+        />
+      </div>
+
+      {tab === "logs" ? (
+        <LogsPanel />
+      ) : (
       <div className="space-y-4">
         <Card className="border-gold/40 bg-gold/5 p-4">
           <p className="text-sm leading-relaxed text-ink-soft">
@@ -378,6 +614,7 @@ export function AdminPage() {
           );
         })}
       </div>
+      )}
     </div>
   );
 }

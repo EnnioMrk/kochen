@@ -1,6 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { closeDb } from "@rezeptor/db";
+import { closeDb, writeLog } from "@rezeptor/db";
 import { env, logger } from "./config";
 import { runExportPdfJob } from "./jobs/export-pdf";
 import { runImportJob } from "./jobs/import";
@@ -89,10 +89,15 @@ async function main(): Promise<void> {
   }
 
   process.on("unhandledRejection", (reason) => {
-    logger.error(
-      { err: reason instanceof Error ? reason.message : String(reason) },
-      "unhandled_rejection",
-    );
+    const text = reason instanceof Error ? reason.message : String(reason);
+    logger.error({ err: text }, "unhandled_rejection");
+    void writeLog({
+      level: "error",
+      source: "worker",
+      code: "unhandled_rejection",
+      message: text,
+      detail: reason instanceof Error ? { stack: reason.stack } : null,
+    });
   });
 
   while (!stopping) {
@@ -134,7 +139,15 @@ async function main(): Promise<void> {
   logger.info("worker_stopped");
 }
 
-void main().catch((error) => {
-  logger.fatal({ err: error instanceof Error ? error.message : String(error) }, "worker_fatal");
+void main().catch(async (error) => {
+  const text = error instanceof Error ? error.message : String(error);
+  logger.fatal({ err: text }, "worker_fatal");
+  await writeLog({
+    level: "fatal",
+    source: "worker",
+    code: "worker_fatal",
+    message: text,
+    detail: error instanceof Error ? { stack: error.stack } : null,
+  });
   process.exit(1);
 });

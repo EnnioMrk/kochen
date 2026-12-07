@@ -1,4 +1,4 @@
-import { db } from "@rezeptor/db";
+import { db, writeLog } from "@rezeptor/db";
 import { logger } from "./config";
 import { isRetryableCode } from "./errors";
 
@@ -150,6 +150,15 @@ export async function failJob(
       where id = ${job.id}
     `;
     logger.warn({ jobId: job.id, kind: job.kind, attempt: job.attempts, delaySeconds, code }, "job_retry");
+    await writeLog({
+      level: "warn",
+      source: "worker",
+      code,
+      message,
+      jobId: job.id,
+      userId: job.userId,
+      detail: { kind: job.kind, attempt: job.attempts, retryInSeconds: delaySeconds },
+    });
     return "retry";
   }
   await sql`
@@ -162,6 +171,15 @@ export async function failJob(
     where id = ${job.id}
   `;
   logger.error({ jobId: job.id, kind: job.kind, attempt: job.attempts, code }, "job_failed");
+  await writeLog({
+    level: "error",
+    source: "worker",
+    code,
+    message,
+    jobId: job.id,
+    userId: job.userId,
+    detail: { kind: job.kind, attempts: job.attempts, gaveUp: true },
+  });
   return "failed";
 }
 

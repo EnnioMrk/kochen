@@ -351,7 +351,7 @@ export function SettingsPage() {
               to="/verwaltung"
               className="tap-target inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline"
             >
-              Zugänge für YouTube, Instagram und TikTok
+              Verwaltung: Zugänge und Logs
             </Link>
           </p>
 
