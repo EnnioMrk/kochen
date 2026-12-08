@@ -10,10 +10,13 @@ import {
 import type { Ingredient, RecipeInput as RecipeInputType, RecipeStep, Visibility } from "@rezeptor/contracts";
 import {
   convertTemperaturesToCelsius,
-  detectBaking,
+  detectBakingWithScale,
   durationFromStepText,
   estimateServings,
   isIngredientSectionHeader,
+  isStrongIngredientHeading,
+  splitStepText,
+  type DraftReview,
 } from "./import-quality";
 import { decodeEntities, parseIngredientLine, roundConverted, unitAliasReading, unitOfAlias, type IngredientLineOptions } from "./ingredient-line";
 
@@ -96,9 +99,26 @@ const SERVINGS_AFTER = /(?:serves?|makes?|portions?|ergibt|für|for)\s*(\d+)/;
 const SERVINGS_LEADING = /^\s*(\d+)/;
 
 /**
+ * A number in front of one of these is a measure, not a count of portions:
+ * "250 g", "2 Stunden", "26 cm", "180 Grad". The word must end there, so
+ * "1 Liter" is caught and "1 Linsencurry" is not.
+ */
+const MEASURE_AFTER =
+  /^\s*(?:g|gr|gramm|grams?|kg|mg|ml|l|cl|dl|liter|litre|milliliter|cm|mm|m|°c|°f|grad|celsius|fahrenheit|min|mins|minuten|minutes|std|stunden?|hours?|hrs?|sek|sekunden|seconds?|tage?|days?|wochen?|weeks?)\b/;
+/** "1 Springform", "2 Gläser": a container holds food, it is no portion count. */
+const CONTAINER_AFTER =
+  /^\s*(?:form|springform|backform|kastenform|blech|glas|gläser|glaeser|dose|dosen|topf|pfanne|becher|tiegel|schüssel|schuessel|kanne|flasche|flaschen|tüte|tuete|beutel|packung|packungen)\b/;
+/** "250–300 g", "2–3 Stunden": a measure range is no yield at all. */
+const LEADING_MEASURE =
+  /^\s*\d+\s*(?:[-–—]\s*\d+\s*)?(?:g|gr|gramm|kg|mg|ml|l|cl|dl|liter|cm|mm|°c|°f|grad|min|mins|minuten|std|stunden?|sekunden?|tage?)\b/;
+
+/**
  * Read a stated yield. A number is a number; text is read for the count it
  * names in any of the source languages. A range keeps its lower bound and
  * reports the span, so the review can say "6–8" instead of silently choosing.
+ *
+ * A weight, a time, a size or a container is no yield: "250 g" and "1
+ * Springform" leave the yield open, and the caller estimates it from the dish.
  */
 export function parseServings(value: unknown): ServingsReading | null {
   if (typeof value === "number") {
@@ -124,17 +144,34 @@ export function parseServings(value: unknown): ServingsReading | null {
 
   const range = SERVINGS_RANGE.exec(text);
   if (range) {
-    const low = Number(range[1]);
-    const high = Number(range[2]);
-    if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high >= low) {
-      return { servings: low, range: [low, high] };
+    // "250–300 g" is a weight range, not a yield range.
+    const afterRange = text.slice((range.index ?? 0) + range[0].length);
+    if (!MEASURE_AFTER.test(afterRange)) {
+      const low = Number(range[1]);
+      const high = Number(range[2]);
+      if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high >= low) {
+        return { servings: low, range: [low, high] };
+      }
     }
   }
-  const found = SERVINGS_BEFORE.exec(text) ?? SERVINGS_AFTER.exec(text) ?? SERVINGS_LEADING.exec(text);
-  if (!found) return null;
-  const servings = Number(found[1]);
-  if (!Number.isFinite(servings) || servings <= 0) return null;
-  return { servings, range: null };
+  const found = SERVINGS_BEFORE.exec(text) ?? SERVINGS_AFTER.exec(text);
+  if (found) {
+    const servings = Number(found[1]);
+    if (!Number.isFinite(servings) || servings <= 0) return null;
+    return { servings, range: null };
+  }
+  // A bare number is a yield only when nothing names a measure or a container
+  // after it: "4" and "12 Cupcakes" count, "250 g" and "2 Stunden" do not.
+  if (LEADING_MEASURE.test(text)) return null;
+  const leading = SERVINGS_LEADING.exec(text);
+  if (leading) {
+    const after = text.slice(leading[0].length);
+    if (MEASURE_AFTER.test(after) || CONTAINER_AFTER.test(after)) return null;
+    const servings = Number(leading[1]);
+    if (!Number.isFinite(servings) || servings <= 0) return null;
+    return { servings, range: null };
+  }
+  return null;
 }
 
 function cleanText(value: unknown, max: number): string | null {
@@ -228,11 +265,30 @@ export function cupMlFor(sourceLang: unknown): number | undefined {
   return /^en-(?:gb|au|nz|ie|za|in|sg|my|hk)\b/.test(tag) ? 250 : 240;
 }
 
-function normalizeIngredient(raw: unknown, position: number, options: IngredientLineOptions = {}): Ingredient | null {
+/** One row as the review names it: no case, no double space. */
+function rowKey(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** A step that states its own duration keeps its words: the parts would share it. */
+function hasStatedDuration(entry: unknown): boolean {
+  if (!entry || typeof entry !== "object") return false;
+  const item = entry as Record<string, unknown>;
+  const stated = item.durationS ?? item.duration;
+  if (typeof stated === "number") return Number.isFinite(stated) && stated > 0;
+  return typeof stated === "string" && stated.trim().length > 0;
+}
+
+function normalizeIngredient(
+  raw: unknown,
+  position: number,
+  options: IngredientLineOptions = {},
+  isHeading: (name: string) => boolean = isIngredientSectionHeader,
+): Ingredient | null {
   if (typeof raw === "string") {
     // A section heading keeps its colon: the order step needs the raw mark, and
     // the heading leaves the list after the sort.
-    if (isIngredientSectionHeader(raw)) {
+    if (isHeading(raw)) {
       return { position, amount: null, unit: null, name: raw.trim().slice(0, 200), note: null };
     }
     const parsed = parseIngredientLine(raw, options);
@@ -276,9 +332,13 @@ function cleanStepText(raw: string): string {
     .trim();
 }
 
-function normalizeStep(raw: unknown, position: number): RecipeStep | null {
+function normalizeStep(
+  raw: unknown,
+  position: number,
+  bareScale?: "C" | "F" | null,
+): RecipeStep | null {
   if (typeof raw === "string") {
-    const text = convertTemperaturesToCelsius(cleanStepText(raw));
+    const text = convertTemperaturesToCelsius(cleanStepText(raw), bareScale);
     if (!text) return null;
     return {
       position,
@@ -291,7 +351,7 @@ function normalizeStep(raw: unknown, position: number): RecipeStep | null {
   const item = raw as Record<string, unknown>;
   const cleaned = cleanText(item.text ?? item.step ?? item.instruction ?? item.description, 4000);
   if (!cleaned) return null;
-  const text = convertTemperaturesToCelsius(cleaned);
+  const text = convertTemperaturesToCelsius(cleaned, bareScale);
   let durationS: number | null = null;
   if (typeof item.durationS === "number" && item.durationS > 0) durationS = Math.round(item.durationS);
   else if (typeof item.duration === "number" && item.duration > 0) durationS = Math.round(item.duration * 60);
@@ -451,7 +511,10 @@ export function tagPlan(
  * Turn one loose AI or user draft into the fixed recipe shape.
  * German only is enforced by the caller; this step is language neutral.
  */
-export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibility }): NormalizedDraft {
+export function normalizeDraft(
+  raw: RawDraft,
+  options?: { visibility?: Visibility; review?: DraftReview | null },
+): NormalizedDraft {
   const warnings: string[] = [];
   const title = cleanText(raw.title, 200);
   if (!title) warnings.push("titel_fehlt");
@@ -459,20 +522,42 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
   const sourceLang = typeof raw.sourceLang === "string" ? raw.sourceLang.slice(0, 16) : null;
   const language = sourceLang ? sourceLang.toLowerCase().slice(0, 2) : null;
   const lineOptions: IngredientLineOptions = { cupMl: cupMlFor(sourceLang) };
+  const review = options?.review ?? null;
+  const bareScale = review?.ovenScale ?? null;
+
+  // A row the rule calls a heading stays a heading unless the review read it
+  // as food. A plain-words heading ("FOR THE SALAD") is certain and stays one;
+  // the review never drops a row, so a wrong answer cannot lose an ingredient.
+  const reviewedRows = new Set((review?.ingredientRows ?? []).map(rowKey));
+  const isHeading = (name: string): boolean =>
+    isIngredientSectionHeader(name) &&
+    !(reviewedRows.has(rowKey(name)) && !isStrongIngredientHeading(name));
 
   const rawIngredients = asArray(raw.ingredients);
   const ingredients: Ingredient[] = [];
   rawIngredients.slice(0, MAX_INGREDIENTS).forEach((entry) => {
-    const item = normalizeIngredient(entry, ingredients.length, lineOptions);
+    const item = normalizeIngredient(entry, ingredients.length, lineOptions, isHeading);
     if (item) ingredients.push(item);
   });
   if (rawIngredients.length > MAX_INGREDIENTS) warnings.push("zu_viele_zutaten");
 
+  // One step carries one action. A step that sears and then bakes holds two
+  // durations and two settings, so it leaves as two steps.
   const rawSteps = asArray(raw.steps);
   const steps: RecipeStep[] = [];
   rawSteps.slice(0, MAX_STEPS).forEach((entry) => {
-    const item = normalizeStep(entry, steps.length);
-    if (item) steps.push(item);
+    const item = normalizeStep(entry, steps.length, bareScale);
+    if (!item) return;
+    const parts = hasStatedDuration(entry) ? [item.text] : splitStepText(item.text);
+    for (const part of parts) {
+      if (steps.length >= MAX_STEPS) return;
+      steps.push({
+        ...item,
+        text: part,
+        durationS: part === item.text ? item.durationS : durationFromStepText(part),
+        position: steps.length,
+      });
+    }
   });
   if (rawSteps.length > MAX_STEPS) warnings.push("zu_viele_schritte");
 
@@ -482,10 +567,11 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
   // The source order is the author's order: keep it. A heading names a group,
   // not an ingredient, so it leaves the list.
   const orderedIngredients = ingredients
-    .filter((item) => !isIngredientSectionHeader(item.name))
+    .filter((item) => !isHeading(item.name))
     .map((item, index) => ({ ...item, position: index }));
 
-  // Never a silent 4: estimate from the draft and say that it is an estimate.
+  // Never a silent 4. The source's own yield wins; without one, the reviewer's
+  // reading of the dish wins; the work estimate is the floor.
   const servingsReading = parseServings(raw.servings);
   const noteReading = typeof raw.servingsNote === "string" ? parseServings(raw.servingsNote) : null;
   const statedMax =
@@ -494,11 +580,17 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
       : null;
   const rangeMax = servingsReading?.range?.[1] ?? noteReading?.range?.[1] ?? statedMax;
   const servingsRaw = servingsReading?.servings ?? null;
+  const reviewedServings =
+    review?.servings !== null && review?.servings !== undefined && Number.isFinite(review.servings)
+      ? Math.round(review.servings)
+      : null;
   const servingsEstimated = servingsRaw === null;
   const servings =
     servingsRaw !== null && servingsRaw >= 1
       ? Math.min(100, Math.max(1, Math.round(servingsRaw)))
-      : estimateServings(orderedIngredients, steps);
+      : reviewedServings !== null && reviewedServings >= 1 && reviewedServings <= 100
+        ? reviewedServings
+        : estimateServings(orderedIngredients, steps);
   // A range keeps the upper bound. One number stays the default.
   const servingsMax =
     !servingsEstimated && rangeMax !== null && rangeMax > servings && rangeMax <= 100
@@ -510,7 +602,8 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
   // A temperature that is only spoken lives in the transcript, not in a step.
   // The page body is never scanned: a passing mention of "180 °C" in an
   // article is not a baking setting.
-  const baking = detectBaking(
+  const baking = detectBakingWithScale(
+    bareScale,
     ...steps.map((step) => step.text),
     transcript ?? "",
   );
@@ -560,7 +653,7 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
 
   const candidate = {
     title: title ?? "",
-    description: description ? convertTemperaturesToCelsius(description) : null,
+    description: description ? convertTemperaturesToCelsius(description, bareScale) : null,
     servings,
     servingsMax,
     bakingTemperature: baking.bakingTemperature,

@@ -24,6 +24,7 @@ import {
   type PreparedAudio,
 } from "../imports/media-prepare";
 import { isSocialUrl, prepareSource, type SourceMaterial } from "../imports/social";
+import { reviewDraft } from "../imports/review";
 import { nameDraftTags } from "../imports/tag-name";
 import { draftNeedsTranslation, translateDraft } from "../imports/translate";
 import { prepareVideo, prepareVideoFile, videoSignals, type VideoMaterial } from "../imports/video";
@@ -542,16 +543,29 @@ async function processImport(job: JobRow): Promise<void> {
 
   clock.add("understandMs", msSince(understandStartedAt));
 
+  // The content check answers what a rule cannot: the yield of a dish that
+  // states none, the role of an all-caps row, the scale of a bare "degrees".
+  // A failed call leaves the rules in charge.
+  const reviewStartedAt = Date.now();
+  const review = await reviewDraft(draftRaw, () => createProvider(), {
+    sourceLang: resultSourceLang,
+    sourceUrl,
+  });
+  clock.span("reviewMs", msSince(reviewStartedAt));
+
   // The spoken word is a source too: a temperature said in the video must
   // reach the detector even when no step repeats it.
   const { normalized, parsed } = await tracker.run("save", () => {
-    const normalized = normalizeDraft({
-      ...(draftRaw as RawDraft),
-      // The source text feeds the weak-draft checks: a draft without amounts
-      // is only a problem when the page states them.
-      rawText: rawText ?? (draftRaw as RawDraft).rawText,
-      transcript: transcript ?? resultTranscript ?? (draftRaw as RawDraft).transcript,
-    });
+    const normalized = normalizeDraft(
+      {
+        ...(draftRaw as RawDraft),
+        // The source text feeds the weak-draft checks: a draft without amounts
+        // is only a problem when the page states them.
+        rawText: rawText ?? (draftRaw as RawDraft).rawText,
+        transcript: transcript ?? resultTranscript ?? (draftRaw as RawDraft).transcript,
+      },
+      { review },
+    );
     const recipe: RecipeInputType = {
       ...normalized.recipe,
       sourceType,

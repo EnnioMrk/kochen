@@ -51,6 +51,28 @@ export type SuggestInput = {
   existingTags: string[];
 };
 
+/** What the content check reads: the draft as it is, before normalization. */
+export type ReviewInput = {
+  title: string;
+  description: string | null;
+  /** The yield as the source wrote it, when it wrote one. */
+  servingsNote: string | null;
+  servings: number | null;
+  ingredients: string[];
+  steps: string[];
+  sourceLang: string | null;
+  sourceUrl: string | null;
+  /** The rows whose role is unclear: a heading or a real food. */
+  suspects: string[];
+};
+
+/** The three answers a rule cannot give. */
+export type ReviewResult = {
+  servings: number | null;
+  ingredientRows: string[] | null;
+  ovenScale: "C" | "F" | null;
+};
+
 /** One suggested tag: its genus and how well it fits the recipe, from 0 to 1. */
 export type TagSuggestion = { name: string; genus: TagGenus | null; confidence: number };
 
@@ -76,6 +98,8 @@ export interface AiProvider {
   suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[] }>;
   translateRecipe(input: TranslateInput): Promise<TranslateResult>;
   parseFilter(input: ParseFilterInput): Promise<unknown>;
+  /** The content check. Optional: a provider without it leaves the rules alone. */
+  reviewDraft?(input: ReviewInput): Promise<ReviewResult>;
 }
 
 export class AiUnavailableError extends Error {
@@ -133,6 +157,60 @@ export function dataFence(text: string): string {
   ].join("\n");
 }
 
+/**
+ * The content check: three questions that a rule guesses wrong.
+ * "servings" rejects a pan size, a weight and a time. "ingredientRows" names
+ * only foods, so a group heading stays out. "ovenScale" reads a bare
+ * "degrees" with the region and the dish, so a UK pizza page keeps 400.
+ */
+export const REVIEW_PROMPT = `Du prüfst ein Rezept, das schon als JSON vorliegt. Antworte nur mit JSON.
+1. servings: Wie viele Portionen ergibt das ganze Rezept? Eine Form, ein Blech, ein Gewicht, eine Größe oder eine Zeit ist keine Portionszahl. Schätze nur, wenn die Zutatenmenge die Zahl trägt (eine 26-cm-Springform: etwa 12 Stück). Sonst null.
+2. ingredientRows: Nenne genau die Zeilen aus "Unklare Zeilen", die Lebensmittel sind, im Wortlaut der Liste. Eine Zeile, die eine Gruppe benennt, gehört nicht dazu. Benenne keine Zeile um und erfinde keine.
+3. ovenScale: Nennt die Quelle eine Zahl mit "degrees"/"Grad" ohne Skala? Dann "F" für eine US-amerikanische oder kanadische Quelle, °F oder gas mark, sonst "C". Ohne solche Angabe null.
+Schema: {"servings": number|null, "ingredientRows": string[]|null, "ovenScale": "C"|"F"|null}`;
+
+/** The draft as plain text for the review call. */
+export function reviewContent(input: ReviewInput): string {
+  const lines = [
+    `Titel: ${input.title}`,
+    input.description ? `Beschreibung: ${input.description}` : "",
+    `Portionsangabe der Quelle: ${input.servingsNote ?? input.servings ?? "keine"}`,
+    "Zutaten:",
+    ...input.ingredients.map((row, index) => `${index + 1}. ${row}`),
+    "Unklare Zeilen:",
+    ...(input.suspects.length > 0 ? input.suspects.map((row) => `- ${row}`) : ["-"]),
+    "Schritte:",
+    ...input.steps.map((row, index) => `${index + 1}. ${row}`),
+  ];
+  return [
+    dataFence(lines.filter(Boolean).join("\n")),
+    `Quelle: ${input.sourceUrl ?? "-"} (Sprache: ${input.sourceLang ?? "-"})`,
+  ].join("\n\n");
+}
+
+/**
+ * Keep only answers that the draft can carry. A row the draft does not hold,
+ * a yield outside a real range and an unknown scale are dropped, so a bad
+ * answer leaves the rules in charge.
+ */
+export function reviewedDraft(input: ReviewInput, raw: unknown): ReviewResult {
+  const answer = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const number = Number(answer.servings);
+  const servings =
+    Number.isFinite(number) && number >= 1 && number <= 100 ? Math.round(number) : null;
+  const rows = new Set(input.ingredients.map((row) => row.trim().toLowerCase()));
+  const listed = Array.isArray(answer.ingredientRows)
+    ? answer.ingredientRows.filter((row): row is string => typeof row === "string")
+    : [];
+  const matched = listed
+    .map((row) => row.trim())
+    .filter((row) => rows.has(row.toLowerCase()));
+  const ingredientRows = matched.length > 0 ? [...new Set(matched)] : null;
+  const scale = typeof answer.ovenScale === "string" ? answer.ovenScale.trim().toLowerCase() : "";
+  const ovenScale = scale.startsWith("c") ? "C" : scale.startsWith("f") ? "F" : null;
+  return { servings, ingredientRows, ovenScale };
+}
+
 const SHAPE_JSON = `{
   "title": string,
   "description": string|null,
@@ -157,7 +235,7 @@ export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nen
 - bakingTemperature und bakingTime nur setzen, wenn die Quelle sie nennt (z. B. "180 °C Ober-/Unterhitze", "35 Min."). Sonst null.
 - Eine Temperatur, die nur gesprochen wird (Transkript), ist genannt. Nimm sie auf.
 - bakingTemperature immer in Celsius: Fahrenheit umrechnen und auf 5 °C runden (z. B. "350 °F" → "175 °C", "400 °F" → "205 °C").
-- Steht nur "Grad" oder "degrees" ohne Skala und ist die Zahl über 300, ist Fahrenheit gemeint: umrechnen und auf 5 °C runden. Auch Schritte und Beschreibung in Celsius schreiben.`;
+- Steht nur "Grad" oder "degrees" ohne Skala, entscheidet die Quelle und das Gericht: eine US-amerikanische oder kanadische Quelle, °F oder gas mark ist Fahrenheit; eine Quelle in Celsius bleibt Celsius. Ein Pizza-, Brot- oder Grillrezept bei 400 meint Celsius, ein Kuchen bei 350 meint Fahrenheit. Auch Schritte und Beschreibung in Celsius schreiben.`;
 
 /**
  * The shape every provider interpolates into its extraction prompt. The rules

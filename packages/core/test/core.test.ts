@@ -37,6 +37,7 @@ import {
   estimateServings,
   isIngredientSectionHeader,
   orderByFirstStepMention,
+  splitStepText,
 } from "../src/import-quality";
 
 describe("units", () => {
@@ -873,6 +874,14 @@ describe("import quality", () => {
     expect(parseServings(["6", "6 persons"])).toEqual({ servings: 6, range: null });
     expect(parseServings("keine Angabe")).toBeNull();
 
+    // A weight, a time, a size and a container are no yield.
+    expect(parseServings("250 g")).toBeNull();
+    expect(parseServings("2 Stunden")).toBeNull();
+    expect(parseServings("1 Liter")).toBeNull();
+    expect(parseServings("250–300 g")).toBeNull();
+    expect(parseServings("1 Springform (26 cm)")).toBeNull();
+    expect(parseServings("12 Cupcakes")).toEqual({ servings: 12, range: null });
+
     const draft = normalizeDraft({
       title: "T",
       servings: "Serves 4",
@@ -891,6 +900,16 @@ describe("import quality", () => {
     expect(range.recipe.servings).toBe(6);
     expect(range.recipe.servingsMax).toBe(8);
     expect(range.warnings).not.toContain("portionen_bereich:6–8");
+
+    // A weight in the yield field is no yield: the draft estimates instead.
+    const weight = normalizeDraft({
+      title: "T",
+      servings: "250 g",
+      ingredients: ["200 g Mehl"],
+      steps: ["Backen."],
+    });
+    expect(weight.servingsEstimated).toBe(true);
+    expect(weight.recipe.servings).toBeLessThan(100);
   });
 
   it("cleans entities and tags out of the text", () => {
@@ -1269,5 +1288,100 @@ describe("import quality — scale and lead time false positives", () => {
     expect(gb.recipe.ingredients[0]).toMatchObject({ amount: 250, unit: "ml", name: "milk" });
     const us = normalizeDraft({ title: "T", servings: 2, ingredients: ["1 cup milk"], steps: ["Kochen."], sourceLang: "en-US" });
     expect(us.recipe.ingredients[0]).toMatchObject({ amount: 240, unit: "ml", name: "milk" });
+  });
+});
+
+/**
+ * One step holds one action. A step that sears and then bakes carries two
+ * durations and two settings, so the rule that reads them sees one at a time.
+ */
+describe("import quality — one step, one action", () => {
+  it("splits at a sentence end and at a strong join", () => {
+    expect(splitStepText("5 Minuten anbraten, dann 20 Minuten backen.")).toEqual([
+      "5 Minuten anbraten",
+      "20 Minuten backen",
+    ]);
+    expect(splitStepText("Teig kneten. Ofen vorheizen.")).toEqual(["Teig kneten", "Ofen vorheizen"]);
+    expect(splitStepText("Den Ofen 1 Stunde vorheizen und dann backen.")).toEqual([
+      "Den Ofen 1 Stunde vorheizen",
+      "backen",
+    ]);
+    // A comma alone, an abbreviation dot and a short part never split.
+    expect(splitStepText("Salz und Pfeffer mischen.")).toEqual(["Salz und Pfeffer mischen."]);
+    expect(splitStepText("Den Teig 35 Min. backen.")).toEqual(["Den Teig 35 Min. backen."]);
+  });
+
+  it("gives the sear and the bake their own time", () => {
+    const result = normalizeDraft({
+      title: "T",
+      ingredients: ["500 g Fisch"],
+      steps: ["5 Minuten in der Pfanne anbraten, dann im Ofen 20 Minuten backen."],
+    });
+    expect(result.recipe.steps.map((step) => step.text)).toEqual([
+      "5 Minuten in der Pfanne anbraten",
+      "im Ofen 20 Minuten backen",
+    ]);
+    expect(result.recipe.bakingTime).toBe("20 Min.");
+  });
+
+  it("keeps a melting temperature out of the bake setting", () => {
+    const result = normalizeDraft({
+      title: "T",
+      ingredients: ["100 g Schokolade"],
+      steps: [
+        "Die Schokolade bei 50 °C schmelzen. Den Backofen auf 180 °C vorheizen und 25 Minuten backen.",
+      ],
+    });
+    expect(result.recipe.bakingTemperature).toBe("180 °C");
+    expect(result.recipe.bakingTime).toBe("25 Min.");
+  });
+});
+
+describe("content check", () => {
+  it("keeps an all-caps food the review names", () => {
+    const rows = ["SALSA", "TEIG", "2 Tomaten"];
+    const plain = normalizeDraft({ title: "T", ingredients: rows, steps: ["Mischen."] });
+    expect(plain.recipe.ingredients.map((item) => item.name)).toEqual(["Tomaten"]);
+
+    const checked = normalizeDraft(
+      { title: "T", ingredients: rows, steps: ["Mischen."] },
+      { review: { servings: null, ingredientRows: ["SALSA"], ovenScale: null } },
+    );
+    expect(checked.recipe.ingredients.map((item) => item.name)).toEqual(["SALSA", "Tomaten"]);
+  });
+
+  it("never revives a plain-words heading", () => {
+    const result = normalizeDraft(
+      { title: "T", ingredients: ["FOR THE SALAD", "Gurke"], steps: ["Mischen."] },
+      { review: { servings: null, ingredientRows: ["FOR THE SALAD"], ovenScale: null } },
+    );
+    expect(result.recipe.ingredients.map((item) => item.name)).toEqual(["Gurke"]);
+  });
+
+  it("uses the reviewed yield and marks it estimated", () => {
+    const result = normalizeDraft(
+      { title: "T", ingredients: ["200 g Mehl"], steps: ["Backen."] },
+      { review: { servings: 12, ingredientRows: null, ovenScale: null } },
+    );
+    expect(result.recipe.servings).toBe(12);
+    expect(result.servingsEstimated).toBe(true);
+  });
+
+  it("reads a bare degrees in the scale the review names", () => {
+    const uk = normalizeDraft(
+      {
+        title: "Pizza",
+        ingredients: ["500 g Mehl"],
+        steps: ["Bei 400 degrees backen."],
+      },
+      { review: { servings: null, ingredientRows: null, ovenScale: "C" } },
+    );
+    expect(uk.recipe.bakingTemperature).toBe("400 °C");
+
+    const us = normalizeDraft(
+      { title: "Cake", ingredients: ["200 g Mehl"], steps: ["Bake at 350 degrees."] },
+      { review: { servings: null, ingredientRows: null, ovenScale: "F" } },
+    );
+    expect(us.recipe.bakingTemperature).toBe("175 °C");
   });
 });

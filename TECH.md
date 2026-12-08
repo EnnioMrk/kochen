@@ -448,19 +448,34 @@ unit tests, before any draft reaches the review:
   line (`150 g sucre + 4 cuillères`) goes to the note.
 - **Section headings.** `FOR THE MARINADE`, `Pour la pâte :`, `TO SERVE`,
   `Pad Thai sauce:` and `Garnering` are group names, not ingredients. The
-  heading leaves the list.
+  heading leaves the list. A single capitalised group noun (`TEIG`, `SALSA`) is
+  ambiguous: a bought item may carry that name, so the content check decides
+  (see below).
 - **Servings.** A stated yield wins in any wording: `Serves 4`, `Makes 7 little
   puddings`, `6–8 porsjoner`, `6 à 8 personnes`, `4 kişilik`, `8 Personen`,
-  `ca 60 st`, `12 servings`. A single number is the default. A range keeps the
+  `ca 60 st`, `12 servings`. A weight, a time, a size or a container is no
+  yield: `250 g`, `2 Stunden`, `250–300 g` and `1 Springform (26 cm)` leave the
+  yield open. A single number is the default. A range keeps the
   lower bound in `servings` and the upper bound in `servingsMax`; a null
-  `servingsMax` means one number. A missing
-  source value becomes an estimate from the ingredient and step counts:
+  `servingsMax` means one number. A missing source value takes the content
+  check's reading of the dish; without that answer it is an estimate from the
+  ingredient and step counts:
   `clamp(round((ingredients + 2 * steps) / 4), 1, 12)`. The draft carries
   `servingsEstimated`, the review shows `geschätzt`, and the first edit clears
   the mark. There is no silent 4.
+- **One step, one action.** A step that holds two actions leaves as two steps,
+  so each part carries its own duration and its own oven setting. A sentence
+  end counts, and so does a strong join (`…, dann …`, `… und 20 Minuten …`).
+  A comma alone, an abbreviation dot (`35 Min.`) and a part shorter than eight
+  characters never split. A step that states its own duration keeps its words.
 - **Order.** Ingredients keep the source order. The source order is the
   author's order, and a preparation block stays together. The review keeps a
   manual order after save.
+- **Baking data.** Only a step states it. The oven word must stand in the same
+  sentence ("5 minutes in the pan" is no bake time), a heat mode the text
+  advises against is ignored ("Umluft nicht empfehlenswert"), and `180C` reads
+  like `180 °C`. A time or a temperature closest to the oven word wins, so a
+  sear or a melting step beside the bake does not take its place.
 - **Timers.** A step duration is read in German, English, French, Spanish,
   Italian, Greek, Vietnamese, Polish and Scandinavian, including `1:30 Std.`.
   A number word, a mixed fraction and an hour-plus-minutes pair read too
@@ -469,16 +484,22 @@ unit tests, before any draft reaches the review:
   durations keeps the one attached to the main cooking verb (simmer, bake,
   proof, rest), not a quick sear. A reminder ("1 Std. vor dem Braten") and a
   clock time are no timer.
-- **Baking data.** Only a step states it. The oven word must stand in the same
-  sentence ("5 minutes in the pan" is no bake time), a heat mode the text
-  advises against is ignored ("Umluft nicht empfehlenswert"), and `180C` reads
-  like `180 °C`.
+- **Content check.** One model call per import answers what a rule cannot:
+  the yield of a dish that states none, the role of an ambiguous all-caps row,
+  and the scale of a bare `degrees` (a UK pizza page at `400` means Celsius, a
+  US cake at `350` means Fahrenheit). The answer only fills a gap or keeps a
+  row: a row the draft does not hold, a yield outside 1–100 and an unknown
+  scale are dropped, and a plain-words heading (`FOR THE SALAD`) can never
+  become an ingredient. A failed call changes nothing and costs no warning.
+  Its time lands in `reviewMs`.
 - **Text cleanup.** Entities and tags are decoded before the split:
   `&nbsp;`, `&amp;`, `&#039;`, `&#x27;` and `<span>` never reach a title, an
   ingredient or a step.
 - **Warnings.** The review names what is thin instead of showing a draft that
   looks complete: `zutaten_ohne_menge` when the page states amounts and the
-  draft lost them, `uebersetzung_fehlt` when the draft is not German,
+  draft lost them, `uebersetzung_fehlt` when the draft is not German or the
+  source says so — a German ingredient list without a function word raises no
+  warning,
   `quelle_schwach` when the page text was under 1,500 characters, and
   `tags_failed` when the tag call failed twice.
 

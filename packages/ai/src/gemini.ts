@@ -15,6 +15,11 @@ import {
   type TranslateInput,
   type TranslateResult,
   TRANSLATE_PROMPT,
+  REVIEW_PROMPT,
+  reviewContent,
+  reviewedDraft,
+  type ReviewInput,
+  type ReviewResult,
   translatedDraft,
 } from "./provider";
 
@@ -256,6 +261,16 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
     };
   }
 
+  async reviewDraft(input: ReviewInput): Promise<ReviewResult> {
+    const raw = await this.json<unknown>(
+      this.textModel,
+      REVIEW_PROMPT,
+      [{ text: reviewContent(input) }],
+      20_000,
+    );
+    return reviewedDraft(input, raw);
+  }
+
   async parseFilter(input: ParseFilterInput): Promise<unknown> {
     const raw = await this.json<unknown>(this.textModel, FILTER_PROMPT, [{ text: filterContent(input) }], 15_000);
     // The caller validates and repairs. A schema slip must reach it, not throw.
@@ -464,6 +479,11 @@ Antworte als JSON: {"existing": string[], "newTags": [{"name": string, "genus": 
       existing: (raw.existing ?? []).filter((tag) => input.existingTags.includes(tag)),
       newTags: suggestList(raw.newTags, input.existingTags),
     };
+  }
+
+  async reviewDraft(input: ReviewInput): Promise<ReviewResult> {
+    const raw = await this.json<unknown>(REVIEW_PROMPT, reviewContent(input), 20_000);
+    return reviewedDraft(input, raw);
   }
 
   async parseFilter(input: ParseFilterInput): Promise<unknown> {

@@ -27,6 +27,87 @@ export function estimateServings(
   return Math.min(12, Math.max(1, portions));
 }
 
+/**
+ * The answers of the content check, for the decisions a rule cannot make:
+ * whether an all-caps row is a heading or a food, what a bare "degrees" means
+ * in this source, and how many portions the whole dish makes.
+ *
+ * A wrong answer is harmless: it fills only a field the rule would leave
+ * empty, or keeps a row the rule would drop. The rules stay the floor.
+ */
+export type DraftReview = {
+  /** Portions the whole dish makes, when the source states none. */
+  servings: number | null;
+  /** Draft rows that are real ingredients. A row outside the list stays a heading. */
+  ingredientRows: string[] | null;
+  /** How a bare "degrees" without a scale reads in this source. */
+  ovenScale: "C" | "F" | null;
+};
+
+/* ------------------------------------------------- steps split into actions */
+
+/**
+ * The end of one action inside a step, where the next action starts. A
+ * sentence end counts, and so does a strong clause join ("…, dann …"), because
+ * a step that sears and then bakes carries two durations and two settings.
+ * A comma alone stays: "Salz und Pfeffer mischen" is one action.
+ */
+const STEP_CUT =
+  /[.!?]+(?=\s+\p{Lu}|\s+\d)|[,;]\s*(?:dann|danach|anschließend|anschliessend|daraufhin|then|afterwards|next|after that)\b|\s+und\s+dann\b|\s+und\s+(?=\d{1,3}\s*(?:min|mins|minuten?|minutes?|std|stunden?|hours?|hrs?|sek|sekunden?|seconds?)\b)/giu;
+
+/** A dot after one of these is an abbreviation, not a sentence end. */
+const ABBREVIATION_END =
+  /(?:^|[\s(])(?:z|b|d|u|a|ca|bzw|ggf|evtl|sog|max|min|std|sek|inkl|zzgl|nr|bspw|approx|e\.g|i\.e|usw)\.$/i;
+
+/** The smallest part a split may leave on either side. */
+const MIN_STEP_PART = 8;
+
+/**
+ * Cut one step into its actions. The parts keep the words and the order, so
+ * each part can carry its own duration and its own baking setting. A step that
+ * names no second action stays whole.
+ */
+export function splitStepText(text: string, limit = 5): string[] {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  // Same length as `clean`: an abbreviation dot becomes a space.
+  const masked = maskAbbreviations(clean);
+  const cuts: number[] = [];
+  STEP_CUT.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = STEP_CUT.exec(masked)) !== null) {
+    const at = match.index;
+    if (at < MIN_STEP_PART) continue;
+    if (ABBREVIATION_END.test(masked.slice(0, at))) continue;
+    const rest = masked.slice(at).replace(/^[\s,;.!?–—-]+/, "");
+    if (rest.length < MIN_STEP_PART) continue;
+    cuts.push(at);
+    if (cuts.length >= limit - 1) break;
+  }
+  if (cuts.length === 0) return [clean];
+  const parts: string[] = [];
+  let from = 0;
+  for (const at of cuts) {
+    parts.push(clean.slice(from, at));
+    from = at;
+  }
+  parts.push(clean.slice(from));
+  return parts
+    .map((part, index) => {
+      let text = part.replace(/^[\s,;.!?–—-]+/, "");
+      // The join word belongs to the cut, not to the action.
+      if (index > 0) {
+        text = text.replace(
+          /^(?:und\s+)?(?:dann|danach|anschließend|anschliessend|daraufhin|then|afterwards|next|after that)\b[\s,]*/i,
+          "",
+        );
+        text = text.replace(/^und\s+(?=\d)/i, "");
+      }
+      return text.replace(/[\s,;.!?–—-]+$/, "").trim();
+    })
+    .filter((part) => part.length > 0);
+}
+
 /* ------------------------------------------- ingredient order by first mention */
 
 /** Filler words that never identify an ingredient. */
@@ -58,11 +139,15 @@ function mentionKeys(name: string): string[] {
 }
 
 function firstMentionIndex(keys: string[], stepTexts: string[]): number | null {
+  // A whole word only: "Reis" must not match "Reise", "Salz" not "Salzburg".
+  const patterns = keys.map(
+    (key) => new RegExp(`(^|[^\\p{L}\\p{N}])${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u"),
+  );
   let first: number | null = null;
   for (let index = 0; index < stepTexts.length; index += 1) {
     const text = stepTexts[index] ?? "";
     if (!text) continue;
-    if (keys.some((key) => text.includes(key))) {
+    if (patterns.some((pattern) => pattern.test(text))) {
       first = index;
       break;
     }
@@ -75,25 +160,42 @@ const GROUP_HEADING =
   /^(?:the\s+|to\s+)?(?:serve|serving|garnish(?:ing|ed)?|garnering|garnierung|garniture|marinade|topping|streusel|filling|füllung|dough|teig|batter|crust|kruste|icing|frosting|glaze|guss|dressing|dip|decoration|dekor\w*|coating|beleg|belag|boden|nadzienie|polewa|ripieno|impasto|farce|farcie|masse|ganache|buttercreme|sauce|so(?:ss|ß)e|sos|salsa)$/iu;
 
 /**
- * A row that names a group of the list ("FOR THE MARINADE", "Pour la pâte :",
- * "TO SERVE", "Pad Thai sauce:") is a section header, not an ingredient.
+ * A row that names a group in plain words ("FOR THE SALAD", "Zum Servieren:").
+ * This class is certain, so no content check may turn it into an ingredient.
  */
-export function isIngredientSectionHeader(name: string): boolean {
+export function isStrongIngredientHeading(name: string): boolean {
   const text = name.trim().replace(/\s+/g, " ");
   if (!text || text.length > 60) return false;
   // A row that starts with an amount is an ingredient, whatever its case.
   if (/^(?:ca\.?\s*)?[\d½¼¾⅓⅔⅛]/.test(text)) return false;
-  // A list written in capitals is still a list: only a whole heading row is
-  // a heading. "SALT", "OLIVE OIL" and "SOY SAUCE" are ingredients.
-  if (/^[A-ZÄÖÜ0-9 &/,'’\-]+$/.test(text) && /[A-ZÄÖÜ]{2}/.test(text) && GROUP_HEADING.test(text)) {
-    return true;
-  }
   if (text.endsWith(":") && text.split(" ").length <= 6) return true;
   if (/^(?:garnering|garnish|garnierung|garniture|guarnici[oó]n|guarnizione|garnituur|garnering|topping|streusel)$/i.test(text)) {
     return true;
   }
   return /^(?:for the|for|für die|für den|für|pour la|pour le|pour|para el|para la|para|per la|per il|dla|to serve|to garnish|zum servieren|zum garnieren)\b/i.test(
     text,
+  );
+}
+
+/**
+ * A row that names a group of the list ("FOR THE MARINADE", "Pour la pâte :",
+ * "TO SERVE", "Pad Thai sauce:") is a section header, not an ingredient.
+ *
+ * A single capitalised group noun is the weak class: "TEIG" may be a heading
+ * or a bought item, so the content check may overrule it.
+ */
+export function isIngredientSectionHeader(name: string): boolean {
+  const text = name.trim().replace(/\s+/g, " ");
+  if (!text || text.length > 60) return false;
+  if (isStrongIngredientHeading(text)) return true;
+  // A row that starts with an amount is an ingredient, whatever its case.
+  if (/^(?:ca\.?\s*)?[\d½¼¾⅓⅔⅛]/.test(text)) return false;
+  // A list written in capitals is still a list: only a whole heading row is
+  // a heading. "SALT", "OLIVE OIL" and "SOY SAUCE" are ingredients.
+  return (
+    /^[A-ZÄÖÜß0-9 &/,'’\-]+$/.test(text) &&
+    /[A-ZÄÖÜ]{2}/.test(text) &&
+    GROUP_HEADING.test(text)
   );
 }
 
@@ -204,7 +306,8 @@ function sentenceAround(rawText: string, start: number, end: number): string {
   const after = text.slice(end);
   const from = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"), before.lastIndexOf(";"));
   const stop = after.search(/[.!?;]/);
-  const to = end + (stop < 0 ? 0 : stop);
+  // No punctuation after the span: the rest of the text is the sentence.
+  const to = stop < 0 ? text.length - 1 : end + stop;
   return text.slice(from + 1, to + 1);
 }
 
@@ -382,6 +485,25 @@ function contextNear(text: string, start: number, end: number, radius = 120): st
   return text.slice(Math.max(0, start - radius), Math.min(text.length, end + radius));
 }
 
+/**
+ * How far the nearest match of `pattern` sits from a span. A time or a
+ * temperature close to the oven word is the setting; "5 Minuten in der Pfanne"
+ * beside a later "20 Minuten backen" sits farther away and loses.
+ */
+function nearestDistance(pattern: RegExp, text: string, start: number, end: number): number {
+  const scan = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+  let best = Number.POSITIVE_INFINITY;
+  let match: RegExpExecArray | null;
+  while ((match = scan.exec(text)) !== null) {
+    const from = match.index;
+    const to = match.index + match[0].length;
+    const distance = to <= start ? start - to : from >= end ? from - end : 0;
+    if (distance < best) best = distance;
+    if (match[0].length === 0) scan.lastIndex += 1;
+  }
+  return best;
+}
+
 /** Round a Celsius value to the nearest multiple of 5. */
 function roundCelsius(value: number): number {
   return Math.round(value / 5) * 5;
@@ -405,16 +527,18 @@ const MAX_CELSIUS_OVEN = 300;
 type TemperatureReading = { degrees: number; converted: boolean };
 
 /**
- * Read one temperature mention. A named scale wins. A bare high number is
- * Fahrenheit only where the line speaks English ("350 degrees", "400°F").
- * "Grad", "grader", "stopni" and the like name a Celsius country: a German
- * pizza recipe says "400 Grad" and means 400 °C.
+ * Read one temperature mention. A named scale wins. The reviewer's reading of
+ * the source comes next, so a UK pizza page that says "400 degrees" stays
+ * Celsius. A bare high number is Fahrenheit only where the line speaks English
+ * ("350 degrees", "400°F"). "Grad", "grader", "stopni" and the like name a
+ * Celsius country: a German pizza recipe says "400 Grad" and means 400 °C.
  */
 function readTemperature(
   stated: number,
   scaleLetter?: string,
   degreeWord?: string,
   scaleName?: string,
+  bareScale?: "C" | "F" | null,
 ): TemperatureReading {
   if (scaleName) {
     return /^f/i.test(scaleName)
@@ -426,6 +550,9 @@ function readTemperature(
   }
   // A stated "°C", whatever its value, is Celsius.
   if (scaleLetter) return { degrees: stated, converted: false };
+  // The reviewer read the source's own scale.
+  if (bareScale === "C") return { degrees: stated, converted: false };
+  if (bareScale === "F") return { degrees: celsiusFromFahrenheit(stated), converted: true };
   if (stated <= MAX_CELSIUS_OVEN) return { degrees: stated, converted: false };
   const englishWord = degreeWord !== undefined && /^degrees?$/i.test(degreeWord);
   if (degreeWord !== undefined && !englishWord) return { degrees: stated, converted: false };
@@ -437,7 +564,10 @@ function readTemperature(
  * mention as it is. Steps and descriptions pass through this, so a German
  * recipe never shows a bare Fahrenheit value.
  */
-export function convertTemperaturesToCelsius(text: string): string {
+export function convertTemperaturesToCelsius(
+  text: string,
+  bareScale?: "C" | "F" | null,
+): string {
   if (typeof text !== "string" || !text) return text;
   // The masculine ordinal "º" and the ring "˚" are written for "°".
   let normalized = text.replace(/[º˚]/g, "°");
@@ -465,6 +595,7 @@ export function convertTemperaturesToCelsius(text: string): string {
         scaleLetter ?? bareLetter,
         degreeWord,
         letterScale ?? wordScale,
+        bareScale,
       );
       // The pattern may swallow the space after "°": put one back.
       return reading.converted ? `${reading.degrees} °C${/\s$/.test(full) ? " " : ""}` : full;
@@ -474,23 +605,37 @@ export function convertTemperaturesToCelsius(text: string): string {
   return converted.replace(/°\s*C\s+([CF])(?!\p{L})/gu, "°C");
 }
 
-function findBakingTemperature(text: string): string | null {
+function findBakingTemperature(text: string, bareScale?: "C" | "F" | null): string | null {
   TEMPERATURE_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
+  const candidates: Array<{ distance: number; value: string }> = [];
   while ((match = TEMPERATURE_PATTERN.exec(text)) !== null) {
     const stated = Number(match[1]);
     if (!Number.isFinite(stated)) continue;
-    const degrees = readTemperature(stated, match[2] ?? match[4], match[5], match[3] ?? match[6]).degrees;
+    const degrees = readTemperature(
+      stated,
+      match[2] ?? match[4],
+      match[5],
+      match[3] ?? match[6],
+      bareScale,
+    ).degrees;
     // A pizza oven runs hotter than a cake: 500 °C is the top of a real range.
     if (degrees < 50 || degrees > 500) continue;
     if (!BAKING_CONTEXT.test(contextNear(text, match.index, match.index + match[0].length))) continue;
     const mode = heatModeNear(text, match.index, match.index + match[0].length);
-    return `${degrees} °C${mode ? ` ${mode}` : ""}`.slice(0, 80);
+    const value = `${degrees} °C${mode ? ` ${mode}` : ""}`.slice(0, 80);
+    const distance = nearestDistance(BAKING_CONTEXT, text, match.index, match.index + match[0].length);
+    candidates.push({ distance, value });
   }
-  return null;
+  if (candidates.length === 0) return null;
+  // The value closest to the baking word is the oven setting; the melting
+  // temperature near the same word comes second.
+  candidates.sort((a, b) => a.distance - b.distance);
+  return (candidates[0] as { value: string }).value;
 }
 
 function findBakingTime(text: string): string | null {
+  const candidates: Array<{ distance: number; value: string }> = [];
   HOURS_PATTERN.lastIndex = 0;
   let hour: RegExpExecArray | null;
   while ((hour = HOURS_PATTERN.exec(text)) !== null) {
@@ -500,8 +645,11 @@ function findBakingTime(text: string): string | null {
     if (!OVEN_CONTEXT.test(sentence)) continue;
     const lower = value * 60;
     const upper = hour[2] ? Number(hour[2]) * 60 : null;
-    if (upper && Number.isFinite(upper) && upper > lower) return `${lower}–${upper} Min.`.slice(0, 80);
-    return `${lower} Min.`.slice(0, 80);
+    const shown = upper && Number.isFinite(upper) && upper > lower ? `${lower}–${upper} Min.` : `${lower} Min.`;
+    candidates.push({
+      distance: nearestDistance(OVEN_CONTEXT, text, hour.index, hour.index + hour[0].length),
+      value: shown.slice(0, 80),
+    });
   }
   MINUTES_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -513,10 +661,17 @@ function findBakingTime(text: string): string | null {
     const sentence = sentenceAround(text, match.index, match.index + match[0].length);
     if (!OVEN_CONTEXT.test(sentence)) continue;
     const upper = match[2] ? Number(match[2]) : null;
-    if (upper && Number.isFinite(upper) && upper > lower) return `${lower}–${upper} Min.`.slice(0, 80);
-    return `${lower} Min.`.slice(0, 80);
+    const shown = upper && Number.isFinite(upper) && upper > lower ? `${lower}–${upper} Min.` : `${lower} Min.`;
+    candidates.push({
+      distance: nearestDistance(OVEN_CONTEXT, text, match.index, match.index + match[0].length),
+      value: shown.slice(0, 80),
+    });
   }
-  return null;
+  if (candidates.length === 0) return null;
+  // The time closest to the oven word is the bake time; a marinade or a sear
+  // in the same sentence sits farther away and loses.
+  candidates.sort((a, b) => a.distance - b.distance);
+  return (candidates[0] as { value: string }).value;
 }
 
 /**
@@ -527,8 +682,21 @@ function findBakingTime(text: string): string | null {
  * nearby, so "180 g Mehl" or a room temperature note never counts. A
  * Fahrenheit value is converted to Celsius and rounded to 5 °C. The time
  * needs minutes next to a baking word. Anything unsure stays null.
+ *
+ * `bareScale` is the reviewer's reading of a bare "degrees" in this source.
  */
 export function detectBaking(...texts: string[]): {
+  bakingTemperature: string | null;
+  bakingTime: string | null;
+} {
+  return detectBakingWithScale(null, ...texts);
+}
+
+/** The same detector, with the source's own scale for a bare "degrees". */
+export function detectBakingWithScale(
+  bareScale: "C" | "F" | null | undefined,
+  ...texts: string[]
+): {
   bakingTemperature: string | null;
   bakingTime: string | null;
 } {
@@ -537,7 +705,7 @@ export function detectBaking(...texts: string[]): {
   for (const raw of texts) {
     if (typeof raw !== "string" || !raw.trim()) continue;
     const text = raw.replace(/\s+/g, " ");
-    if (!bakingTemperature) bakingTemperature = findBakingTemperature(text);
+    if (!bakingTemperature) bakingTemperature = findBakingTemperature(text, bareScale);
     if (!bakingTime) bakingTime = findBakingTime(text);
     if (bakingTemperature && bakingTime) break;
   }
