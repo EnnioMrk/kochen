@@ -270,6 +270,7 @@ export function DraftForm({
   const [form, setForm] = useState<FormState>(() => toForm(draft));
   const [localError, setLocalError] = useState<string | null>(null);
   const [estimated, setEstimated] = useState(servingsEstimated);
+  const [showServingsMax, setShowServingsMax] = useState(Boolean(draft.servingsMax));
   const [focusId, setFocusId] = useState<string | null>(null);
 
   // New rows are inserted at the top; focus their name field once, after the render.
@@ -422,7 +423,7 @@ export function DraftForm({
             </span>
             {estimated && <Badge tone="gold">geschätzt</Badge>}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               id="draft-servings"
               type="number"
@@ -437,22 +438,47 @@ export function DraftForm({
               }}
               className="w-24"
             />
-            <span className="text-ink-soft" aria-hidden>–</span>
-            <Input
-              id="draft-servings-max"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={100}
-              aria-label="Portionen bis (optional)"
-              placeholder="bis"
-              value={form.servingsMax}
-              onChange={(event) => {
-                setEstimated(false);
-                update({ servingsMax: event.target.value });
-              }}
-              className="w-24"
-            />
+            {showServingsMax ? (
+              <>
+                <span className="text-ink-soft" aria-hidden>–</span>
+                <Input
+                  id="draft-servings-max"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={100}
+                  aria-label="Portionen bis"
+                  autoFocus
+                  value={form.servingsMax}
+                  onChange={(event) => {
+                    setEstimated(false);
+                    update({ servingsMax: event.target.value });
+                  }}
+                  className="w-24"
+                />
+                <button
+                  type="button"
+                  className="text-xs font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+                  onClick={() => {
+                    update({ servingsMax: "" });
+                    setShowServingsMax(false);
+                  }}
+                >
+                  Eine Zahl
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="text-xs font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+                onClick={() => {
+                  setEstimated(false);
+                  setShowServingsMax(true);
+                }}
+              >
+                Bereich
+              </button>
+            )}
           </div>
           {estimated && (
             <p className="mt-1 text-xs text-ink-soft">

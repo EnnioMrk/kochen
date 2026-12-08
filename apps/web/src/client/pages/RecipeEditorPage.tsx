@@ -299,6 +299,7 @@ export function RecipeEditorPage() {
   const queryClient = useQueryClient();
 
   const [initialized, setInitialized] = useState(!editing);
+  const [showServingsMax, setShowServingsMax] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState("");
   const [tagTheme, setTagTheme] = useState("");
@@ -362,6 +363,7 @@ export function RecipeEditorPage() {
   useEffect(() => {
     if (editing && detail.data && !initialized) {
       reset(fromDetail(detail.data));
+      setShowServingsMax(Boolean(detail.data.servingsMax));
       setInitialized(true);
     }
   }, [editing, detail.data, initialized, reset]);
@@ -652,24 +654,46 @@ export function RecipeEditorPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Portionen"
-              hint="Eine Zahl oder ein Bereich, zum Beispiel 6 – 8"
+              hint={showServingsMax ? "Untere und obere Zahl, zum Beispiel 6 – 8" : "Eine Zahl. Ein Bereich ist optional."}
               error={errors.servings?.message ?? errors.servingsMax?.message}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Input
                   {...register("servings")}
                   inputMode="numeric"
-                  aria-label="Portionen von"
+                  aria-label="Portionen"
                   className="w-24"
                 />
-                <span className="text-ink-soft" aria-hidden>–</span>
-                <Input
-                  {...register("servingsMax")}
-                  inputMode="numeric"
-                  aria-label="Portionen bis (optional)"
-                  placeholder="bis"
-                  className="w-24"
-                />
+                {showServingsMax ? (
+                  <>
+                    <span className="text-ink-soft" aria-hidden>–</span>
+                    <Input
+                      {...register("servingsMax")}
+                      inputMode="numeric"
+                      aria-label="Portionen bis"
+                      autoFocus
+                      className="w-24"
+                    />
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+                      onClick={() => {
+                        setValue("servingsMax", "");
+                        setShowServingsMax(false);
+                      }}
+                    >
+                      Eine Zahl
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+                    onClick={() => setShowServingsMax(true)}
+                  >
+                    Bereich
+                  </button>
+                )}
               </div>
             </Field>
             <Field label="Sichtbarkeit">
