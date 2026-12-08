@@ -86,6 +86,7 @@ describe("prepareSource waterfall", () => {
       extraction: null,
       rawText: "Pasta",
       sourceUrl: "https://example.com/rezept",
+      warnings: [],
     });
 
     const result = await prepareSource("https://www.instagram.com/reel/abc/", limits);
@@ -134,6 +135,7 @@ describe("prepareSource waterfall", () => {
       extraction: { text: "Ein Rezept" },
       rawText: "Ein Rezept",
       sourceUrl: "https://example.com/rezept",
+      warnings: [],
     });
 
     const result = await prepareSource("https://example.com/rezept", limits);

@@ -5,6 +5,7 @@ export const STEP_LABELS: Record<string, string> = {
   queue: "Warteschlange",
   fetch: "Seite laden",
   read: "Seite auswerten",
+  translate: "Rezept übersetzen",
   meta: "Video prüfen",
   captions: "Untertitel lesen",
   audio: "Tonspur laden",

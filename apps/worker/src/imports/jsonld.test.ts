@@ -30,4 +30,16 @@ describe("json-ld draft", () => {
     expect(parsed?.draft.title).toBe("Strangolapreti (Priesterwürger)");
     expect(parsed?.draft.ingredients).toEqual(["500 g Brot", "500 g Spinat"]);
   });
+
+  it("does not take a listing page for a recipe", () => {
+    // A category page can carry a Recipe node with ingredients, no steps and no
+    // yield. It is a list of recipes, not one recipe.
+    const listing = `<html><body><script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Recipe",
+      name: "Japanische Kueche: 1482 Rezepte",
+      recipeIngredient: ["Sojasauce", "Oel", "Eier", "Zucker", "Reis", "Sesam"],
+    })}</script></body></html>`;
+    expect(parseRecipeJsonLd(listing, "https://russianfood.com/recipes/bytype/?fid=154")).toBeNull();
+  });
 });

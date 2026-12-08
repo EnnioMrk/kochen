@@ -31,6 +31,21 @@ export type AnswerInput = {
   kind?: AnswerKind;
 };
 
+export type TranslateInput = {
+  title: string;
+  description: string | null;
+  ingredients: string[];
+  steps: string[];
+  sourceLang: string | null;
+};
+
+export type TranslateResult = {
+  title: string;
+  description: string | null;
+  ingredients: string[];
+  steps: string[];
+};
+
 export type SuggestInput = {
   recipe: Pick<RecipeDetail, "title" | "description" | "ingredients" | "steps">;
   existingTags: string[];
@@ -59,6 +74,7 @@ export interface AiProvider {
   transcribe(input: { data: string; mime: string }): Promise<{ text: string; lang: string | null }>;
   answer(input: AnswerInput): Promise<{ answer: string; kind: AnswerKind }>;
   suggestTags(input: SuggestInput): Promise<{ existing: string[]; newTags: TagSuggestion[] }>;
+  translateRecipe(input: TranslateInput): Promise<TranslateResult>;
   parseFilter(input: ParseFilterInput): Promise<unknown>;
 }
 
@@ -74,6 +90,35 @@ export class AiExtractionError extends Error {
     super(message);
     this.name = "AiExtractionError";
   }
+}
+
+/** Shared prompt of the translation call. */
+export const TRANSLATE_PROMPT = `Du übersetzt ein Rezept ins Deutsche. Antworte nur mit JSON.
+- Behalte jede Menge und jede Einheit genau. Ändere keine Zahl.
+- Ändere die Anzahl der Zutaten und der Schritte nicht. Fasse nichts zusammen.
+- Übersetze Titel, Beschreibung, Zutaten und Schritte. Erfinde nichts.
+- Schema: {"title": string, "description": string|null, "ingredients": string[], "steps": string[]}`;
+
+/**
+ * Keep the translated words only when the lists keep their length. A model that
+ * merges two ingredients would move amounts under the wrong name, so the source
+ * list wins in that case.
+ */
+export function translatedDraft(input: TranslateInput, raw: unknown): TranslateResult {
+  const answer = (raw && typeof raw === "object" ? raw : {}) as Partial<TranslateResult>;
+  const title = typeof answer.title === "string" && answer.title.trim() ? answer.title.trim() : input.title;
+  const description =
+    typeof answer.description === "string" ? answer.description : input.description;
+  const list = (value: unknown, fallback: string[]): string[] => {
+    if (!Array.isArray(value) || value.length !== fallback.length) return fallback;
+    return value.map((entry) => (typeof entry === "string" ? entry.trim() : "")).map((entry, index) => entry || (fallback[index] as string));
+  };
+  return {
+    title,
+    description,
+    ingredients: list(answer.ingredients, input.ingredients),
+    steps: list(answer.steps, input.steps),
+  };
 }
 
 /** Prompt injection defense: untrusted text sits in a fenced user message. */

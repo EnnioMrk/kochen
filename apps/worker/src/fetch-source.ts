@@ -6,16 +6,36 @@ import type { LookupAddress } from "node:dns";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { Readability } from "@mozilla/readability";
 import { JSDOM } from "jsdom";
-import { parseAmount, detectBaking } from "@rezeptor/core";
+import { parseServings, detectBaking } from "@rezeptor/core";
 import { JobFailure } from "./errors";
+import { renderHtml } from "./imports/render-page";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 10_000;
+/** How long the browser may take to render a page the plain fetch could not read. */
+const BROWSER_BUDGET_MS = 9_000;
+/** How long the archive lookup and the snapshot may take together. */
+const ARCHIVE_BUDGET_MS = 14_000;
+const ARCHIVE_API = "https://archive.org/wayback/available";
+
+export type FetchVia = "direct" | "browser" | "archive";
 
 export type FetchedPage = {
   finalUrl: string;
   html: string;
+  /** How the page reached the worker. Absent means a plain HTTP fetch. */
+  via?: FetchVia;
+  /** Archive timestamp in the form YYYYMMDDHHMMSS, set for `via: "archive"`. */
+  archivedAt?: string;
+};
+
+export type FetchOptions = {
+  /**
+   * Try a real browser and then a web archive when the site blocks the plain
+   * fetch. Off by default: the video paths have their own fallbacks.
+   */
+  fallback?: boolean;
 };
 
 /* ------------------------------------------------------------ SSRF helpers */
@@ -313,7 +333,7 @@ function statusFailure(status: number): JobFailure {
 }
 
 /** Fetch one recipe page with scheme, DNS, redirect, timeout and size guards. */
-export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
+async function fetchDirect(rawUrl: string): Promise<FetchedPage> {
   let current = asWebUrl(rawUrl);
   const deadline = Date.now() + TIMEOUT_MS;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -334,9 +354,146 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
     if (!isTextContentType(response.contentType)) {
       throw new JobFailure("invalid_source", "Die Adresse ist keine lesbare Webseite.");
     }
-    return { finalUrl: current.toString(), html: decodeBodyText(response.body, response.contentType) };
+    return {
+      finalUrl: current.toString(),
+      html: decodeBodyText(response.body, response.contentType),
+      via: "direct",
+    };
   }
   throw new JobFailure("invalid_source", "Die Seite leitet zu oft weiter.");
+}
+
+const BOT_WALL_TITLE =
+  /just a moment|nur einen moment|attention required|access to this page has been denied|access denied|checking your browser|one more step/i;
+
+/**
+ * A bot wall can answer 200 with a challenge page. It carries no recipe, so
+ * the parsers would fail later with a misleading message. The markers are the
+ * ones Cloudflare and PerimeterX put in their challenge pages, not the scripts
+ * that ordinary protected pages load.
+ */
+export function looksBlocked(html: string): boolean {
+  const head = html.slice(0, 200_000);
+  const title = /<title[^>]*>([\s\S]{0,200}?)<\/title>/i.exec(head)?.[1] ?? "";
+  if (BOT_WALL_TITLE.test(title)) return true;
+  return /_cf_chl_opt|cf-browser-verification|id="px-captcha"|id='px-captcha'/i.test(head);
+}
+
+/**
+ * Read the page with the Chromium the image already ships. A few sites accept
+ * a real browser where they refuse a plain HTTP client.
+ */
+async function fetchWithBrowser(rawUrl: string): Promise<FetchedPage | null> {
+  try {
+    const url = await assertPublicUrl(rawUrl);
+    const html = await renderHtml(url.toString(), BROWSER_BUDGET_MS);
+    if (!html || html.length < 500 || looksBlocked(html)) return null;
+    // Some pages render a shell without the recipe. The archive keeps the
+    // full page, so a thin render does not end the attempt.
+    const hasRecipe =
+      Boolean(parseRecipeJsonLd(html, url.toString())) ||
+      Boolean(parseRecipeMicrodata(html, url.toString())) ||
+      readableText(html, url.toString()).length >= 2_000;
+    if (!hasRecipe) return null;
+    return { finalUrl: url.toString(), html, via: "browser" };
+  } catch {
+    return null;
+  }
+}
+
+/** The Wayback snapshot under the plain URL, without the archive's toolbar rewriting. */
+export function archiveSnapshotUrl(snapshotUrl: string): string | null {
+  const match = /^https?:\/\/web\.archive\.org\/web\/(\d{8,14})(?:[a-z_]+)?\/(.+)$/i.exec(
+    snapshotUrl,
+  );
+  if (!match?.[1] || !match[2]) return null;
+  return `https://web.archive.org/web/${match[1]}id_/${match[2]}`;
+}
+
+/** The archive answers a burst of imports with 429; short retries clear it. */
+const ARCHIVE_RETRY_DELAYS_MS = [1_200, 4_000];
+
+async function requestWithRetry(url: URL, deadline: number): Promise<RawResponse> {
+  let response = await requestOnce(url, deadline);
+  for (const delay of ARCHIVE_RETRY_DELAYS_MS) {
+    if (response.status !== 429 && response.status < 500) return response;
+    if (Date.now() + delay >= deadline) return response;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    response = await requestOnce(url, deadline);
+  }
+  return response;
+}
+
+/**
+ * Read a recent archived copy. A recipe that blocks every direct reader is
+ * still a public page, and popular recipes have a snapshot. The member sees a
+ * warning, so an old copy is never passed off as the live page.
+ */
+async function fetchFromArchive(
+  rawUrl: string,
+): Promise<{ html: string; archivedAt: string } | null> {
+  try {
+    const deadline = Date.now() + ARCHIVE_BUDGET_MS;
+    // No timestamp: with one, the API answers an empty snapshot list.
+    const api = `${ARCHIVE_API}?url=${encodeURIComponent(rawUrl)}`;
+    const listing = await requestWithRetry(new URL(api), deadline);
+    if (listing.status !== 200) return null;
+    const body = JSON.parse(decodeBodyText(listing.body, listing.contentType)) as {
+      archived_snapshots?: { closest?: { available?: boolean; status?: string; timestamp?: string; url?: string } };
+    };
+    const closest = body.archived_snapshots?.closest;
+    if (!closest?.available || closest.status !== "200" || !closest.url || !closest.timestamp) {
+      return null;
+    }
+    const snapshot = archiveSnapshotUrl(closest.url);
+    if (!snapshot) return null;
+    const response = await requestWithRetry(new URL(snapshot), deadline);
+    if (response.status !== 200 || !isTextContentType(response.contentType)) return null;
+    const html = decodeBodyText(response.body, response.contentType);
+    if (html.length < 500 || looksBlocked(html)) return null;
+    return { html, archivedAt: closest.timestamp };
+  } catch {
+    return null;
+  }
+}
+
+const FALLBACK_CODES = new Set(["source_blocked", "source_unavailable"]);
+
+/**
+ * Fetch one recipe page with scheme, DNS, redirect, timeout and size guards.
+ *
+ * With `fallback`, a blocked or unreachable page is read a second time by a
+ * real browser, then from a web archive. The archive copy keeps the original
+ * address as `finalUrl`, so the recipe points at the page the member gave.
+ */
+export async function fetchPage(
+  rawUrl: string,
+  options: FetchOptions = {},
+): Promise<FetchedPage> {
+  let blocker: JobFailure | null = null;
+  try {
+    const page = await fetchDirect(rawUrl);
+    if (!looksBlocked(page.html)) return page;
+    blocker = new JobFailure(
+      "source_blocked",
+      "Die Seite verlangt eine Browser-Prüfung. Bitte lade einen Screenshot des Rezepts hoch.",
+    );
+    if (!options.fallback) throw blocker;
+  } catch (error) {
+    if (!(error instanceof JobFailure)) throw error;
+    if (!options.fallback || !FALLBACK_CODES.has(error.code)) throw error;
+    blocker = error;
+  }
+
+  const rendered = await fetchWithBrowser(rawUrl);
+  if (rendered) return rendered;
+
+  const archived = await fetchFromArchive(rawUrl);
+  if (archived) {
+    return { finalUrl: rawUrl, html: archived.html, via: "archive", archivedAt: archived.archivedAt };
+  }
+
+  throw blocker ?? new JobFailure("source_blocked", "Die Seite ließ sich nicht laden.");
 }
 
 /* ------------------------------------------------------------ JSON-LD parse */
@@ -439,15 +596,8 @@ export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe |
 
   const title = typeof recipe.name === "string" ? recipe.name : "";
   const description = typeof recipe.description === "string" ? recipe.description : null;
-  const yields = Array.isArray(recipe.recipeYield)
-    ? recipe.recipeYield[0]
-    : recipe.recipeYield;
-  const servings =
-    typeof yields === "number"
-      ? yields
-      : typeof yields === "string"
-        ? (parseAmount(yields) ?? null)
-        : null;
+  const yields = recipe.recipeYield;
+  const yieldReading = parseServings(yields);
   const sourceLang =
     typeof recipe.inLanguage === "string"
       ? recipe.inLanguage.slice(0, 16)
@@ -462,6 +612,9 @@ export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe |
     .slice(0, 200_000);
 
   const stepTexts = instructionSteps(recipe.recipeInstructions);
+  // A listing page can carry a Recipe node with ingredients but no instructions
+  // and no yield ("…: 1482 recipes"). That is no recipe.
+  if (stepTexts.length === 0 && !yieldReading) return null;
   // Baking data only when the source itself states it; detection is conservative.
   const baking = detectBaking(...stepTexts, description ?? "");
 
@@ -469,7 +622,8 @@ export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe |
     draft: {
       title,
       description,
-      servings,
+      servings: yieldReading?.servings ?? null,
+      servingsNote: yieldReading?.range ? `${yieldReading.range[0]}–${yieldReading.range[1]}` : null,
       bakingTemperature: baking.bakingTemperature,
       bakingTime: baking.bakingTime,
       ingredients: stringList(recipe.recipeIngredient),
@@ -479,6 +633,156 @@ export function parseRecipeJsonLd(html: string, pageUrl: string): JsonLdRecipe |
       rawText: bodyText,
       image: firstImage(recipe.image),
       totalTime: typeof recipe.totalTime === "string" ? recipe.totalTime : null,
+    },
+    rawText: bodyText,
+    sourceLang,
+  };
+}
+
+/* ------------------------------------------------------------- Microdata */
+
+/** The text of each line of a wrapper, whether it breaks on `<li>` or `<br>`. */
+function elementLines(element: Element): string[] {
+  if (element.querySelector("br")) {
+    const clone = element.cloneNode(true) as Element;
+    for (const br of Array.from(clone.querySelectorAll("br"))) br.replaceWith("\n");
+    return (clone.textContent ?? "")
+      .split("\n")
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function microdataValues(scope: Element, property: string): string[] {
+  const values: string[] = [];
+  for (const element of Array.from(scope.querySelectorAll(`[itemprop="${property}"]`))) {
+    // A page may put the whole list in one wrapper. One `<li>` or one `<br>`-line
+    // is one value; the attribute content wins when the element has one.
+    const content = element.getAttribute("content");
+    if (content) {
+      values.push(content.replace(/\s+/g, " ").trim());
+      continue;
+    }
+    const items = Array.from(element.querySelectorAll("li")).filter(
+      (item) => !item.querySelector("li"),
+    );
+    if (items.length >= 2) {
+      for (const item of items) {
+        const text = (item.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (text) values.push(text);
+      }
+      continue;
+    }
+    const lines = elementLines(element);
+    if (lines.length >= 2) {
+      values.push(...lines);
+      continue;
+    }
+    const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (text) values.push(text);
+  }
+  return [...new Set(values)];
+}
+
+function microdataSteps(scope: Element): string[] {
+  const steps: string[] = [];
+  for (const node of Array.from(scope.querySelectorAll('[itemprop="recipeInstructions"]'))) {
+    // One list item is one step. A wrapper that carries the property itself
+    // (`<ol itemprop="step">`) would otherwise repeat the whole list as a step.
+    let items: Element[] = Array.from(node.querySelectorAll("li")).filter(
+      (item) => !item.querySelector("li"),
+    );
+    if (items.length === 0) {
+      items = Array.from(node.querySelectorAll('[itemprop="text"], [itemprop="step"]'));
+    }
+    if (items.length === 0) {
+      // A paragraph per step is common when the page marks no list.
+      const paragraphs = Array.from(node.querySelectorAll("p")).filter(
+        (item) => !item.querySelector("p"),
+      );
+      items = paragraphs.length >= 2 ? paragraphs : [node];
+    }
+    for (const item of items) {
+      const text = (item.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (text) steps.push(text);
+    }
+  }
+  return [...new Set(steps)];
+}
+
+/**
+ * Read a schema.org Recipe marked up as microdata. Older recipe pages carry
+ * no ld+json and Readability drops their ingredient list; the markup is exact
+ * and needs no model call. Returns the same shape as the JSON-LD parser.
+ */
+export function parseRecipeMicrodata(html: string, pageUrl: string): JsonLdRecipe | null {
+  let dom: JSDOM;
+  try {
+    dom = new JSDOM(html, { url: pageUrl });
+  } catch {
+    return null;
+  }
+  const document = dom.window.document;
+  let scope: Element | null =
+    Array.from(document.querySelectorAll("[itemscope][itemtype]")).find((element) =>
+      /(^|[/:])recipe$/i.test((element.getAttribute("itemtype") ?? "").trim()),
+    ) ?? null;
+  // Some pages mark the properties without the itemscope wrapper. Two
+  // `recipeIngredient` nodes name the page as a recipe on their own.
+  if (!scope && document.querySelectorAll('[itemprop="recipeIngredient"]').length >= 2) {
+    scope = document.documentElement;
+  }
+  if (!scope) return null;
+
+  const ingredients = [
+    ...microdataValues(scope, "recipeIngredient"),
+    ...microdataValues(scope, "ingredients"),
+  ];
+  const steps = microdataSteps(scope);
+  if (ingredients.length === 0 && steps.length === 0) return null;
+  // The same listing guard as on the JSON-LD path.
+  if (steps.length === 0 && !parseServings(microdataValues(scope, "recipeYield")[0] ?? null)) return null;
+
+  const heading = (document.querySelector("h1")?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const title =
+    scope === document.documentElement
+      ? heading || (microdataValues(scope, "name")[0] ?? "")
+      : (microdataValues(scope, "name")[0] ?? heading);
+  const description = microdataValues(scope, "description")[0] ?? null;
+  const yieldValue = microdataValues(scope, "recipeYield")[0] ?? null;
+  const yieldReading = parseServings(yieldValue);
+  const sourceLang = (document.documentElement.lang || "").trim().slice(0, 16) || null;
+  const stepTexts = steps;
+  const baking = detectBaking(...stepTexts, description ?? "");
+  const imageElement = scope.querySelector('[itemprop="image"]');
+
+  const bodyText = (document.body?.textContent ?? "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, 200_000);
+
+  return {
+    draft: {
+      title,
+      description,
+      servings: yieldReading?.servings ?? null,
+      servingsNote: yieldReading?.range ? `${yieldReading.range[0]}–${yieldReading.range[1]}` : null,
+      bakingTemperature: baking.bakingTemperature,
+      bakingTime: baking.bakingTime,
+      ingredients,
+      steps: stepTexts,
+      sourceLang,
+      sourceUrl: pageUrl,
+      rawText: bodyText,
+      image: imageElement
+        ? (imageElement.getAttribute("content") ?? imageElement.getAttribute("src") ?? null)
+        : null,
+      totalTime:
+        scope.querySelector('[itemprop="totalTime"]')?.getAttribute("content") ??
+        microdataValues(scope, "totalTime")[0] ??
+        null,
     },
     rawText: bodyText,
     sourceLang,
@@ -504,4 +808,78 @@ export function readableText(html: string, pageUrl: string): string {
     // Fall through to the body text.
   }
   return (document.body?.textContent ?? "").replace(/[ \t]+/g, " ").trim().slice(0, 200_000);
+}
+
+/* -------------------------------------------------- recipe-specific text */
+
+/**
+ * Plugin classes that carry an ingredient list outside the article body.
+ * Readability is article-oriented and drops a sidebar ingredient list, which
+ * leaves the model with names and no amounts.
+ */
+const RECIPE_INGREDIENT_SELECTORS = [
+  ".wprm-recipe-ingredient",
+  ".tasty-recipes-ingredients li",
+  ".recipe-ingredients li",
+  "#ingredients li",
+];
+
+const COMMENT_SELECTORS = ["#comments", ".comments", '[id*="comment" i]', ".comment-list", ".commentlist"];
+
+function stripComments(document: Document): void {
+  for (const selector of COMMENT_SELECTORS) {
+    for (const node of Array.from(document.querySelectorAll(selector))) node.remove();
+  }
+}
+
+function pluginIngredientLines(document: Document): string[] {
+  const lines: string[] = [];
+  for (const selector of RECIPE_INGREDIENT_SELECTORS) {
+    for (const node of Array.from(document.querySelectorAll(selector))) {
+      const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (text && text.length <= 200) lines.push(text);
+    }
+    if (lines.length >= 3) break;
+  }
+  return [...new Set(lines)].slice(0, 120);
+}
+
+/**
+ * Text for the model when the page has no structured recipe.
+ *
+ * The comment thread is removed first: a reader that picks "Kommentarer …"
+ * gives the model a discussion, not a recipe. A plugin ingredient list that
+ * Readability drops is merged back in front of the article text, so the model
+ * sees the amounts the page states. The result is capped like every source.
+ */
+export function recipeText(html: string, pageUrl: string): string {
+  let dom: JSDOM;
+  try {
+    dom = new JSDOM(html, { url: pageUrl });
+  } catch {
+    return "";
+  }
+  const document = dom.window.document;
+  stripComments(document);
+  const ingredients = pluginIngredientLines(document);
+
+  let text = "";
+  try {
+    const article = new Readability(document.cloneNode(true) as Document).parse();
+    text = (article?.textContent ?? "").replace(/[ \t]+/g, " ").trim();
+  } catch {
+    // Fall through to the body text.
+  }
+  if (text.length < 40) {
+    text = (document.body?.textContent ?? "").replace(/[ \t]+/g, " ").trim();
+  }
+
+  if (ingredients.length > 0) {
+    const lower = text.toLowerCase();
+    // A line is present when its first 40 characters appear: an amount that
+    // the article rewrote would otherwise duplicate the whole list.
+    const missing = ingredients.filter((line) => !lower.includes(line.toLowerCase().slice(0, 40)));
+    if (missing.length > 0) text = `${missing.join("\n")}\n\n${text}`;
+  }
+  return text.slice(0, 200_000);
 }

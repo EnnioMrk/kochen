@@ -39,7 +39,7 @@ describe("tags of a structured import", () => {
     } as unknown as AiProvider;
 
     const named = await nameDraftTags(draft, () => provider);
-    const result = normalizeDraft(named);
+    const result = normalizeDraft(named.draft);
 
     expect(result.recipe.tagNames).toEqual(["knödel", "trentino-südtirol"]);
     // The page's words never reach the model and never reach the recipe.
@@ -55,15 +55,20 @@ describe("tags of a structured import", () => {
         { name: "hausgemacht", genus: null, confidence: 0.9 },
       ]),
     );
-    const result = normalizeDraft(named);
+    const result = normalizeDraft(named.draft);
     expect(result.recipe.tagNames).toEqual(["knödel"]);
   });
 
-  it("saves no tags when the model is down", async () => {
-    const named = await nameDraftTags(draft, () => {
-      throw new Error("ai_unavailable");
-    });
-    const result = normalizeDraft(named);
+  it("reports a failed tag call instead of an empty list", async () => {
+    const named = await nameDraftTags(
+      draft,
+      () => {
+        throw new Error("ai_unavailable");
+      },
+      { retryDelayMs: 0 },
+    );
+    expect(named.failed).toBe(true);
+    const result = normalizeDraft(named.draft);
     expect(result.recipe.tagNames).toEqual([]);
   });
 });

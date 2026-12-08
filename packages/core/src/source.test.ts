@@ -48,7 +48,7 @@ describe("importPlan", () => {
   });
 
   it("keeps a website short and a video long", () => {
-    expect(importPlan("website")).toEqual(["fetch", "read", "extract", "save"]);
+    expect(importPlan("website")).toEqual(["fetch", "read", "translate", "extract", "save"]);
     expect(importPlan("instagram").length).toBeGreaterThan(importPlan("website").length);
   });
 

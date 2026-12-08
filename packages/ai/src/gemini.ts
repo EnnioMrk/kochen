@@ -12,6 +12,10 @@ import {
   type SuggestInput,
   type TagSuggestion,
   type ParseFilterInput,
+  type TranslateInput,
+  type TranslateResult,
+  TRANSLATE_PROMPT,
+  translatedDraft,
 } from "./provider";
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
@@ -137,7 +141,7 @@ export class GeminiProvider implements AiProvider {
   private async json<T>(model: string, system: string, parts: Part[], timeoutMs: number): Promise<T> {
     let first = await this.generate(model, system, parts, timeoutMs);
     try {
-      return JSON.parse(stripFence(first)) as T;
+      return JSON.parse(jsonBody(first)) as T;
     } catch {
       // One repair retry, then fail.
       first = await this.generate(
@@ -147,7 +151,7 @@ export class GeminiProvider implements AiProvider {
         timeoutMs,
       );
       try {
-        return JSON.parse(stripFence(first)) as T;
+        return JSON.parse(jsonBody(first)) as T;
       } catch {
         throw new AiExtractionError("invalid_json");
       }
@@ -184,6 +188,19 @@ export class GeminiProvider implements AiProvider {
       transcript: typeof raw.transcript === "string" ? raw.transcript : null,
       warnings: normalized.warnings,
     };
+  }
+
+  async translateRecipe(input: TranslateInput): Promise<TranslateResult> {
+    const payload = dataFence(
+      JSON.stringify({
+        title: input.title,
+        description: input.description,
+        ingredients: input.ingredients,
+        steps: input.steps,
+      }),
+    );
+    const raw = await this.json<unknown>(this.textModel, TRANSLATE_PROMPT, [{ text: payload }], 60_000);
+    return translatedDraft(input, raw);
   }
 
   async transcribe(input: { data: string; mime: string }): Promise<{ text: string; lang: string | null }> {
@@ -271,6 +288,14 @@ function stripFence(text: string): string {
     .trim();
 }
 
+/** The JSON object in an answer, even when the model put prose around it. */
+export function jsonBody(text: string): string {
+  const clean = stripFence(text);
+  const start = clean.indexOf("{");
+  const end = clean.lastIndexOf("}");
+  return start >= 0 && end > start ? clean.slice(start, end + 1) : clean;
+}
+
 /** Provider factory. A provider outage is a config change, not a rewrite. */
 export function createProvider(): AiProvider {
   if (process.env.AI_PROVIDER === "openai" || (!process.env.GEMINI_API_KEY && process.env.OPENAI_API_KEY)) {
@@ -289,16 +314,20 @@ class OpenAiProvider implements AiProvider {
   private readonly baseUrl: string;
   private readonly model: string;
   private readonly sessionId: string;
+  private readonly maxTokens: number;
 
   constructor() {
     this.apiKey = process.env.OPENAI_API_KEY ?? "";
     this.baseUrl = (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, "");
     this.model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
     this.sessionId = process.env.OPENAI_SESSION_ID ?? crypto.randomUUID();
+    // A long recipe with tags needs room; 4096 cut 30-step recipes off mid-JSON.
+    const tokens = Number(process.env.OPENAI_MAX_TOKENS ?? 8192);
+    this.maxTokens = Number.isFinite(tokens) && tokens >= 1024 ? Math.round(tokens) : 8192;
     if (!this.apiKey) throw new AiUnavailableError("openai_key_missing");
   }
 
-  private async json<T>(system: string, content: string | OpenAiPart[], timeoutMs: number): Promise<T> {
+  private async request(system: string, content: string | OpenAiPart[], timeoutMs: number): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -313,7 +342,7 @@ class OpenAiProvider implements AiProvider {
         body: JSON.stringify({
           model: this.model,
           temperature: 0.2,
-          max_tokens: 4096,
+          max_tokens: this.maxTokens,
           response_format: { type: "json_object" },
           messages: [
             { role: "system", content: system },
@@ -328,10 +357,29 @@ class OpenAiProvider implements AiProvider {
       const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
       const text = data.choices?.[0]?.message?.content ?? "";
       if (!text.trim()) throw new AiExtractionError("empty_model_answer");
-      return JSON.parse(stripFence(text)) as T;
+      return text;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * A bad answer gets one repair attempt, as on the Gemini path. An outage is
+   * no JSON problem and is reported at once.
+   */
+  private async json<T>(system: string, content: string | OpenAiPart[], timeoutMs: number): Promise<T> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const prompt =
+        attempt === 0
+          ? system
+          : `${system}\nDie letzte Antwort war kein gültiges JSON oder leer. Antworte erneut, nur JSON.`;
+      try {
+        return JSON.parse(jsonBody(await this.request(prompt, content, timeoutMs))) as T;
+      } catch (error) {
+        if (error instanceof AiUnavailableError) throw error;
+      }
+    }
+    throw new AiExtractionError("invalid_json");
   }
 
   async extractRecipe(input: ExtractionInput): Promise<ExtractionResult> {
@@ -360,6 +408,19 @@ class OpenAiProvider implements AiProvider {
       transcript: typeof raw.transcript === "string" ? raw.transcript : null,
       warnings: normalized.warnings,
     };
+  }
+
+  async translateRecipe(input: TranslateInput): Promise<TranslateResult> {
+    const payload = dataFence(
+      JSON.stringify({
+        title: input.title,
+        description: input.description,
+        ingredients: input.ingredients,
+        steps: input.steps,
+      }),
+    );
+    const raw = await this.json<unknown>(TRANSLATE_PROMPT, payload, 90_000);
+    return translatedDraft(input, raw);
   }
 
   async transcribe(): Promise<{ text: string; lang: string | null }> {

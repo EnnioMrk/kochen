@@ -1,0 +1,1627 @@
+{
+  "builtFrom": "50 domains, one fetch per URL",
+  "baseline": {
+    "passed": 50,
+    "of": 50
+  },
+  "rubric": {
+    "measuredMean": 1.88,
+    "measuredOn": "the 50-site evaluation before the fixes (5 graders, 1-5 scale)",
+    "planTarget": 3.0,
+    "note": "Deterministic checks only. Re-grade a fresh 50-page run for the rubric mean."
+  },
+  "cases": [
+    {
+      "n": 1,
+      "url": "https://www.allrecipes.com/recipe/23600/worlds-best-lasagna/",
+      "domain": "allrecipes.com",
+      "fixture": "pages/01.html.gz",
+      "via": "archive",
+      "structured": true,
+      "gold": {
+        "ingredients": 20,
+        "steps": 10,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 20,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 2,
+      "url": "https://www.simplyrecipes.com/recipes/lasagna/",
+      "domain": "simplyrecipes.com",
+      "fixture": "pages/02.html.gz",
+      "via": "archive",
+      "structured": true,
+      "gold": {
+        "ingredients": 19,
+        "steps": 9,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 17,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 3,
+      "url": "https://www.onceuponachef.com/recipes/classic-lasagna.html",
+      "domain": "onceuponachef.com",
+      "fixture": "pages/03.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 25,
+        "steps": 15,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 25,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 4,
+      "url": "https://www.thekitchn.com/lasagna-recipe-23691429",
+      "domain": "thekitchn.com",
+      "fixture": "pages/04.html.gz",
+      "via": "archive",
+      "structured": true,
+      "gold": {
+        "ingredients": 20,
+        "steps": 13,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 19,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 5,
+      "url": "https://www.foodnetwork.com/recipes/food-network-kitchen/the-best-lasagna-7250923",
+      "domain": "foodnetwork.com",
+      "fixture": "pages/05.html.gz",
+      "via": "archive",
+      "structured": true,
+      "gold": {
+        "ingredients": 21,
+        "steps": 13,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 20,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 6,
+      "url": "https://www.tasteofhome.com/recipes/best-lasagna/",
+      "domain": "tasteofhome.com",
+      "fixture": "pages/06.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 18,
+        "steps": 5,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 18,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "sausage",
+            "unit": "g",
+            "amount": 565
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 7,
+      "url": "https://www.seriouseats.com/stovetop-butter-chicken",
+      "domain": "seriouseats.com",
+      "fixture": "pages/07.html.gz",
+      "via": "archive",
+      "structured": true,
+      "gold": {
+        "ingredients": 24,
+        "steps": 11,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 23,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": "14 Min.",
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 8,
+      "url": "https://downshiftology.com/recipes/butter-chicken/",
+      "domain": "downshiftology.com",
+      "fixture": "pages/08.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 25,
+        "steps": 9,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 23,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": true,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 9,
+      "url": "https://www.bbcgoodfood.com/recipes/ultimate-sticky-toffee-pudding",
+      "domain": "bbcgoodfood.com",
+      "fixture": "pages/09.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 15,
+        "steps": 15,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 14,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": 7,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": "180",
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 10,
+      "url": "https://www.bbc.co.uk/food/recipes/sticky_toffee_pudding_50947",
+      "domain": "bbc.co.uk",
+      "fixture": "pages/10.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 17,
+        "steps": 7,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 14,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": 4,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": "180",
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "dates",
+            "unit": "g",
+            "amount": 175
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 11,
+      "url": "https://www.jamieoliver.com/recipes/murg-makhani",
+      "domain": "jamieoliver.com",
+      "fixture": "pages/11.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 27,
+        "steps": 6,
+        "sourceLang": null,
+        "sectionHeaders": 3,
+        "amountRows": 26,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [
+          480
+        ],
+        "bakingTemperature": null,
+        "bakingTime": "15 Min.",
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 12,
+      "url": "https://greatcurryrecipes.net/2014/06/06/butter-chicken-made-easy/",
+      "domain": "greatcurryrecipes.net",
+      "fixture": "pages/12.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 25,
+        "steps": 9,
+        "sourceLang": null,
+        "sectionHeaders": 2,
+        "amountRows": 22,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 13,
+      "url": "https://www.theguardian.com/food/2020/apr/01/how-to-cook-pad-thai-recipe",
+      "domain": "theguardian.com",
+      "fixture": "pages/13.html.gz",
+      "via": "browser",
+      "structured": true,
+      "gold": {
+        "ingredients": 16,
+        "steps": 9,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 15,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 14,
+      "url": "https://www.olivemagazine.com/recipes/chef-recipes/polish-pierogi",
+      "domain": "olivemagazine.com",
+      "fixture": "pages/14.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 11,
+        "steps": 6,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 10,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 15,
+      "url": "https://www.recipetineats.com/butter-chicken/",
+      "domain": "recipetineats.com",
+      "fixture": "pages/15.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 17,
+        "steps": 7,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 14,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 16,
+      "url": "https://www.sevencooks.com/de/rezept/garnelen-mit-knoblauch-pasta-16751",
+      "domain": "sevencooks.com",
+      "fixture": "pages/16.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 8,
+        "steps": 4,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 6,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 17,
+      "url": "https://shibaskitchen.de/one-pot-haehnchen-mit-reis-schnelles-abendessen/",
+      "domain": "shibaskitchen.de",
+      "fixture": "pages/17.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 10,
+        "steps": 5,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 8,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 18,
+      "url": "https://www.chefkoch.de/rezepte/2686351421314102/Sauerbraten.html",
+      "domain": "chefkoch.de",
+      "fixture": "pages/18.html.gz",
+      "via": "browser",
+      "structured": true,
+      "gold": {
+        "ingredients": 19,
+        "steps": 7,
+        "sourceLang": "de-DE",
+        "sectionHeaders": 0,
+        "amountRows": 19,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 19,
+      "url": "https://www.essen-und-trinken.de/rezepte/86944-rzpt-klassischer-sauerbraten",
+      "domain": "essen-und-trinken.de",
+      "fixture": "pages/19.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 12,
+        "steps": 5,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 10,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [
+          5400
+        ],
+        "bakingTemperature": "180 °C",
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": "Umluft",
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 20,
+      "url": "https://www.lecker.de/sauerbraten-so-geht-der-klassiker-51562.html",
+      "domain": "lecker.de",
+      "fixture": "pages/20.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 15,
+        "steps": 3,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 13,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [
+          7200
+        ],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": true,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 21,
+      "url": "https://www1.wdr.de/verbraucher/rezepte/alle-rezepte/wiener-schnitzel-124.html",
+      "domain": "wdr.de",
+      "fixture": "pages/21.html.gz",
+      "via": "archive",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 3398,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 3,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 22,
+      "url": "https://www.meilleurduchef.com/fr/recette/tarte-citron-meringuee.html",
+      "domain": "meilleurduchef.com",
+      "fixture": "pages/22.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 7,
+        "steps": 30,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 7,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 23,
+      "url": "https://philippe-etchebest.com/recette-tarte-citron-meringuee/",
+      "domain": "philippe-etchebest.com",
+      "fixture": "pages/23.html.gz",
+      "via": "direct",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 705,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 24,
+      "url": "https://www.marmiton.org/recettes/recette_tarte-au-citron-meringuee_372649.aspx",
+      "domain": "marmiton.org",
+      "fixture": "pages/24.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 9,
+        "steps": 4,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 9,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 25,
+      "url": "https://cuisine.journaldesfemmes.fr/recette/326083-tarte-au-citron-meringuee",
+      "domain": "journaldesfemmes.fr",
+      "fixture": "pages/25.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 13,
+        "steps": 3,
+        "sourceLang": null,
+        "sectionHeaders": 3,
+        "amountRows": 13,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 26,
+      "url": "https://www.lacucinaitaliana.it/ricetta/primi/spaghetti-alla-carbonara-2/",
+      "domain": "lacucinaitaliana.it",
+      "fixture": "pages/26.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 8,
+        "steps": 6,
+        "sourceLang": "it-IT",
+        "sectionHeaders": 0,
+        "amountRows": 5,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 27,
+      "url": "https://ricette.giallozafferano.it/Spaghetti-alla-Carbonara.html",
+      "domain": "giallozafferano.it",
+      "fixture": "pages/27.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 5,
+        "steps": 6,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 4,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "spaghetti",
+            "unit": "g",
+            "amount": 320
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 28,
+      "url": "https://www.barilla.com/it-it/ricette/tutte/spaghetti-alla-carbonara",
+      "domain": "barilla.com",
+      "fixture": "pages/28.html.gz",
+      "via": "browser",
+      "structured": true,
+      "gold": {
+        "ingredients": 5,
+        "steps": 4,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 4,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 29,
+      "url": "https://www.finedininglovers.it/esplora/ricette/pasta-alla-carbonara-la-ricetta-originale",
+      "domain": "finedininglovers.it",
+      "fixture": "pages/29.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 6,
+        "steps": 5,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 4,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "spaghetti",
+            "unit": "g",
+            "amount": 320
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 30,
+      "url": "https://realacademiadegastronomia.com/recetas/paella-valenciana/",
+      "domain": "realacademiadegastronomia.com",
+      "fixture": "pages/30.html.gz",
+      "via": "direct",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 1168,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 3,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 31,
+      "url": "https://www.abc.es/recetasderechupete/paella-valenciana/21607/",
+      "domain": "abc.es",
+      "fixture": "pages/31.html.gz",
+      "via": "direct",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 8056,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 3,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 32,
+      "url": "https://www.hola.com/cocina/recetas/20240808711445/paella-valenciana/",
+      "domain": "hola.com",
+      "fixture": "pages/32.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 11,
+        "steps": 11,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 8,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "arroz",
+            "unit": "g",
+            "amount": 400
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 33,
+      "url": "https://alltommat.expressen.se/recept/kanelbullar-2",
+      "domain": "expressen.se",
+      "fixture": "pages/33.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 14,
+        "steps": 8,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 13,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [
+          3600
+        ],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 34,
+      "url": "https://www.arla.se/recept/kanelbullar",
+      "domain": "arla.se",
+      "fixture": "pages/34.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 11,
+        "steps": 6,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 10,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": 20,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 35,
+      "url": "https://www.dansukker.se/se/recept/kanelbullar",
+      "domain": "dansukker.se",
+      "fixture": "pages/35.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 15,
+        "steps": 4,
+        "sourceLang": "sv",
+        "sectionHeaders": 0,
+        "amountRows": 10,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": 12,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [
+          "uebersetzung_fehlt"
+        ],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 36,
+      "url": "https://www.kyounoryouri.jp/recipe/20026_%E8%82%89%E3%81%98%E3%82%83%E3%81%8C.html",
+      "domain": "kyounoryouri.jp",
+      "fixture": "pages/36.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 10,
+        "steps": 7,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 4,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 37,
+      "url": "https://www.kikkoman.co.jp/homecook/washoku/031",
+      "domain": "kikkoman.co.jp",
+      "fixture": "pages/37.html.gz",
+      "via": "direct",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 2786,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 3,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 38,
+      "url": "https://lady.khan.co.kr/cooking/article/202412140800001",
+      "domain": "khan.co.kr",
+      "fixture": "pages/38.html.gz",
+      "via": "direct",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 3050,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 3,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 39,
+      "url": "https://www.marionskitchen.com/street-food-style-pad-thai",
+      "domain": "marionskitchen.com",
+      "fixture": "pages/39.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 19,
+        "steps": 4,
+        "sourceLang": null,
+        "sectionHeaders": 1,
+        "amountRows": 15,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 40,
+      "url": "https://thewoksoflife.com/pad-thai/",
+      "domain": "thewoksoflife.com",
+      "fixture": "pages/40.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 21,
+        "steps": 9,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 20,
+        "hasCup": true
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "noodles",
+            "unit": "g",
+            "amount": 225
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 41,
+      "url": "https://laroussecocina.mx/receta/mole-poblano-2",
+      "domain": "laroussecocina.mx",
+      "fixture": "pages/41.html.gz",
+      "via": "archive",
+      "structured": true,
+      "gold": {
+        "ingredients": 40,
+        "steps": 14,
+        "sourceLang": "es",
+        "sectionHeaders": 0,
+        "amountRows": 40,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": 30,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 42,
+      "url": "https://receitas.globo.com/receitas-da-tv/e-de-casa/pastel-de-nata-a3c773a6-f8bb-4d16-9509-c16ee60d3863.ghtml",
+      "domain": "globo.com",
+      "fixture": "pages/42.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 11,
+        "steps": 16,
+        "sourceLang": "pt-BR",
+        "sectionHeaders": 0,
+        "amountRows": 11,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 43,
+      "url": "https://pastel-de-nata.pt/receita-de-pastel-de-nata",
+      "domain": "pastel-de-nata.pt",
+      "fixture": "pages/43.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 7,
+        "steps": 13,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 6,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 44,
+      "url": "https://akispetretzikis.com/recipe/paradosiakos-mousakas",
+      "domain": "akispetretzikis.com",
+      "fixture": "pages/44.html.gz",
+      "via": "browser",
+      "structured": true,
+      "gold": {
+        "ingredients": 31,
+        "steps": 32,
+        "sourceLang": "el",
+        "sectionHeaders": 0,
+        "amountRows": 25,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 45,
+      "url": "https://yemek.com/tarif/menemen",
+      "domain": "yemek.com",
+      "fixture": "pages/45.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 9,
+        "steps": 7,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 9,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 46,
+      "url": "https://przepisytradycyjne.pl/pierogi-ruskie",
+      "domain": "przepisytradycyjne.pl",
+      "fixture": "pages/46.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 7,
+        "steps": 9,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 7,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "mąki",
+            "unit": "g",
+            "amount": 700
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 47,
+      "url": "https://www.culy.nl/recepten/basisrecept-stamppot-boerenkool",
+      "domain": "culy.nl",
+      "fixture": "pages/47.html.gz",
+      "via": "direct",
+      "structured": false,
+      "gold": {
+        "ingredients": 0,
+        "steps": 0,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 0,
+        "hasCup": false
+      },
+      "textChars": 2084,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 48,
+      "url": "https://www.nrk.no/mat/kjottkaker-i-brun-saus-1.13929884",
+      "domain": "nrk.no",
+      "fixture": "pages/48.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 20,
+        "steps": 7,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 14,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": 6,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [
+          {
+            "nameIncludes": "brun kraft",
+            "unit": "ml",
+            "amount": 1000
+          }
+        ],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    },
+    {
+      "n": 49,
+      "url": "https://www.dk-kogebogen.dk/opskrifter/33005/danske-frikadeller",
+      "domain": "dk-kogebogen.dk",
+      "fixture": "pages/49.html.gz",
+      "via": "direct",
+      "structured": true,
+      "gold": {
+        "ingredients": 13,
+        "steps": 1,
+        "sourceLang": "da-DK",
+        "sectionHeaders": 0,
+        "amountRows": 10,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [
+          "Kommentarer",
+          "kommentar",
+          "Kommentare"
+        ],
+        "todo": null
+      }
+    },
+    {
+      "n": 50,
+      "url": "https://bepmina.vn/mon-viet/cach-nau-pho-bo-ha-noi",
+      "domain": "bepmina.vn",
+      "fixture": "pages/50.html.gz",
+      "via": "browser",
+      "structured": true,
+      "gold": {
+        "ingredients": 17,
+        "steps": 14,
+        "sourceLang": null,
+        "sectionHeaders": 0,
+        "amountRows": 15,
+        "hasCup": false
+      },
+      "textChars": 0,
+      "expect": {
+        "servings": null,
+        "minIngredients": null,
+        "minAmountPairs": 0,
+        "durationsContain": [],
+        "bakingTemperature": null,
+        "bakingTime": null,
+        "noBaking": false,
+        "conversions": [],
+        "forbidBakingMode": null,
+        "warn": [],
+        "forbid": [],
+        "todo": null
+      }
+    }
+  ]
+}

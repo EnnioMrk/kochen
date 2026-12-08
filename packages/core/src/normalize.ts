@@ -13,8 +13,9 @@ import {
   detectBaking,
   durationFromStepText,
   estimateServings,
-  orderByFirstStepMention,
+  isIngredientSectionHeader,
 } from "./import-quality";
+import { decodeEntities, parseIngredientLine, roundConverted, unitAliasReading, unitOfAlias, type IngredientLineOptions } from "./ingredient-line";
 
 export type RawDraft = {
   title?: unknown;
@@ -24,6 +25,8 @@ export type RawDraft = {
   steps?: unknown;
   tags?: unknown;
   sourceLang?: unknown;
+  /** The yield as the source wrote it when it is a range ("6–8"). */
+  servingsNote?: unknown;
   sourceType?: unknown;
   sourceUrl?: unknown;
   rawText?: unknown;
@@ -39,27 +42,9 @@ export type NormalizedDraft = {
   sourceLang: string | null;
 };
 
-const UNIT_ALIASES: Record<string, string> = {
-  g: "g", gr: "g", gramm: "g", grams: "g", gram: "g",
-  kg: "kg", kilogramm: "kg", kilo: "kg",
-  ml: "ml", milliliter: "ml", millilitre: "ml", mls: "ml",
-  l: "l", liter: "l", litre: "l",
-  tl: "tl", tsp: "tl", teeloeffel: "tl", "teelöffel": "tl", teaspoon: "tl",
-  el: "el", tbsp: "el", essloeffel: "el", "esslöffel": "el", tablespoon: "el",
-  stueck: "stueck", "stück": "stueck", st: "stueck", piece: "stueck", pieces: "stueck", pcs: "stueck",
-  prise: "prise", prisen: "prise", pinch: "prise", pinches: "prise",
-  bund: "bund", bunch: "bund",
-  dose: "dose", dosen: "dose", can: "dose", cans: "dose",
-  packung: "packung", packungen: "packung", pack: "packung", package: "packung",
-  zehe: "zehe", zehen: "zehe", clove: "zehe", cloves: "zehe",
-  scheibe: "scheibe", scheiben: "scheibe", slice: "scheibe", slices: "scheibe",
-  tasse: "tasse", tassen: "tasse", cup: "tasse", cups: "tasse",
-};
 
 export function normalizeUnit(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const key = value.trim().toLowerCase().replace(/\.$/, "");
-  return UNIT_ALIASES[key] ?? null;
+  return unitOfAlias(value);
 }
 
 /** Parse "1/2", "1,5", "1 1/2", "½", "ca. 200". Never NaN. */
@@ -97,89 +82,145 @@ export function parseAmount(value: unknown): number | null {
   return null;
 }
 
+/** The yield as the source states it: "Serves 4", "Makes 7", "6–8 porsjoner". */
+export type ServingsReading = { servings: number; range: [number, number] | null };
+
+const SERVINGS_RANGE = /(\d+)\s*(?:[-–—~～]|\bto\b|\bbis\b|à|\ba\b)\s*(\d+)/;
+/** "4 kişilik", "8 Personen", "12 servings": the number stands in front. */
+const SERVINGS_BEFORE =
+  /(\d+)\s*(?:ki(?:ş|s)ilik|personen|personnes|persone|personas|porciones|porsjoner|portioner|servings?|portions?|pessoas|annosta|stueck|stück)/;
+/** "Serves 4", "Makes 7 little puddings", "Für 4": the number follows. */
+const SERVINGS_AFTER = /(?:serves?|makes?|portions?|ergibt|für|for)\s*(\d+)/;
+const SERVINGS_LEADING = /^\s*(\d+)/;
+
+/**
+ * Read a stated yield. A number is a number; text is read for the count it
+ * names in any of the source languages. A range keeps its lower bound and
+ * reports the span, so the review can say "6–8" instead of silently choosing.
+ */
+export function parseServings(value: unknown): ServingsReading | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0
+      ? { servings: Math.round(value), range: null }
+      : null;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const reading = parseServings(entry);
+      if (reading) return reading;
+    }
+    return null;
+  }
+  if (typeof value !== "string") return null;
+  const text = decodeEntities(value)
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    // "ca 60 st", "about 6": a hedge, not a count.
+    .replace(/^(?:ca\.?|circa|approx\.?|about|around|ungef(?:ä|ae)hr|etwa|env(?:iron)?|ongeveer|aprox\.?)\s+/i, "");
+  if (!text) return null;
+
+  const range = SERVINGS_RANGE.exec(text);
+  if (range) {
+    const low = Number(range[1]);
+    const high = Number(range[2]);
+    if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high >= low) {
+      return { servings: low, range: [low, high] };
+    }
+  }
+  const found = SERVINGS_BEFORE.exec(text) ?? SERVINGS_AFTER.exec(text) ?? SERVINGS_LEADING.exec(text);
+  if (!found) return null;
+  const servings = Number(found[1]);
+  if (!Number.isFinite(servings) || servings <= 0) return null;
+  return { servings, range: null };
+}
+
 function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
-  const text = value.replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
+  const text = decodeEntities(value).replace(/[\u00a0\u2007\u202f\u3000]/g, " ")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .trim();
   return text ? text.slice(0, max) : null;
+}
+
+/** A number with a cooking unit: the mark of a source that states amounts. */
+const AMOUNT_IN_SOURCE =
+  /\d+(?:[.,]\d+)?\s*(?:g|kg|mg|ml|cl|dl|l|tl|el|tsp|tbsp|cup|cups|oz|lb|lbs|gram|grams|gramm|gramos|gramów|gramas|ounce|pound|tassen?|prise|prisen|pinch|dose|dosen|can|cans|zehe|zehen|clove|cloves|scheibe|scheiben|slice|slices|stück|stueck|pkg|packung|ss|msk|tsk|krm)\b/i;
+const AMOUNT_IN_SOURCE_ALL = new RegExp(AMOUNT_IN_SOURCE.source, "gi");
+
+/**
+ * Does the source state amounts at all? A page that names three or more
+ * number-with-unit pairs has quantities; a draft without amounts then lost
+ * them. A source that gives none ("1 Prise Salz" only) stays quiet.
+ */
+function sourceStatesAmounts(rawText: string | null, names: string[]): boolean {
+  if (rawText) {
+    if ((rawText.match(AMOUNT_IN_SOURCE_ALL) ?? []).length >= 3) return true;
+  }
+  if (!rawText || names.length === 0) return false;
+  const flat = rawText.toLowerCase();
+  for (const name of names.slice(0, 30)) {
+    const word = name
+      .toLowerCase()
+      .split(/[^\p{L}]+/u)
+      .find((part) => part.length >= 4);
+    if (!word) continue;
+    const at = flat.indexOf(word);
+    if (at < 0) continue;
+    const window = flat.slice(Math.max(0, at - 60), at + word.length + 60);
+    if (AMOUNT_IN_SOURCE.test(window)) return true;
+  }
+  return false;
+}
+
+const GERMAN_WORDS =
+  /\b(?:der|die|das|den|dem|des|und|mit|für|von|vom|im|zum|zur|bei|aus|nach|oder|auch|sowie|ist|sind|wird|werden|ein|eine|einen|einem|einer|nicht|noch|dann|als|auf)\b/gi;
+const FOREIGN_WORDS =
+  /\b(?:the|and|with|for|of|to|from|this|that|then|until|pour|avec|dans|une|aux|los|las|con|para|del|och|med|av|på|og|til|het|van|een|il|della|delle|nella|el|la|les|des|de|y)\b/gi;
+
+/**
+ * A cheap language check for the draft text. German function words decide: two
+ * of them against fewer foreign ones, or one in a text with no foreign word.
+ * Umlauts alone are no mark, because Swedish and Finnish share them. A title
+ * without function words counts as not German, which the caller only uses for
+ * a warning.
+ */
+export function looksGerman(text: string): boolean {
+  if (typeof text !== "string" || !text.trim()) return false;
+  const germanWords = (text.match(GERMAN_WORDS) ?? []).length;
+  const foreignWords = (text.match(FOREIGN_WORDS) ?? []).length;
+  // Swedish and Finnish share the umlauts, so they are not a German mark on
+  // their own. German function words decide; one word needs a clean text.
+  if (germanWords >= 2) return germanWords > foreignWords;
+  if (germanWords === 1) return foreignWords === 0;
+  return false;
 }
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-const GLYPHS: Record<string, number> = {
-  "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125,
-};
-
-/** "ca. 200", "1 1/2", "1/2", "2-3", "½", "200" in front of an ingredient line. */
-const LEADING_AMOUNT =
-  /^(?:ca\.?\s*)?(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛])\s*([½¼¾⅓⅔⅛])?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?\s*/i;
-
-const UNIT_TOKEN = /^([A-Za-zÄÖÜäöüß]+)\.?(?=\s|$)/;
-
-/** Drop a trailing parenthetical sub-amount such as "(400 g)". Nothing else. */
-function stripTrailingSubAmount(name: string): string {
-  const match = /^(.*?)\s*\(([^()]{1,40})\)\s*$/.exec(name);
-  if (!match) return name;
-  const inner = (match[2] ?? "").trim();
-  if (!/^(?:ca\.?\s*)?[\d½¼¾⅓⅔⅛]/.test(inner)) return name;
-  const head = (match[1] ?? "").trim();
-  return head || name;
-}
-
 /**
- * Parse one plain ingredient line the way recipe sources write it:
- * "200 g Mehl", "2 Äpfel", "1/2 TL Salz", "1 Dose Tomaten (400 g)",
- * "2-3 Äpfel", "200g Mehl", "Salz", "1 Prise Salz", "1 1/2 Tassen Milch".
- *
- * A leading amount is read first (a range keeps its lower number), then a
- * known unit. No unit is ever invented: an amount without a named unit counts
- * as "stueck", an unknown unit word stays part of the name, and a line
- * without an amount keeps no unit at all.
+ * A "cup" holds 240 ml in the US and 250 ml in the UK, Australia and other
+ * metric countries. A page in another language that writes "cup" copies a US
+ * source, so the US size stays.
  */
-function parseIngredientLine(raw: string): Ingredient | null {
-  const line = raw.replace(/\s+/g, " ").trim();
-  if (!line) return null;
-
-  const amountMatch = LEADING_AMOUNT.exec(line);
-  let amount: number | null = null;
-  let rest = line;
-  if (amountMatch) {
-    amount = parseAmount(amountMatch[1]);
-    const glyph = amountMatch[2];
-    if (amount !== null && glyph && GLYPHS[glyph] !== undefined) amount += GLYPHS[glyph] as number;
-    rest = line.slice(amountMatch[0].length).trim();
-  }
-  if (amount === null) rest = line;
-
-  let unit: string | null = null;
-  let name = rest;
-  if (amount !== null) {
-    const unitMatch = UNIT_TOKEN.exec(rest);
-    const known = unitMatch ? normalizeUnit(unitMatch[1]) : null;
-    if (known) {
-      unit = known;
-      name = rest.slice(unitMatch![0].length).trim();
-    } else {
-      // No known unit named: a bare count, the unknown word stays in the name.
-      unit = "stueck";
-      name = rest;
-    }
-  }
-  name = stripTrailingSubAmount(name).trim() || line;
-  return {
-    position: 0,
-    amount,
-    unit: unit as Ingredient["unit"],
-    name: name.slice(0, 200),
-    note: null,
-  };
+export function cupMlFor(sourceLang: unknown): number | undefined {
+  const tag = typeof sourceLang === "string" ? sourceLang.trim().toLowerCase() : "";
+  if (!tag.startsWith("en")) return undefined;
+  return /^en-(?:gb|au|nz|ie|za|in|sg|my|hk)\b/.test(tag) ? 250 : 240;
 }
 
-function normalizeIngredient(raw: unknown, position: number): Ingredient | null {
+function normalizeIngredient(raw: unknown, position: number, options: IngredientLineOptions = {}): Ingredient | null {
   if (typeof raw === "string") {
-    const parsed = parseIngredientLine(raw);
-    return parsed ? { ...parsed, position } : null;
+    // A section heading keeps its colon: the order step needs the raw mark, and
+    // the heading leaves the list after the sort.
+    if (isIngredientSectionHeader(raw)) {
+      return { position, amount: null, unit: null, name: raw.trim().slice(0, 200), note: null };
+    }
+    const parsed = parseIngredientLine(raw, options);
+    return parsed && parsed.name ? { ...parsed, position } : null;
   }
   if (!raw || typeof raw !== "object") return null;
   const item = raw as Record<string, unknown>;
@@ -189,8 +230,13 @@ function normalizeIngredient(raw: unknown, position: number): Ingredient | null 
     typeof (item.unit ?? item.einheit) === "string"
       ? String(item.unit ?? item.einheit).trim().slice(0, 40)
       : null;
-  const knownUnit = normalizeUnit(unitText);
-  const amount = parseAmount(item.amount ?? item.menge ?? item.quantity);
+  const reading = unitAliasReading(unitText, options.cupMl);
+  const knownUnit = reading?.unit ?? null;
+  let amount = parseAmount(item.amount ?? item.menge ?? item.quantity);
+  // "8 oz" and "2 cup" carry a conversion factor: the amount must follow it.
+  if (amount !== null && reading?.factor !== undefined) {
+    amount = roundConverted(amount * reading.factor, reading.unit);
+  }
   if (unitText && !knownUnit && !name.toLowerCase().includes(unitText.toLowerCase())) {
     // An unknown unit word carries information: keep it in the name text.
     name = `${unitText} ${name}`.trim().slice(0, 200);
@@ -206,9 +252,17 @@ function normalizeIngredient(raw: unknown, position: number): Ingredient | null 
   };
 }
 
+/** Steps and names drop markup: a wiki link keeps its text, a note its words. */
+function cleanStepText(raw: string): string {
+  return decodeEntities(raw.replace(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, "$1"))
+    .replace(/[\u00a0\u2007\u202f\u3000]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function normalizeStep(raw: unknown, position: number): RecipeStep | null {
   if (typeof raw === "string") {
-    const text = convertTemperaturesToCelsius(raw.trim());
+    const text = convertTemperaturesToCelsius(cleanStepText(raw));
     if (!text) return null;
     return {
       position,
@@ -386,10 +440,14 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
   const title = cleanText(raw.title, 200);
   if (!title) warnings.push("titel_fehlt");
 
+  const sourceLang = typeof raw.sourceLang === "string" ? raw.sourceLang.slice(0, 16) : null;
+  const language = sourceLang ? sourceLang.toLowerCase().slice(0, 2) : null;
+  const lineOptions: IngredientLineOptions = { cupMl: cupMlFor(sourceLang) };
+
   const rawIngredients = asArray(raw.ingredients);
   const ingredients: Ingredient[] = [];
   rawIngredients.slice(0, MAX_INGREDIENTS).forEach((entry) => {
-    const item = normalizeIngredient(entry, ingredients.length);
+    const item = normalizeIngredient(entry, ingredients.length, lineOptions);
     if (item) ingredients.push(item);
   });
   if (rawIngredients.length > MAX_INGREDIENTS) warnings.push("zu_viele_zutaten");
@@ -403,10 +461,24 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
   if (rawSteps.length > MAX_STEPS) warnings.push("zu_viele_schritte");
 
   // Cooks work through the ingredients in the order the steps need them.
-  const orderedIngredients = orderByFirstStepMention(ingredients, steps);
+  // The sort stays inside a section, then the section heading itself leaves the
+  // list: it names a group, not an ingredient.
+  // The source order is the author's order: keep it. A heading names a group,
+  // not an ingredient, so it leaves the list.
+  const orderedIngredients = ingredients
+    .filter((item) => !isIngredientSectionHeader(item.name))
+    .map((item, index) => ({ ...item, position: index }));
 
   // Never a silent 4: estimate from the draft and say that it is an estimate.
-  const servingsRaw = parseAmount(raw.servings);
+  const servingsReading = parseServings(raw.servings);
+  const servingsNote =
+    servingsReading?.range
+      ? `${servingsReading.range[0]}–${servingsReading.range[1]}`
+      : typeof raw.servingsNote === "string"
+        ? cleanText(raw.servingsNote, 40)
+        : null;
+  if (servingsNote) warnings.push(`portionen_bereich:${servingsNote}`);
+  const servingsRaw = servingsReading?.servings ?? null;
   const servingsEstimated = servingsRaw === null;
   const servings =
     servingsRaw !== null && servingsRaw >= 1
@@ -416,11 +488,35 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
   const rawText = cleanText(raw.rawText, 200_000);
   const transcript = cleanText(raw.transcript, 200_000);
   // A temperature that is only spoken lives in the transcript, not in a step.
+  // The page body is never scanned: a passing mention of "180 °C" in an
+  // article is not a baking setting.
   const baking = detectBaking(
     ...steps.map((step) => step.text),
-    rawText ?? "",
     transcript ?? "",
   );
+
+  const ing = orderedIngredients;
+  if (ing.length >= 4) {
+    const withoutAmount = ing.filter((item) => item.amount === null).length;
+    if (withoutAmount / ing.length > 0.5 && sourceStatesAmounts(rawText, ing.map((item) => item.name))) {
+      warnings.push("zutaten_ohne_menge");
+    }
+  }
+
+  const description = cleanText(raw.description, 4000);
+  const draftText = [
+    title ?? "",
+    description ?? "",
+    ...ing.slice(0, 20).map((item) => item.name),
+    ...steps.slice(0, 10).map((step) => step.text.slice(0, 200)),
+  ].join("\n");
+  if (
+    draftText.trim().length > 0 &&
+    !looksGerman(draftText) &&
+    (language === null || language !== "de")
+  ) {
+    warnings.push("uebersetzung_fehlt");
+  }
 
   const plan = tagPlan(raw.tags, orderedIngredients.map((item) => item.name));
   const tagEntries = plan.kept;
@@ -435,11 +531,8 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     confidence: tag.confidence,
   }));
 
-  const sourceLang = typeof raw.sourceLang === "string" ? raw.sourceLang.slice(0, 16) : null;
   const asksForScreenshot = orderedIngredients.length === 0 && steps.length === 0;
   if (asksForScreenshot) warnings.push("kein_rezept_gefunden");
-
-  const description = cleanText(raw.description, 4000);
 
   const candidate = {
     title: title ?? "",

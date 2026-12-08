@@ -25,6 +25,7 @@ import {
 } from "../imports/media-prepare";
 import { isSocialUrl, prepareSource, type SourceMaterial } from "../imports/social";
 import { nameDraftTags } from "../imports/tag-name";
+import { draftNeedsTranslation, translateDraft } from "../imports/translate";
 import { prepareVideo, prepareVideoFile, videoSignals, type VideoMaterial } from "../imports/video";
 import { SCREENSHOT_WARNING, germanWarnings } from "../imports/warnings";
 import { MediaError } from "../media";
@@ -262,6 +263,14 @@ function toJobFailure(error: unknown): JobFailure {
       true,
     );
   }
+  // A model answer that failed to parse is a model failure, not an internal one.
+  if (error instanceof SyntaxError) {
+    return new JobFailure(
+      "extraction_failed",
+      "Das Rezept konnte nicht sicher erkannt werden. Bitte versuche es erneut.",
+      true,
+    );
+  }
   if (error instanceof MediaError) {
     return new JobFailure(
       "media_unavailable",
@@ -463,15 +472,38 @@ async function processImport(job: JobRow): Promise<void> {
   let resultTranscript: string | null = null;
   let resultSourceLang: string | null = sourceLang;
 
-  if (jsonLdDraft) {
+  // The draft is set through `assignSource`, so the declaration carries the type.
+  const structuredDraft = jsonLdDraft as Record<string, unknown> | null;
+  if (structuredDraft) {
     tracker.skip("extract");
     await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
+    // A structured page carries the source language. A non-German draft is
+    // translated first, so the exact amounts survive and only the words change.
+    const structuredLang =
+      sourceLang ??
+      (typeof structuredDraft.sourceLang === "string" ? structuredDraft.sourceLang : null);
+    let translatedDraft: Record<string, unknown> = structuredDraft;
+    if (draftNeedsTranslation(structuredDraft, structuredLang)) {
+      translatedDraft = await tracker.run("translate", async () => {
+        try {
+          return await translateDraft(structuredDraft, createProvider(), structuredLang);
+        } catch {
+          // The source draft stays; the review reports uebersetzung_fehlt.
+          return structuredDraft;
+        }
+      });
+    } else if (plan.includes("translate")) {
+      tracker.skip("translate");
+    }
     // A structured page names no tag of its own: the model names them, as it
     // does for a video. The page's own keywords stay out.
     const taggedStartedAt = Date.now();
-    draftRaw = await nameDraftTags(jsonLdDraft, () => createProvider());
+    const tagged = await nameDraftTags(translatedDraft, () => createProvider());
+    draftRaw = tagged.draft;
+    if (tagged.failed) warnings.push("tags_failed");
     clock.span("tagMs", msSince(taggedStartedAt));
   } else {
+    if (plan.includes("translate")) tracker.skip("translate");
     await setState(job.id, "understanding", 65, { timings: clock.snapshot() });
     const provider = createProvider();
 
@@ -515,6 +547,9 @@ async function processImport(job: JobRow): Promise<void> {
   const { normalized, parsed } = await tracker.run("save", () => {
     const normalized = normalizeDraft({
       ...(draftRaw as RawDraft),
+      // The source text feeds the weak-draft checks: a draft without amounts
+      // is only a problem when the page states them.
+      rawText: rawText ?? (draftRaw as RawDraft).rawText,
       transcript: transcript ?? resultTranscript ?? (draftRaw as RawDraft).transcript,
     });
     const recipe: RecipeInputType = {

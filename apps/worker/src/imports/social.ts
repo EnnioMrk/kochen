@@ -185,7 +185,7 @@ export async function prepareSource(
       link,
       sourceUrl: link.sourceUrl,
       signals: ["website"],
-      warnings: [],
+      warnings: link.warnings,
       captionWeak: false,
     };
   }
@@ -222,6 +222,7 @@ export async function prepareSource(
               signals: [...signals, "website"],
               warnings: [
                 "Der Beitragstext ist unvollständig. Der Entwurf stammt von der verlinkten Seite.",
+                ...link.warnings,
               ],
               captionWeak: true,
             };

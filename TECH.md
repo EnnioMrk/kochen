@@ -404,10 +404,14 @@ operator, not an automatic delete (the spec keeps originals).
 | NL filter | small fast model, JSON only | It emits a filter, not SQL |
 
 - One interface `AiProvider` with `extractRecipe`, `transcribe`,
-  `answer`, `suggestTags`, `parseFilter`. Two providers behind it, so a
-  provider outage is a config change, not a rewrite.
+  `answer`, `suggestTags`, `translateRecipe`, `parseFilter`. Two providers
+  behind it, so a provider outage is a config change, not a rewrite.
 - Structured output: JSON Schema, temperature 0.2, Zod validation, one repair
   retry. On the second failure the job fails with `extraction_failed`.
+  Both adapters read the JSON object even when prose or a fence surrounds it,
+  retry an empty answer once, and report `invalid_json`, never a raw
+  `SyntaxError`. The OpenAI-compatible adapter allows 8,192 output tokens
+  (`OPENAI_MAX_TOKENS`); 4,096 cut long recipes off mid-object.
 - Prompts live in one file per task, versioned. A prompt change is a code
   change with an eval run.
 - The extraction result is a **draft**. The user confirms it. New recipes start
@@ -421,16 +425,61 @@ unit tests, before any draft reaches the review:
 - **Units.** A unit stays only when the source states it. A bare count becomes
   `stueck` (`2 Äpfel` → `2 Stück Äpfel`). An unknown unit word stays in the
   name, so no information is lost. A unit without an amount is dropped.
-- **String lines.** A line such as `200 g Mehl`, `1/2 TL Salz`, `2-3 Äpfel` or
-  `1 Dose Tomaten (400 g)` splits into amount, unit and name. Link and JSON-LD
-  imports use the same parser.
-- **Servings.** A missing source value becomes an estimate from the ingredient
-  and step counts: `clamp(round((ingredients + 2 * steps) / 4), 1, 12)`. The
-  draft carries `servingsEstimated`, the review shows `geschätzt`, and the first
-  edit clears the mark. There is no silent 4.
-- **Order.** Ingredients follow their first mention in the steps. Unused
-  ingredients follow in source order. The sort is stable and runs once, so a
-  manual order in the review is kept after save.
+  Imperial and local measures are converted, never saved as a Stück: `oz` and
+  `lb` to g, `cup` to ml (240), `fl oz` to ml, `dl` to ml, `cl` to ml, `mg` to
+  g. `Tasse` stays a German Tasse; a US cup is 240 ml, a Japanese cup and a
+  Turkish glass 200 ml, a Polish glass and a Vietnamese bowl 250 ml. The note keeps the
+  original ("aus 1-1/4 pounds"). A pack size becomes the amount when it names a
+  weight: `(12 ounces)` → 340 g, `1 (8-oz) block` → 225 g. A count of packs
+  keeps the count and puts the pack weight in the note (`2 (28-oz) can` → 2
+  Dosen, note 795 g).
+- **String lines.** The parser reads the amount in front (`200 g Mehl`), at the
+  end (`Spaghetti 320 g`, `じゃがいも 2～3コ`), as a range (`2 to 3 EL`), as a
+  mixed fraction (`1-1/4 pounds`), with a pack size (`1 (28-oz) can`), with a
+  conversion note (`175g/6oz`), and with a repeated measure (`2 x 400 g`).
+  Units are read in German, English, French, Spanish, Portuguese, Italian,
+  Greek, Turkish, Vietnamese, the Nordic languages, Polish and Japanese. Link
+  and JSON-LD imports use the same parser. A measure with no exact size stays
+  open: `1 Handvoll Basilikum` keeps amount 1, no unit, and the word in the
+  note, so it never reads `1 Stück`. A container without its own unit is a
+  pack: `1 Glas Pesto`, `1 Flasche Wein`, `1 Beutel Backpulver`. A unit inside
+  a German compound splits off: `1 Knoblauchzehe` → 1 Zehe Knoblauch. A line with a group name in front
+  (`Gin: 30 ml`) keeps the group as the name; a second quantity in a compound
+  line (`150 g sucre + 4 cuillères`) goes to the note.
+- **Section headings.** `FOR THE MARINADE`, `Pour la pâte :`, `TO SERVE`,
+  `Pad Thai sauce:` and `Garnering` are group names, not ingredients. The
+  heading leaves the list.
+- **Servings.** A stated yield wins in any wording: `Serves 4`, `Makes 7 little
+  puddings`, `6–8 porsjoner`, `6 à 8 personnes`, `4 kişilik`, `8 Personen`,
+  `ca 60 st`, `12 servings`. A range
+  keeps the lower bound and adds the note `portionen_bereich:6–8`. A missing
+  source value becomes an estimate from the ingredient and step counts:
+  `clamp(round((ingredients + 2 * steps) / 4), 1, 12)`. The draft carries
+  `servingsEstimated`, the review shows `geschätzt`, and the first edit clears
+  the mark. There is no silent 4.
+- **Order.** Ingredients keep the source order. The source order is the
+  author's order, and a preparation block stays together. The review keeps a
+  manual order after save.
+- **Timers.** A step duration is read in German, English, French, Spanish,
+  Italian, Greek, Vietnamese, Polish and Scandinavian, including `1:30 Std.`.
+  A number word, a mixed fraction and an hour-plus-minutes pair read too
+  (`three minutes`, `1 1/2 to 2 minutes` → lower bound, `1 hr 30 mins`). A dish
+  name is not a timer (`gigot de 7 heures`). A step with several
+  durations keeps the one attached to the main cooking verb (simmer, bake,
+  proof, rest), not a quick sear. A reminder ("1 Std. vor dem Braten") and a
+  clock time are no timer.
+- **Baking data.** Only a step states it. The oven word must stand in the same
+  sentence ("5 minutes in the pan" is no bake time), a heat mode the text
+  advises against is ignored ("Umluft nicht empfehlenswert"), and `180C` reads
+  like `180 °C`.
+- **Text cleanup.** Entities and tags are decoded before the split:
+  `&nbsp;`, `&amp;`, `&#039;`, `&#x27;` and `<span>` never reach a title, an
+  ingredient or a step.
+- **Warnings.** The review names what is thin instead of showing a draft that
+  looks complete: `zutaten_ohne_menge` when the page states amounts and the
+  draft lost them, `uebersetzung_fehlt` when the draft is not German,
+  `quelle_schwach` when the page text was under 1,500 characters, and
+  `tags_failed` when the tag call failed twice.
 
 ### Social sources
 
@@ -476,7 +525,9 @@ each slide. The model reads the slide text, so there is no second OCR service.
   transcript, so a temperature that is only spoken still reaches the recipe.
   A Fahrenheit value becomes Celsius, rounded to 5 °C (`350 °F` → `175 °C`).
   A bare `350 Grad`/`350 degrees` counts as Fahrenheit when the number is too
-  high for a Celsius oven. Steps and description carry the converted value.
+  high for a Celsius oven. `350 degrees F`, `425ºF` and a dual reading
+  (`110°C/225°F` → `110 °C`) are read too. A `baking tray` is not an oven, so
+  it never becomes a bake time. Steps and description carry the converted value.
   Both fields stay null when the source is silent.
 
 The prompt states the same rules, but the code enforces them. A prompt change
@@ -488,10 +539,22 @@ alone cannot break the shape.
 
 1. Fetch the URL with an SSRF guard: http/https only, DNS check against
    private ranges, max 3 redirects, 10 s timeout, 5 MB cap.
-2. Parse `application/ld+json` with `@type: Recipe` first. Many recipe sites
-   carry the full recipe. This path is free and exact.
-3. Fallback: Readability (`@mozilla/readability`) → text → LLM.
-4. Keep the raw text and the source URL.
+2. A bot wall (401, 403, 429, a challenge page, a timeout) is not the end.
+   Read the page again with the Chromium the image ships. If the page still
+   gives no recipe, read the newest Wayback snapshot and warn the member that
+   the copy is archived. Only then ask for a screenshot.
+3. Parse `application/ld+json` with `@type: Recipe` first, then schema.org
+   microdata. Many recipe sites carry the full recipe. This path is free and
+   exact.
+4. Fallback: drop the comment thread, keep a plugin ingredient list that the
+   reader would drop, then Readability (`@mozilla/readability`) → text → LLM.
+5. Keep the raw text and the source URL.
+6. A structured draft that is not German goes through `translateRecipe`
+   before the tags: title, description, ingredient lines and steps. The call
+   must keep every amount and both list lengths; otherwise the source list
+   wins. A failed call keeps the source draft, which then carries
+   `uebersetzung_fehlt`. A German page costs no call. The step is `translate`,
+   and the analysis cache version is 5.
 
 ### Prompt injection
 
@@ -785,6 +848,13 @@ restore cost).
   platforms; one recipe page with JSON-LD, one without). Measure schema
   validity, ingredient recall, step order, German output, cost and latency.
   Run on every prompt or model change.
+- Link-import regression set: `bun run eval:import`. It runs the production
+  parsers and `normalizeDraft` over 50 saved pages from 50 sites (no network,
+  no database) and fails on a lost draft, a lost ingredient or step count, a
+  re-estimated yield, a stray timer, wrong baking data, a crossed section or a
+  missing warning. The pages, the expectations and the pass baseline live in
+  `test/fixtures/import-eval/`. `vitest` runs it as `scripts/eval-import.test.ts`,
+  so every change to a parser, the normalizer or a provider is measured.
 - Device pass: iPhone Safari (installed PWA), Android Chrome, iPad, desktop.
   Portrait and landscape. Real device for wake lock, push and camera.
 - Accessibility: axe on every screen, keyboard path through cooking mode,

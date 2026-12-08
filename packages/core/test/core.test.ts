@@ -28,7 +28,7 @@ import {
   relaxVariants,
   validateFilter,
 } from "../src/filter";
-import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, tagPlan } from "../src/normalize";
+import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, parseServings, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
 import {
   celsiusFromFahrenheit,
@@ -36,6 +36,7 @@ import {
   detectBaking,
   durationFromStepText,
   estimateServings,
+  isIngredientSectionHeader,
   orderByFirstStepMention,
 } from "../src/import-quality";
 
@@ -714,11 +715,12 @@ describe("import quality", () => {
     expect(line("1 1/2 Tassen Milch")).toMatchObject({ amount: 1.5, unit: "tasse", name: "Milch" });
     expect(line("1 Prise Salz")).toMatchObject({ amount: 1, unit: "prise", name: "Salz" });
     expect(line("1 Dose Tomaten (400 g)")).toMatchObject({ amount: 1, unit: "dose", name: "Tomaten" });
-    // No invented unit, no lost information.
+    // No invented unit, no lost information: a vague measure stays a note.
     expect(line("2 Handvoll Spinat")).toMatchObject({
       amount: 2,
-      unit: "stueck",
-      name: "Handvoll Spinat",
+      unit: null,
+      name: "Spinat",
+      note: "2 Handvoll",
     });
     // An object without a unit is a bare count too; without an amount no unit.
     const objectDraft = normalizeDraft({
@@ -767,10 +769,11 @@ describe("import quality", () => {
       ingredients: ["Butter", "Mehl", "Zucker", "Salz"],
       steps: ["Zucker und Butter verrühren.", "Mehl unterheben."],
     });
+    // Source order: the draft keeps the author's list.
     expect(result.recipe.ingredients.map((item) => item.name)).toEqual([
       "Butter",
-      "Zucker",
       "Mehl",
+      "Zucker",
       "Salz",
     ]);
     expect(result.recipe.ingredients.map((item) => item.position)).toEqual([0, 1, 2, 3]);
@@ -804,6 +807,134 @@ describe("import quality", () => {
     expect(result.recipe.steps[1]?.durationS).toBe(900);
   });
 
+  it("reads durations in the languages of the sources", () => {
+    expect(durationFromStepText("Cook for 8-10 minutes.")).toBe(480);
+    expect(durationFromStepText("Simmer for 2 hours.")).toBe(7200);
+    expect(durationFromStepText("Cuire 20 minutes.")).toBe(1200);
+    expect(durationFromStepText("Bake at 180C for 25 minutes.")).toBe(1500);
+    expect(durationFromStepText("Hornear 30 minutos.")).toBe(1800);
+    expect(durationFromStepText("1:30 Std. schmoren.")).toBe(5400);
+    expect(durationFromStepText("2&nbsp;Stunden schmoren.")).toBe(7200);
+  });
+
+  it("takes the duration of the main cooking verb", () => {
+    // A quick sear comes first; the braise is the duration that matters.
+    expect(durationFromStepText("Fleisch 5 Minuten anbraten, dann 2 Stunden schmoren.")).toBe(7200);
+    // Knead, then proof: the proof is the wait.
+    expect(durationFromStepText("Knåda degen i 5–10 min. Låt degen jäsa i ca 1 tim.")).toBe(3600);
+    // Two durations of the same weight: the longer one is the step.
+    expect(durationFromStepText("Cook for 1 minute, then cook for 8–10 minutes.")).toBe(480);
+  });
+
+  it("does not turn a reminder or a clock time into a timer", () => {
+    expect(durationFromStepText("Fleisch 1 Std. vor dem Braten aus dem Kühlschrank nehmen.")).toBeNull();
+    expect(durationFromStepText("Um 14:30 servieren.")).toBeNull();
+  });
+
+  it("orders inside a section and drops the heading", () => {
+    const result = normalizeDraft({
+      title: "T",
+      servings: 2,
+      ingredients: ["FOR THE SALAD", "Gurke", "Tomate", "FOR THE DRESSING", "Öl", "Essig"],
+      steps: ["Öl und Essig verrühren.", "Tomate und Gurke schneiden."],
+    });
+    // No heading stays in the list and the source order holds inside a section.
+    expect(result.recipe.ingredients.map((item) => item.name)).toEqual(["Gurke", "Tomate", "Öl", "Essig"]);
+  });
+
+  it("never saves a section heading as an ingredient", () => {
+    const result = normalizeDraft({
+      title: "T",
+      servings: 4,
+      ingredients: ["FOR THE MARINADE", "200 ml Joghurt", "TO SERVE", "1 Bund Koriander"],
+      steps: ["Joghurt verrühren.", "Koriander streuen."],
+    });
+    expect(result.recipe.ingredients.map((item) => item.name)).toEqual(["Joghurt", "Koriander"]);
+  });
+
+  it("reads the yield the source states", () => {
+    expect(parseServings("Serves 4")).toEqual({ servings: 4, range: null });
+    expect(parseServings("Makes 7 little puddings")).toEqual({ servings: 7, range: null });
+    expect(parseServings("6–8 porsjoner")).toEqual({ servings: 6, range: [6, 8] });
+    expect(parseServings("4 kişilik")).toEqual({ servings: 4, range: null });
+    expect(parseServings("8 Personen")).toEqual({ servings: 8, range: null });
+    expect(parseServings("4 persone")).toEqual({ servings: 4, range: null });
+    expect(parseServings(12)).toEqual({ servings: 12, range: null });
+    expect(parseServings(["6", "6 persons"])).toEqual({ servings: 6, range: null });
+    expect(parseServings("keine Angabe")).toBeNull();
+
+    const draft = normalizeDraft({
+      title: "T",
+      servings: "Serves 4",
+      ingredients: ["1 kg Kartoffeln"],
+      steps: ["Kochen."],
+    });
+    expect(draft.recipe.servings).toBe(4);
+    expect(draft.servingsEstimated).toBe(false);
+
+    const range = normalizeDraft({
+      title: "T",
+      servings: "6–8 porsjoner",
+      ingredients: ["1 kg Kartoffeln"],
+      steps: ["Kochen."],
+    });
+    expect(range.recipe.servings).toBe(6);
+    expect(range.warnings).toContain("portionen_bereich:6–8");
+  });
+
+  it("cleans entities and tags out of the text", () => {
+    const result = normalizeDraft({
+      title: "Marion&#039;s Kitchen",
+      servings: 2,
+      ingredients: ["200&nbsp;g&nbsp;Mehl", "<span>2</span> EL Öl"],
+      steps: ["Alles&nbsp;mischen &amp; ruhen lassen."],
+    });
+    expect(result.recipe.title).toBe("Marion's Kitchen");
+    expect(result.recipe.ingredients.map((item) => item.name)).toEqual(["Mehl", "Öl"]);
+    expect(result.recipe.steps[0]?.text).toBe("Alles mischen & ruhen lassen.");
+    expect(JSON.stringify(result.recipe)).not.toMatch(/&nbsp;|&#|<span>/);
+  });
+
+  it("warns when the source states amounts and the draft lost them", () => {
+    const lost = normalizeDraft({
+      title: "T",
+      servings: 2,
+      ingredients: ["Salz", "Pfeffer", "Öl", "Mehl"],
+      steps: ["Alles mischen."],
+      rawText: "200 g Mehl, 100 g Zucker, 50 g Butter, 2 Eier",
+    });
+    expect(lost.warnings).toContain("zutaten_ohne_menge");
+
+    const faithful = normalizeDraft({
+      title: "T",
+      servings: 2,
+      ingredients: ["Salz", "Pfeffer", "Öl", "Mehl"],
+      steps: ["Alles mischen."],
+      rawText: "Salz, Pfeffer, Öl und Mehl nach Gefühl.",
+    });
+    expect(faithful.warnings).not.toContain("zutaten_ohne_menge");
+  });
+
+  it("warns when the draft is not German", () => {
+    const swedish = normalizeDraft({
+      title: "Kanelbullar",
+      servings: 2,
+      ingredients: ["50 g jäst", "5 dl mjölk", "150 g smör"],
+      steps: ["Låt degen jäsa under duk."],
+      sourceLang: "sv",
+    });
+    expect(swedish.warnings).toContain("uebersetzung_fehlt");
+
+    const german = normalizeDraft({
+      title: "Kartoffelsuppe",
+      servings: 2,
+      ingredients: ["1 kg Kartoffeln", "1 Bund Lauch"],
+      steps: ["Die Kartoffeln mit dem Lauch in der Brühe kochen."],
+      sourceLang: "en",
+    });
+    expect(german.warnings).not.toContain("uebersetzung_fehlt");
+  });
+
   it("detects baking data only when the text states it", () => {
     const baking = detectBaking("Im vorgeheizten Backofen bei 180 °C Ober-/Unterhitze 35 Min. backen.");
     expect(baking.bakingTemperature).toContain("180");
@@ -830,10 +961,11 @@ describe("import quality", () => {
 
     expect(detectBaking("Bake at 350 °F for 20 minutes.").bakingTemperature).toBe("175 °C");
     expect(detectBaking("Im Ofen bei 400 Grad Fahrenheit backen.").bakingTemperature).toBe("205 °C");
-    // No scale named: 350 is above any Celsius oven, so it means Fahrenheit.
-    expect(detectBaking("Bei 350 Grad backen.").bakingTemperature).toBe("175 °C");
-    // A Celsius value above the oven range stays unknown, not clamped.
-    expect(detectBaking("Bei 350 °C backen.").bakingTemperature).toBeNull();
+    // "Grad" names a Celsius country, so a high value stays as the source wrote
+    // it: a German pizza recipe says "400 Grad" and means 400 °C.
+    expect(detectBaking("Bei 350 Grad backen.").bakingTemperature).toBe("350 °C");
+    // A value above any real oven stays unknown, not clamped.
+    expect(detectBaking("Bei 700 °C backen.").bakingTemperature).toBeNull();
   });
 
   it("finds a temperature that is only in the transcript", () => {
@@ -848,7 +980,8 @@ describe("import quality", () => {
   });
 
   it("reads a bare high degree value as Fahrenheit in the text", () => {
-    expect(convertTemperaturesToCelsius("Bei 350 Grad backen.")).toBe("Bei 175 °C backen.");
+    // "Grad" is a Celsius word: a high value stays as stated.
+    expect(convertTemperaturesToCelsius("Bei 350 Grad backen.")).toBe("Bei 350 Grad backen.");
     expect(convertTemperaturesToCelsius("Bake at 400 °F.")).toBe("Bake at 205 °C.");
     // 250 fits a Celsius oven, so the scale stays implicit.
     expect(convertTemperaturesToCelsius("Bei 250 Grad backen.")).toBe("Bei 250 Grad backen.");
@@ -862,5 +995,250 @@ describe("import quality", () => {
     });
     expect(result.recipe.steps[0]?.text).toBe("Bei 175 °C 20 Minuten backen.");
     expect(result.recipe.bakingTemperature).toBe("175 °C");
+  });
+
+  it("reads the temperature without a degree sign", () => {
+    expect(detectBaking("Bake at 180C for 20 minutes.").bakingTemperature).toBe("180 °C");
+    expect(detectBaking("Bake at 200 C for 20 minutes.").bakingTemperature).toBe("200 °C");
+  });
+
+  it("ignores a heat mode the source advises against", () => {
+    const baking = detectBaking(
+      "Ofen auf 180 Grad vorheizen (Umluft nicht empfehlenswert). Zugedeckt 90 Minuten schmoren.",
+    );
+    expect(baking.bakingTemperature).toBe("180 °C");
+    expect(baking.bakingTemperature).not.toContain("Umluft");
+  });
+
+  it("takes no bake time from a pan or a pot", () => {
+    // "back to the pan" is not an oven, and a Dutch oven is a pot.
+    expect(detectBaking("Add the chicken back to the pan and cook for 5 minutes.").bakingTime).toBeNull();
+    expect(detectBaking("Blend it in the Dutch oven for about 2 minutes.").bakingTime).toBeNull();
+    expect(detectBaking("Soften the onions in the pan for 5 to 6 minutes.").bakingTime).toBeNull();
+  });
+});
+
+/** Evaluation run 2 found these in the temperature, baking and timer code. */
+describe("import quality — run 2 fixes", () => {
+  it("converts a Fahrenheit temperature without leaving the scale behind", () => {
+    expect(convertTemperaturesToCelsius("Preheat the oven to 350 degrees F.")).toBe("Preheat the oven to 175 °C.");
+    expect(convertTemperaturesToCelsius("heat the oven to 425ºF")).toBe("heat the oven to 220 °C");
+    expect(convertTemperaturesToCelsius("110°C/225°F for 20 min")).toBe("110 °C for 20 min");
+    expect(convertTemperaturesToCelsius("200°C/400°F")).toBe("200 °C");
+  });
+
+  it("reads the oven temperature and time in French, Spanish, Portuguese and Polish", () => {
+    expect(detectBaking("Préchauffez le four à 120°C et cuire pendant 7 heures.")).toEqual({
+      bakingTemperature: "120 °C",
+      bakingTime: "420 Min.",
+    });
+    expect(detectBaking("Hornear a 180°C durante 35 minutos.").bakingTemperature).toBe("180 °C");
+    expect(detectBaking("Leve ao forno a 250°C por 20 minutos.")).toEqual({
+      bakingTemperature: "250 °C",
+      bakingTime: "20 Min.",
+    });
+    expect(detectBaking("Piec w 200°C przez 20 minut.").bakingTime).toBe("20 Min.");
+  });
+
+  it("does not read a baking tray as an oven", () => {
+    expect(detectBaking("Place them on a large baking tray and rest for 10 minutes.")).toEqual({
+      bakingTemperature: null,
+      bakingTime: null,
+    });
+  });
+
+  it("reads a timer in Danish, Vietnamese and Greek", () => {
+    expect(durationFromStepText("Lad den hæve i ca. 1 time.")).toBe(3600);
+    expect(durationFromStepText("Nấu trong 5 phút.")).toBe(300);
+    expect(durationFromStepText("Σιγοβράζουμε για 20 λεπτά.")).toBe(1200);
+  });
+
+  it("does not read a dish name as a timer", () => {
+    expect(durationFromStepText("Notre gigot de 7 heures est prêt.")).toBeNull();
+    expect(durationFromStepText("Enfourner et cuire pendant 7 heures.")).toBe(25200);
+  });
+
+  it("keeps the lower bound of a French yield range", () => {
+    expect(parseServings("6 à 8 personnes")).toEqual({ servings: 6, range: [6, 8] });
+  });
+
+  it("treats a bare group noun as a section heading", () => {
+    expect(isIngredientSectionHeader("Garnering")).toBe(true);
+    expect(isIngredientSectionHeader("Gurke")).toBe(false);
+    // A list written in capitals is still a list.
+    for (const item of ["SALT", "EGGS", "MEHL", "OLIVE OIL", "SALT AND PEPPER"]) {
+      expect(isIngredientSectionHeader(item)).toBe(false);
+    }
+    for (const heading of ["FOR THE MARINADE", "TO SERVE", "FILLING", "STREUSEL"]) {
+      expect(isIngredientSectionHeader(heading)).toBe(true);
+    }
+  });
+});
+
+describe("import quality — more source languages", () => {
+  it("reads an oven value in Spanish, Danish and Swedish", () => {
+    expect(detectBaking("Hornea durante 40 minutos a 180 grados.").bakingTemperature).toBe("180 °C");
+    expect(detectBaking("Bag ved 200 grader i 20 minutter.")).toEqual({ bakingTemperature: "200 °C", bakingTime: "20 Min." });
+    expect(detectBaking("Sätt ugnen på 225°.").bakingTemperature).toBe("225 °C");
+  });
+
+  it("reads '1½ tim' as 90 minutes, not 60", () => {
+    expect(durationFromStepText("Låt jäsa i ca 1½ tim.")).toBe(5400);
+  });
+
+  it("reads a Spanish range from its lower bound and an English range in its bake time", () => {
+    expect(durationFromStepText("Cocer durante 5 a 10 minutos.")).toBe(300);
+    expect(detectBaking("Bake 8-10 minutes in the oven.").bakingTime).toBe("8–10 Min.");
+  });
+
+  it("reads a yield behind a hedge", () => {
+    expect(parseServings("ca 60 st")).toEqual({ servings: 60, range: null });
+    expect(parseServings("about 6 portions")).toEqual({ servings: 6, range: null });
+  });
+});
+
+describe("import quality — timer forms", () => {
+  it("reads a duration written as a word", () => {
+    expect(durationFromStepText("Cook for three minutes.")).toBe(180);
+    expect(durationFromStepText("Simmer for at least four hours.")).toBe(14400);
+    expect(durationFromStepText("Simmer for twenty minutes.")).toBe(1200);
+  });
+
+  it("adds an hour and minutes into one length", () => {
+    expect(durationFromStepText("After 1 hr 30 mins, remove.")).toBe(5400);
+    expect(durationFromStepText("Nach 1 Stunde 30 Minuten herausnehmen.")).toBe(5400);
+  });
+
+  it("keeps the lower bound of a range or a slash pair", () => {
+    expect(durationFromStepText("Braise 1 1/2 to 2 minutes.")).toBe(90);
+    expect(durationFromStepText("Cuire 10/15 minutes.")).toBe(600);
+  });
+
+  it("keeps a bake time range", () => {
+    expect(detectBaking("Hornea de 40 a 50 minutos a 180 grados.").bakingTime).toBe("40–50 Min.");
+  });
+});
+
+/**
+ * A German pizza oven says "400 Grad" and means Celsius. A bare high number is
+ * Fahrenheit only in an English line. "Vor 20 Minuten" is a lead time, not a
+ * cooking time.
+ */
+describe("import quality — scale and lead time false positives", () => {
+  it("keeps a high Grad value in a German line", () => {
+    expect(convertTemperaturesToCelsius("Ofen auf 400 Grad vorheizen.")).toBe("Ofen auf 400 Grad vorheizen.");
+    expect(convertTemperaturesToCelsius("Bei 400 Grad backen.")).toBe("Bei 400 Grad backen.");
+    expect(detectBaking("Ofen auf 400 Grad vorheizen.", "Pizza 15 Minuten backen.").bakingTemperature).toBe("400 °C");
+  });
+
+  it("still converts an English Fahrenheit value", () => {
+    expect(convertTemperaturesToCelsius("Bake at 350 degrees.")).toBe("Bake at 175 °C.");
+    expect(convertTemperaturesToCelsius("Backe bei 350°F.")).toBe("Backe bei 175 °C.");
+  });
+
+  it("does not read a lead time as a duration", () => {
+    expect(durationFromStepText("Vor 20 Minuten den Ofen vorheizen.")).toBeNull();
+    expect(durationFromStepText("20 Minuten backen.")).toBe(1200);
+    expect(durationFromStepText("Vor dem Backen 20 Minuten kühlen.")).toBe(1200);
+    // The postfix order means the same thing, and a durative verb keeps the
+    // duration; a reminder in front of the phrase still does not count.
+    expect(durationFromStepText("Den Teig 20 Minuten vor dem Backen kühlen.")).toBe(1200);
+    expect(durationFromStepText("Fleisch 1 Std. vor dem Braten aus dem Kühlschrank nehmen.")).toBeNull();
+    // A later clause is the duration that counts, never the lead time.
+    expect(
+      durationFromStepText("Fleisch 1 Std. vor dem Braten aus dem Kühlschrank nehmen. Danach 20 Minuten backen."),
+    ).toBe(1200);
+    expect(durationFromStepText("Den Ofen 1 Std. vor dem Backen vorheizen. Dann 30 Minuten backen.")).toBe(1800);
+    expect(durationFromStepText("Den Ofen 1 Std. vor dem Backen vorheizen, dann 30 Minuten backen.")).toBe(1800);
+    // The same holds when a conjunction joins the clauses.
+    expect(
+      durationFromStepText("Fleisch 1 Std. vor dem Braten aus dem Kühlschrank nehmen und 20 Minuten backen."),
+    ).toBe(1200);
+    expect(durationFromStepText("Den Ofen 1 Std. vor dem Backen vorheizen und 30 Minuten backen.")).toBe(1800);
+    // "for 20 minutes before serving": the preposition binds the time to the verb,
+    // also with a modifier in between.
+    expect(durationFromStepText("Chill for 20 minutes before serving.")).toBe(1200);
+    expect(durationFromStepText("Chill for about 20 minutes before serving.")).toBe(1200);
+    expect(durationFromStepText("Bake for another 10 minutes before serving.")).toBe(600);
+    expect(durationFromStepText("Chill for approx. 20 minutes before serving.")).toBe(1200);
+    // Any modifier works, not a fixed list.
+    expect(durationFromStepText("Chill for up to 20 minutes before serving.")).toBe(1200);
+    // A number between the preposition and the duration is another object, but
+    // an oven setting or a tin size before it is not.
+    expect(durationFromStepText("Für 4 Portionen 1 Stunde vor dem Braten salzen.")).toBeNull();
+    expect(durationFromStepText("Bake at 180 °C for 20 minutes before serving.")).toBe(1200);
+    expect(durationFromStepText("Roast at 200 °C for 1 hour before serving.")).toBe(3600);
+    expect(durationFromStepText("Preheat at 200 °C for 20 minutes before baking.")).toBe(1200);
+    expect(durationFromStepText("Bake in a 20 cm tin for 20 minutes before serving.")).toBe(1200);
+    // "10:00 Uhr" is a time of day, not ten hours.
+    expect(durationFromStepText("Um 10:00 Uhr den Ofen vorheizen und 30 Minuten backen.")).toBe(1800);
+    // "or up to 8 hours" is an upper bound: the stated minimum is the time.
+    expect(durationFromStepText("Let the chicken marinate for at least 30 minutes or up to 8 hours.")).toBe(1800);
+    expect(durationFromStepText("1:30 Std. schmoren.")).toBe(5400);
+  });
+
+  it("reads a longer degree word with an explicit Fahrenheit scale", () => {
+    for (const line of ["400 grados Fahrenheit", "400 grader Fahrenheit", "400 gradi Fahrenheit", "400 grados F"]) {
+      expect(detectBaking(`Hornee a ${line}.`).bakingTemperature).toBe("205 °C");
+      expect(convertTemperaturesToCelsius(line)).toBe("205 °C");
+    }
+    // "Celsius" in the same longer word stays as stated.
+    expect(convertTemperaturesToCelsius("400 grados Celsius")).toBe("400 grados Celsius");
+  });
+
+  it("reads a baking time that ends with an abbreviation dot", () => {
+    expect(detectBaking("Den Teig 35 Min. backen.").bakingTime).toBe("35 Min.");
+    expect(detectBaking("Den Teig 35 Minuten backen.").bakingTime).toBe("35 Min.");
+  });
+
+  it("keeps an all-caps ingredient and drops only a whole heading row", () => {
+    const result = normalizeDraft({
+      title: "T",
+      servings: 2,
+      ingredients: ["SOY SAUCE", "2 EGGS", "ICING SUGAR", "TOMATO SAUCE", "FILLING", "OLIVE OIL"],
+      steps: ["Kochen."],
+    });
+    expect(result.recipe.ingredients.map((item) => item.name)).toEqual([
+      "SOY SAUCE",
+      "EGGS",
+      "ICING SUGAR",
+      "TOMATO SAUCE",
+      "OLIVE OIL",
+    ]);
+  });
+
+  it("converts a structured unit with its factor", () => {
+    const result = normalizeDraft({
+      title: "T",
+      servings: 2,
+      ingredients: [
+        { amount: 8, unit: "oz", name: "beef" },
+        { amount: 2, unit: "cup", name: "milk" },
+        { amount: 3, unit: "tbsp", name: "oil" },
+      ],
+      steps: ["Kochen."],
+      sourceLang: "en-GB",
+    });
+    // A structured cup follows the page language, like the string path.
+    expect(result.recipe.ingredients).toMatchObject([
+      { amount: 225, unit: "g", name: "beef" },
+      { amount: 500, unit: "ml", name: "milk" },
+      { amount: 3, unit: "el", name: "oil" },
+    ]);
+    const us = normalizeDraft({
+      title: "T",
+      servings: 2,
+      ingredients: [{ amount: 2, unit: "cup", name: "milk" }],
+      steps: ["Kochen."],
+      sourceLang: "en-US",
+    });
+    expect(us.recipe.ingredients[0]).toMatchObject({ amount: 480, unit: "ml" });
+  });
+
+  it("passes the source language to a cup on the draft path", () => {
+    const gb = normalizeDraft({ title: "T", servings: 2, ingredients: ["1 cup milk"], steps: ["Kochen."], sourceLang: "en-GB" });
+    expect(gb.recipe.ingredients[0]).toMatchObject({ amount: 250, unit: "ml", name: "milk" });
+    const us = normalizeDraft({ title: "T", servings: 2, ingredients: ["1 cup milk"], steps: ["Kochen."], sourceLang: "en-US" });
+    expect(us.recipe.ingredients[0]).toMatchObject({ amount: 240, unit: "ml", name: "milk" });
   });
 });

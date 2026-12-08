@@ -69,7 +69,7 @@ export function importPlan(source: ImportSource): string[] {
     case "video-file":
       return ["load", "sound", "frames", "cover", "speech", "extract", "save"];
     case "website":
-      return ["fetch", "read", "extract", "save"];
+      return ["fetch", "read", "translate", "extract", "save"];
     case "photo":
       return ["photos", "convert", "upload", "extract", "save"];
     case "pdf":

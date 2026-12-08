@@ -11,7 +11,9 @@
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",
     "db:generate": "bun run scripts/migrate.ts",
-    "r2:cors": "bun run scripts/r2-cors.ts"
+    "r2:cors": "bun run scripts/r2-cors.ts",
+    "eval:import": "bun run scripts/eval-import.ts",
+    "eval:import:update": "bun run scripts/eval-import.ts --update-baseline"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

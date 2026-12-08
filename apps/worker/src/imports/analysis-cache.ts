@@ -26,6 +26,8 @@ export type CacheableAnalysis = CachedAnalysis & {
 /**
  * Bump when a prompt or normaliser change makes old results stale.
  *
+ * 5: a structured import is translated before it is cached, and the unit
+ * parser and the HTML cleanup changed every draft. Old rows are stale.
  * 4: a structured import no longer uses the page's own words as tags. The
  * model names them. A draft that still carries page words must not be served.
  * 3: a structured link got its tags from a genus call.
@@ -33,7 +35,7 @@ export type CacheableAnalysis = CachedAnalysis & {
  * cached under version 1 carries the old, untagged tags. Old rows stay in the
  * table; the reader ignores them and a new import overwrites its row.
  */
-export const CACHE_VERSION = 4;
+export const CACHE_VERSION = 5;
 
 function asStringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];

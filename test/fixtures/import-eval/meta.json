@@ -1,0 +1,502 @@
+[
+  {
+    "n": 1,
+    "url": "https://www.allrecipes.com/recipe/23600/worlds-best-lasagna/",
+    "domain": "allrecipes.com",
+    "finalUrl": "https://www.allrecipes.com/recipe/23600/worlds-best-lasagna/",
+    "via": "archive",
+    "archivedAt": "20261124204026",
+    "bytes": 647492,
+    "ms": 6646
+  },
+  {
+    "n": 2,
+    "url": "https://www.simplyrecipes.com/recipes/lasagna/",
+    "domain": "simplyrecipes.com",
+    "finalUrl": "https://www.simplyrecipes.com/recipes/lasagna/",
+    "via": "archive",
+    "archivedAt": "20251222114246",
+    "bytes": 434498,
+    "ms": 6653
+  },
+  {
+    "n": 3,
+    "url": "https://www.onceuponachef.com/recipes/classic-lasagna.html",
+    "domain": "onceuponachef.com",
+    "finalUrl": "https://www.onceuponachef.com/recipes/classic-lasagna.html",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 643584,
+    "ms": 288
+  },
+  {
+    "n": 4,
+    "url": "https://www.thekitchn.com/lasagna-recipe-23691429",
+    "domain": "thekitchn.com",
+    "finalUrl": "https://www.thekitchn.com/lasagna-recipe-23691429",
+    "via": "archive",
+    "archivedAt": "20260208024715",
+    "bytes": 555790,
+    "ms": 18388
+  },
+  {
+    "n": 5,
+    "url": "https://www.foodnetwork.com/recipes/food-network-kitchen/the-best-lasagna-7250923",
+    "domain": "foodnetwork.com",
+    "finalUrl": "https://www.foodnetwork.com/recipes/food-network-kitchen/the-best-lasagna-7250923",
+    "via": "archive",
+    "archivedAt": "20250820233935",
+    "bytes": 437672,
+    "ms": 11660
+  },
+  {
+    "n": 6,
+    "url": "https://www.tasteofhome.com/recipes/best-lasagna/",
+    "domain": "tasteofhome.com",
+    "finalUrl": "https://www.tasteofhome.com/recipes/best-lasagna/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 290371,
+    "ms": 110
+  },
+  {
+    "n": 7,
+    "url": "https://www.seriouseats.com/stovetop-butter-chicken",
+    "domain": "seriouseats.com",
+    "finalUrl": "https://www.seriouseats.com/stovetop-butter-chicken",
+    "via": "archive",
+    "archivedAt": "20260403221208",
+    "bytes": 418970,
+    "ms": 13714
+  },
+  {
+    "n": 8,
+    "url": "https://downshiftology.com/recipes/butter-chicken/",
+    "domain": "downshiftology.com",
+    "finalUrl": "https://downshiftology.com/recipes/butter-chicken/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 642666,
+    "ms": 236
+  },
+  {
+    "n": 9,
+    "url": "https://www.bbcgoodfood.com/recipes/ultimate-sticky-toffee-pudding",
+    "domain": "bbcgoodfood.com",
+    "finalUrl": "https://www.bbcgoodfood.com/recipes/ultimate-sticky-toffee-pudding",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 560350,
+    "ms": 195
+  },
+  {
+    "n": 10,
+    "url": "https://www.bbc.co.uk/food/recipes/sticky_toffee_pudding_50947",
+    "domain": "bbc.co.uk",
+    "finalUrl": "https://www.bbc.co.uk/food/recipes/sticky_toffee_pudding_50947",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 368570,
+    "ms": 309
+  },
+  {
+    "n": 11,
+    "url": "https://www.jamieoliver.com/recipes/murg-makhani",
+    "domain": "jamieoliver.com",
+    "finalUrl": "https://www.jamieoliver.com/recipes/murg-makhani/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 768657,
+    "ms": 2386
+  },
+  {
+    "n": 12,
+    "url": "https://greatcurryrecipes.net/2014/06/06/butter-chicken-made-easy/",
+    "domain": "greatcurryrecipes.net",
+    "finalUrl": "https://greatcurryrecipes.net/2014/06/06/butter-chicken-made-easy/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 474501,
+    "ms": 300
+  },
+  {
+    "n": 13,
+    "url": "https://www.theguardian.com/food/2020/apr/01/how-to-cook-pad-thai-recipe",
+    "domain": "theguardian.com",
+    "finalUrl": "https://www.theguardian.com/food/2020/apr/01/how-to-cook-pad-thai-recipe",
+    "via": "browser",
+    "archivedAt": null,
+    "bytes": 344694,
+    "ms": 5554
+  },
+  {
+    "n": 14,
+    "url": "https://www.olivemagazine.com/recipes/chef-recipes/polish-pierogi",
+    "domain": "olivemagazine.com",
+    "finalUrl": "https://www.olivemagazine.com/recipes/chef-recipes/polish-pierogi/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 513443,
+    "ms": 545
+  },
+  {
+    "n": 15,
+    "url": "https://www.recipetineats.com/butter-chicken/",
+    "domain": "recipetineats.com",
+    "finalUrl": "https://www.recipetineats.com/butter-chicken/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 500170,
+    "ms": 830
+  },
+  {
+    "n": 16,
+    "url": "https://www.sevencooks.com/de/rezept/garnelen-mit-knoblauch-pasta-16751",
+    "domain": "sevencooks.com",
+    "finalUrl": "https://www.sevencooks.com/de/rezept/garnelen-mit-knoblauch-pasta-16751",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 168323,
+    "ms": 190
+  },
+  {
+    "n": 17,
+    "url": "https://shibaskitchen.de/one-pot-haehnchen-mit-reis-schnelles-abendessen/",
+    "domain": "shibaskitchen.de",
+    "finalUrl": "https://shibaskitchen.de/one-pot-haehnchen-mit-reis-schnelles-abendessen/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 629592,
+    "ms": 177
+  },
+  {
+    "n": 18,
+    "url": "https://www.chefkoch.de/rezepte/2686351421314102/Sauerbraten.html",
+    "domain": "chefkoch.de",
+    "finalUrl": "https://www.chefkoch.de/rezepte/2686351421314102/Sauerbraten.html",
+    "via": "browser",
+    "archivedAt": null,
+    "bytes": 541529,
+    "ms": 3643
+  },
+  {
+    "n": 19,
+    "url": "https://www.essen-und-trinken.de/rezepte/86944-rzpt-klassischer-sauerbraten",
+    "domain": "essen-und-trinken.de",
+    "finalUrl": "https://www.essen-und-trinken.de/rezepte/86944-rzpt-klassischer-sauerbraten",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 203164,
+    "ms": 353
+  },
+  {
+    "n": 20,
+    "url": "https://www.lecker.de/sauerbraten-so-geht-der-klassiker-51562.html",
+    "domain": "lecker.de",
+    "finalUrl": "https://www.lecker.de/sauerbraten-so-geht-der-klassiker-51562.html",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 870618,
+    "ms": 163
+  },
+  {
+    "n": 21,
+    "url": "https://www1.wdr.de/verbraucher/rezepte/alle-rezepte/wiener-schnitzel-124.html",
+    "domain": "wdr.de",
+    "finalUrl": "https://www1.wdr.de/verbraucher/rezepte/alle-rezepte/wiener-schnitzel-124.html",
+    "via": "archive",
+    "archivedAt": "20260105225834",
+    "bytes": 70590,
+    "ms": 31973
+  },
+  {
+    "n": 22,
+    "url": "https://www.meilleurduchef.com/fr/recette/tarte-citron-meringuee.html",
+    "domain": "meilleurduchef.com",
+    "finalUrl": "https://www.meilleurduchef.com/fr/recette/tarte-citron-meringuee.html",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 576171,
+    "ms": 217
+  },
+  {
+    "n": 23,
+    "url": "https://philippe-etchebest.com/recette-tarte-citron-meringuee/",
+    "domain": "philippe-etchebest.com",
+    "finalUrl": "https://philippe-etchebest.com/recette-tarte-citron-meringuee/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 173629,
+    "ms": 918
+  },
+  {
+    "n": 24,
+    "url": "https://www.marmiton.org/recettes/recette_tarte-au-citron-meringuee_372649.aspx",
+    "domain": "marmiton.org",
+    "finalUrl": "https://www.marmiton.org/recettes/recette_tarte-au-citron-meringuee_372649.aspx",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 271481,
+    "ms": 266
+  },
+  {
+    "n": 25,
+    "url": "https://cuisine.journaldesfemmes.fr/recette/326083-tarte-au-citron-meringuee",
+    "domain": "journaldesfemmes.fr",
+    "finalUrl": "https://cuisine.journaldesfemmes.fr/recette/326083-tarte-au-citron-meringuee",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 341686,
+    "ms": 156
+  },
+  {
+    "n": 26,
+    "url": "https://www.lacucinaitaliana.it/ricetta/primi/spaghetti-alla-carbonara-2/",
+    "domain": "lacucinaitaliana.it",
+    "finalUrl": "https://www.lacucinaitaliana.it/ricetta/primi/spaghetti-alla-carbonara-2/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 764855,
+    "ms": 224
+  },
+  {
+    "n": 27,
+    "url": "https://ricette.giallozafferano.it/Spaghetti-alla-Carbonara.html",
+    "domain": "giallozafferano.it",
+    "finalUrl": "https://ricette.giallozafferano.it/Spaghetti-alla-Carbonara.html",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 354259,
+    "ms": 164
+  },
+  {
+    "n": 28,
+    "url": "https://www.barilla.com/it-it/ricette/tutte/spaghetti-alla-carbonara",
+    "domain": "barilla.com",
+    "finalUrl": "https://www.barilla.com/it-it/ricette/tutte/spaghetti-alla-carbonara",
+    "via": "browser",
+    "archivedAt": null,
+    "bytes": 941014,
+    "ms": 6262
+  },
+  {
+    "n": 29,
+    "url": "https://www.finedininglovers.it/esplora/ricette/pasta-alla-carbonara-la-ricetta-originale",
+    "domain": "finedininglovers.it",
+    "finalUrl": "https://www.finedininglovers.it/esplora/ricette/pasta-alla-carbonara-la-ricetta-originale",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 197732,
+    "ms": 1527
+  },
+  {
+    "n": 30,
+    "url": "https://realacademiadegastronomia.com/recetas/paella-valenciana/",
+    "domain": "realacademiadegastronomia.com",
+    "finalUrl": "https://realacademiadegastronomia.com/recetas/paella-valenciana/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 839666,
+    "ms": 6870
+  },
+  {
+    "n": 31,
+    "url": "https://www.abc.es/recetasderechupete/paella-valenciana/21607/",
+    "domain": "abc.es",
+    "finalUrl": "https://www.abc.es/recetasderechupete/paella-valenciana/21607/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 618856,
+    "ms": 114
+  },
+  {
+    "n": 32,
+    "url": "https://www.hola.com/cocina/recetas/20240808711445/paella-valenciana/",
+    "domain": "hola.com",
+    "finalUrl": "https://www.hola.com/cocina/recetas/20240808711445/paella-valenciana/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 215499,
+    "ms": 694
+  },
+  {
+    "n": 33,
+    "url": "https://alltommat.expressen.se/recept/kanelbullar-2",
+    "domain": "expressen.se",
+    "finalUrl": "https://alltommat.expressen.se/recept/kanelbullar-2/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 245501,
+    "ms": 392
+  },
+  {
+    "n": 34,
+    "url": "https://www.arla.se/recept/kanelbullar",
+    "domain": "arla.se",
+    "finalUrl": "https://www.arla.se/recept/kanelbullar/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 226825,
+    "ms": 314
+  },
+  {
+    "n": 35,
+    "url": "https://www.dansukker.se/se/recept/kanelbullar",
+    "domain": "dansukker.se",
+    "finalUrl": "https://www.dansukker.se/se/recept/kanelbullar",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 113474,
+    "ms": 348
+  },
+  {
+    "n": 36,
+    "url": "https://www.kyounoryouri.jp/recipe/20026_%E8%82%89%E3%81%98%E3%82%83%E3%81%8C.html",
+    "domain": "kyounoryouri.jp",
+    "finalUrl": "https://www.kyounoryouri.jp/recipe/20026_%E8%82%89%E3%81%98%E3%82%83%E3%81%8C.html",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 63919,
+    "ms": 337
+  },
+  {
+    "n": 37,
+    "url": "https://www.kikkoman.co.jp/homecook/washoku/031",
+    "domain": "kikkoman.co.jp",
+    "finalUrl": "https://www.kikkoman.co.jp/homecook/washoku/031/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 115232,
+    "ms": 598
+  },
+  {
+    "n": 38,
+    "url": "https://lady.khan.co.kr/cooking/article/202412140800001",
+    "domain": "khan.co.kr",
+    "finalUrl": "https://lady.khan.co.kr/cooking/article/202412140800001",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 189827,
+    "ms": 636
+  },
+  {
+    "n": 39,
+    "url": "https://www.marionskitchen.com/street-food-style-pad-thai",
+    "domain": "marionskitchen.com",
+    "finalUrl": "https://www.marionskitchen.com/street-food-style-pad-thai/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 339483,
+    "ms": 569
+  },
+  {
+    "n": 40,
+    "url": "https://thewoksoflife.com/pad-thai/",
+    "domain": "thewoksoflife.com",
+    "finalUrl": "https://thewoksoflife.com/pad-thai/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 613781,
+    "ms": 244
+  },
+  {
+    "n": 41,
+    "url": "https://laroussecocina.mx/receta/mole-poblano-2",
+    "domain": "laroussecocina.mx",
+    "finalUrl": "https://laroussecocina.mx/receta/mole-poblano-2",
+    "via": "archive",
+    "archivedAt": "20250614172536",
+    "bytes": 210786,
+    "ms": 6835
+  },
+  {
+    "n": 42,
+    "url": "https://receitas.globo.com/receitas-da-tv/e-de-casa/pastel-de-nata-a3c773a6-f8bb-4d16-9509-c16ee60d3863.ghtml",
+    "domain": "globo.com",
+    "finalUrl": "https://receitas.globo.com/receitas-da-tv/e-de-casa/pastel-de-nata-a3c773a6-f8bb-4d16-9509-c16ee60d3863.ghtml",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 1027675,
+    "ms": 1954
+  },
+  {
+    "n": 43,
+    "url": "https://pastel-de-nata.pt/receita-de-pastel-de-nata",
+    "domain": "pastel-de-nata.pt",
+    "finalUrl": "https://pastel-de-nata.pt/receita-de-pastel-de-nata/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 117067,
+    "ms": 3065
+  },
+  {
+    "n": 44,
+    "url": "https://akispetretzikis.com/recipe/paradosiakos-mousakas",
+    "domain": "akispetretzikis.com",
+    "finalUrl": "https://akispetretzikis.com/recipe/paradosiakos-mousakas",
+    "via": "browser",
+    "archivedAt": null,
+    "bytes": 1780874,
+    "ms": 10330
+  },
+  {
+    "n": 45,
+    "url": "https://yemek.com/tarif/menemen",
+    "domain": "yemek.com",
+    "finalUrl": "https://yemek.com/tarif/menemen/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 275836,
+    "ms": 266
+  },
+  {
+    "n": 46,
+    "url": "https://przepisytradycyjne.pl/pierogi-ruskie",
+    "domain": "przepisytradycyjne.pl",
+    "finalUrl": "https://przepisytradycyjne.pl/pierogi-ruskie",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 306650,
+    "ms": 135
+  },
+  {
+    "n": 47,
+    "url": "https://www.culy.nl/recepten/basisrecept-stamppot-boerenkool",
+    "domain": "culy.nl",
+    "finalUrl": "https://www.culy.nl/recepten/basisrecept-stamppot-boerenkool/",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 206096,
+    "ms": 1234
+  },
+  {
+    "n": 48,
+    "url": "https://www.nrk.no/mat/kjottkaker-i-brun-saus-1.13929884",
+    "domain": "nrk.no",
+    "finalUrl": "https://www.nrk.no/mat/kjottkaker-i-brun-saus-1.13929884",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 172438,
+    "ms": 188
+  },
+  {
+    "n": 49,
+    "url": "https://www.dk-kogebogen.dk/opskrifter/33005/danske-frikadeller",
+    "domain": "dk-kogebogen.dk",
+    "finalUrl": "https://www.dk-kogebogen.dk/opskrifter/33005/danske-frikadeller",
+    "via": "direct",
+    "archivedAt": null,
+    "bytes": 87401,
+    "ms": 266
+  },
+  {
+    "n": 50,
+    "url": "https://bepmina.vn/mon-viet/cach-nau-pho-bo-ha-noi",
+    "domain": "bepmina.vn",
+    "finalUrl": "https://bepmina.vn/mon-viet/cach-nau-pho-bo-ha-noi",
+    "via": "browser",
+    "archivedAt": null,
+    "bytes": 1026549,
+    "ms": 12497
+  }
+]
