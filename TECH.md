@@ -164,7 +164,7 @@ migrations.
 ```
 users(id, platform_sub unique, email, name, first_name, last_name,
       role, deleted_at)
-recipes(id, owner_id, title, description, servings, source_type, source_url,
+recipes(id, owner_id, title, description, servings, servings_max, source_type, source_url,
         raw_text, transcript, original_lang, visibility,
         baking_temperature, baking_time,
         parent_id, root_id, depth, forked_at,
@@ -451,8 +451,9 @@ unit tests, before any draft reaches the review:
   heading leaves the list.
 - **Servings.** A stated yield wins in any wording: `Serves 4`, `Makes 7 little
   puddings`, `6–8 porsjoner`, `6 à 8 personnes`, `4 kişilik`, `8 Personen`,
-  `ca 60 st`, `12 servings`. A range
-  keeps the lower bound and adds the note `portionen_bereich:6–8`. A missing
+  `ca 60 st`, `12 servings`. A single number is the default. A range keeps the
+  lower bound in `servings` and the upper bound in `servingsMax`; a null
+  `servingsMax` means one number. A missing
   source value becomes an estimate from the ingredient and step counts:
   `clamp(round((ingredients + 2 * steps) / 4), 1, 12)`. The draft carries
   `servingsEstimated`, the review shows `geschätzt`, and the first edit clears

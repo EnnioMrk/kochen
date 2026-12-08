@@ -100,6 +100,7 @@ const formSchema = z
     title: z.string(),
     description: z.string(),
     servings: z.string(),
+    servingsMax: z.string(),
     bakingTemperature: z.string(),
     bakingTime: z.string(),
     visibility: z.enum(["private", "friends", "members"]),
@@ -149,6 +150,22 @@ const formSchema = z
     const servings = numberText(values.servings);
     if (!Number.isInteger(servings) || servings < 1 || servings > 100) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["servings"], message: "Bitte 1 bis 100 eingeben." });
+    }
+    if (values.servingsMax.trim()) {
+      const max = numberText(values.servingsMax);
+      if (!Number.isInteger(max) || max < 1 || max > 100) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["servingsMax"],
+          message: "Bitte 1 bis 100 eingeben.",
+        });
+      } else if (max <= servings) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["servingsMax"],
+          message: "Muss größer als die untere Zahl sein.",
+        });
+      }
     }
     values.ingredients.forEach((row, index) => {
       const hasContent = Boolean(
@@ -201,6 +218,7 @@ const EMPTY_VALUES: FormValues = {
   title: "",
   description: "",
   servings: "4",
+  servingsMax: "",
   bakingTemperature: "",
   bakingTime: "",
   visibility: "friends",
@@ -215,6 +233,7 @@ function fromDetail(recipe: RecipeDetail): FormValues {
     title: recipe.title,
     description: recipe.description ?? "",
     servings: String(recipe.servings),
+    servingsMax: recipe.servingsMax ? String(recipe.servingsMax) : "",
     bakingTemperature: recipe.bakingTemperature ?? "",
     bakingTime: recipe.bakingTime ?? "",
     visibility: recipe.visibility,
@@ -382,6 +401,7 @@ export function RecipeEditorPage() {
         title: values.title.trim(),
         description: values.description.trim() ? values.description.trim() : null,
         servings: Math.round(numberText(values.servings)),
+        servingsMax: values.servingsMax.trim() ? Math.round(numberText(values.servingsMax)) : null,
         bakingTemperature,
         bakingTime,
         ingredients,
@@ -632,14 +652,25 @@ export function RecipeEditorPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Portionen"
-              hint="1 bis 100"
-              error={errors.servings?.message}
+              hint="Eine Zahl oder ein Bereich, zum Beispiel 6 – 8"
+              error={errors.servings?.message ?? errors.servingsMax?.message}
             >
-              <Input
-                {...register("servings")}
-                inputMode="numeric"
-                className="w-32"
-              />
+              <div className="flex items-center gap-2">
+                <Input
+                  {...register("servings")}
+                  inputMode="numeric"
+                  aria-label="Portionen von"
+                  className="w-24"
+                />
+                <span className="text-ink-soft" aria-hidden>–</span>
+                <Input
+                  {...register("servingsMax")}
+                  inputMode="numeric"
+                  aria-label="Portionen bis (optional)"
+                  placeholder="bis"
+                  className="w-24"
+                />
+              </div>
             </Field>
             <Field label="Sichtbarkeit">
               <Select {...register("visibility")}>

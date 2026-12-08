@@ -82,7 +82,7 @@ export function PrintPage() {
               </p>
             )}
             <p className="mt-3 text-sm text-ink">
-              {servingsLabel(recipe.servings)} · von{" "}
+              {servingsLabel(recipe.servings, recipe.servingsMax)} · von{" "}
               {recipe.owner.deletedAt ? "gelöschtem Konto" : recipe.owner.name}
             </p>
             <p className="mt-0.5 text-xs text-ink/60">

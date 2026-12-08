@@ -16,6 +16,7 @@ import {
   useToast,
 } from "../components/ui";
 import { Stepper } from "../components/social/Stepper";
+import { servingsLabel } from "../components/recipes/format";
 import { cn } from "../lib/utils";
 
 const STORAGE_KEY = "rezeptor.shopping";
@@ -250,7 +251,7 @@ export function ShoppingPage() {
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-sm font-medium break-words text-ink">{recipe.title}</span>
                       <span className="block truncate text-xs text-ink-soft">
-                        {recipe.owner.name} · {recipe.servings} {recipe.servings === 1 ? "Portion" : "Portionen"}
+                        {recipe.owner.name} · {servingsLabel(recipe.servings, recipe.servingsMax)}
                       </span>
                     </span>
                     <Button

@@ -137,6 +137,7 @@ const SHAPE_JSON = `{
   "title": string,
   "description": string|null,
   "servings": number|null,
+  "servingsMax": number|null,
   "bakingTemperature": string|null,
   "bakingTime": string|null,
   "ingredients": [{"amount": number|null, "unit": "g|kg|ml|l|tl|el|stueck|prise|bund|dose|packung|zehe|scheibe|tasse"|null, "name": string, "note": string|null}],
@@ -152,6 +153,7 @@ export const TAG_RULES = tagRulesText();
 export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nennt. Sonst keine Einheit erfinden.
 - Eine reine Anzahl ohne genannte Einheit ist "stueck" (z. B. "2 Äpfel").
 - servings nur setzen, wenn die Quelle eine Portionszahl nennt. Sonst null.
+- Nennt die Quelle einen Bereich ("6–8 Portionen"), dann ist servings die untere Zahl und servingsMax die obere. Sonst servingsMax null.
 - bakingTemperature und bakingTime nur setzen, wenn die Quelle sie nennt (z. B. "180 °C Ober-/Unterhitze", "35 Min."). Sonst null.
 - Eine Temperatur, die nur gesprochen wird (Transkript), ist genannt. Nimm sie auf.
 - bakingTemperature immer in Celsius: Fahrenheit umrechnen und auf 5 °C runden (z. B. "350 °F" → "175 °C", "400 °F" → "205 °C").

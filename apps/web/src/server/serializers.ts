@@ -26,6 +26,7 @@ export type RecipeRow = {
   title: string;
   description: string | null;
   servings: number;
+  servingsMax: number | null;
   bakingTemperature: string | null;
   bakingTime: string | null;
   sourceType: string;
@@ -83,6 +84,7 @@ export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSum
     title: row.title,
     description: row.description,
     servings: row.servings,
+    servingsMax: row.servingsMax,
     owner: publicUser(row.owner),
     coverUrl: extras.coverUrl ?? extras.coverKey ?? null,
     tags: extras.tags ?? [],

@@ -879,7 +879,8 @@ describe("import quality", () => {
       steps: ["Kochen."],
     });
     expect(range.recipe.servings).toBe(6);
-    expect(range.warnings).toContain("portionen_bereich:6–8");
+    expect(range.recipe.servingsMax).toBe(8);
+    expect(range.warnings).not.toContain("portionen_bereich:6–8");
   });
 
   it("cleans entities and tags out of the text", () => {

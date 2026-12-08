@@ -243,6 +243,7 @@ function IngredientsPanel({
           compact
           onChange={onServingsChange}
           base={recipe.servings}
+          baseMax={recipe.servingsMax}
         />
       </div>
       <IngredientRows

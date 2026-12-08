@@ -21,6 +21,8 @@ export type RawDraft = {
   title?: unknown;
   description?: unknown;
   servings?: unknown;
+  /** Upper bound of a stated yield range ("6–8"). */
+  servingsMax?: unknown;
   ingredients?: unknown;
   steps?: unknown;
   tags?: unknown;
@@ -471,19 +473,23 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
 
   // Never a silent 4: estimate from the draft and say that it is an estimate.
   const servingsReading = parseServings(raw.servings);
-  const servingsNote =
-    servingsReading?.range
-      ? `${servingsReading.range[0]}–${servingsReading.range[1]}`
-      : typeof raw.servingsNote === "string"
-        ? cleanText(raw.servingsNote, 40)
-        : null;
-  if (servingsNote) warnings.push(`portionen_bereich:${servingsNote}`);
+  const noteReading = typeof raw.servingsNote === "string" ? parseServings(raw.servingsNote) : null;
+  const statedMax =
+    typeof raw.servingsMax === "number" && Number.isFinite(raw.servingsMax)
+      ? Math.round(raw.servingsMax)
+      : null;
+  const rangeMax = servingsReading?.range?.[1] ?? noteReading?.range?.[1] ?? statedMax;
   const servingsRaw = servingsReading?.servings ?? null;
   const servingsEstimated = servingsRaw === null;
   const servings =
     servingsRaw !== null && servingsRaw >= 1
       ? Math.min(100, Math.max(1, Math.round(servingsRaw)))
       : estimateServings(orderedIngredients, steps);
+  // A range keeps the upper bound. One number stays the default.
+  const servingsMax =
+    !servingsEstimated && rangeMax !== null && rangeMax > servings && rangeMax <= 100
+      ? rangeMax
+      : null;
 
   const rawText = cleanText(raw.rawText, 200_000);
   const transcript = cleanText(raw.transcript, 200_000);
@@ -538,6 +544,7 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     title: title ?? "",
     description: description ? convertTemperaturesToCelsius(description) : null,
     servings,
+    servingsMax,
     bakingTemperature: baking.bakingTemperature,
     bakingTime: baking.bakingTime,
     ingredients: orderedIngredients.map((item, index) => ({ ...item, position: index })),

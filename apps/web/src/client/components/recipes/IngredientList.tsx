@@ -13,11 +13,14 @@ export function ServingsStepper({
   value,
   onChange,
   base,
+  baseMax,
   compact,
 }: {
   value: number;
   onChange: (next: number) => void;
   base?: number;
+  /** Upper bound of the base yield, when the recipe states a range. */
+  baseMax?: number | null;
   compact?: boolean;
 }) {
   const clamp = (next: number) => Math.max(1, Math.min(100, Math.round(next)));
@@ -59,7 +62,10 @@ export function ServingsStepper({
         <Plus className="size-4" />
       </IconButton>
       {base !== undefined && base !== value && (
-        <span className="text-xs text-ink-soft">statt {base}</span>
+        <span className="text-xs text-ink-soft">
+          statt {base}
+          {baseMax && baseMax > base ? `–${baseMax}` : ""}
+        </span>
       )}
     </div>
   );

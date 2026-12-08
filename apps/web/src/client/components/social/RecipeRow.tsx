@@ -3,10 +3,11 @@ import type { RecipeSummary } from "@rezeptor/contracts";
 import { ChefHat } from "lucide-react";
 import { Badge, MediaImage, Stars } from "../ui";
 import { cn } from "../../lib/utils";
+import { servingsLabel } from "../recipes/format";
 
 export function recipeMeta(recipe: RecipeSummary): string {
   const parts: string[] = [];
-  parts.push(`${recipe.servings} ${recipe.servings === 1 ? "Portion" : "Portionen"}`);
+  parts.push(servingsLabel(recipe.servings, recipe.servingsMax));
   if (recipe.avgRating) parts.push(`Ø ${new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 }).format(recipe.avgRating)} Sterne`);
   return parts.join(" · ");
 }

@@ -43,6 +43,7 @@ const PatchInput = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(4000).nullable().optional(),
   servings: z.number().int().min(1).max(100).optional(),
+  servingsMax: z.number().int().min(1).max(100).nullable().optional(),
   bakingTemperature: z.string().max(80).nullable().optional(),
   bakingTime: z.string().max(80).nullable().optional(),
   ingredients: z.array(RecipeInput.shape.ingredients.element).optional(),
@@ -146,13 +147,21 @@ recipes.patch("/:id", async (c) => {
   const { row, access } = await requireVisible(user.id, id);
   if (!access.edit) throw forbidden();
   const patch = await body(c, PatchInput);
+  const nextServings = patch.servings ?? row.servings;
+  let nextServingsMax = patch.servingsMax === undefined ? row.servingsMax : patch.servingsMax;
+  if (patch.servingsMax != null && patch.servingsMax <= nextServings) {
+    throw invalid([{ path: "servingsMax", message: "Die obere Portionszahl muss über der unteren liegen." }]);
+  }
+  // A lower bound that reaches the old upper bound drops the range.
+  if (nextServingsMax !== null && nextServingsMax <= nextServings) nextServingsMax = null;
   const sql = db();
   await sql.begin(async (tx) => {
     await tx`
       update recipes set
         title = coalesce(${patch.title ?? null}, title),
         description = ${patch.description === undefined ? row.description : patch.description},
-        servings = coalesce(${patch.servings ?? null}, servings),
+        servings = ${nextServings},
+        servings_max = ${nextServingsMax},
         baking_temperature = ${patch.bakingTemperature === undefined ? row.bakingTemperature : bakingText(patch.bakingTemperature)},
         baking_time = ${patch.bakingTime === undefined ? row.bakingTime : bakingText(patch.bakingTime)},
         visibility = coalesce(${patch.visibility ?? null}, visibility),
@@ -311,6 +320,18 @@ recipes.post("/:id/fork", async (c) => {
   `;
 
   const targetServings = input.servings ?? row.servings;
+  let targetServingsMax =
+    input.servingsMax !== undefined
+      ? input.servingsMax
+      : targetServings === row.servings
+        ? row.servingsMax
+        : null;
+  if (targetServingsMax !== null && targetServingsMax <= targetServings) {
+    if (input.servingsMax !== undefined) {
+      throw invalid([{ path: "servingsMax", message: "Die obere Portionszahl muss über der unteren liegen." }]);
+    }
+    targetServingsMax = null;
+  }
   const factor = row.servings > 0 ? targetServings / row.servings : 1;
   const ingredients = (input.ingredients ?? sourceIngredients.map((item) => ({
     amount:
@@ -330,9 +351,9 @@ recipes.post("/:id/fork", async (c) => {
 
   const newId = await sql.begin(async (tx) => {
     const rows = await tx<{ id: string }[]>`
-      insert into recipes (owner_id, title, description, servings, baking_temperature, baking_time,
+      insert into recipes (owner_id, title, description, servings, servings_max, baking_temperature, baking_time,
                            source_type, source_url, raw_text, transcript, original_lang, visibility, parent_id)
-      values (${user.id}, ${input.title ?? row.title}, ${row.description}, ${targetServings},
+      values (${user.id}, ${input.title ?? row.title}, ${row.description}, ${targetServings}, ${targetServingsMax},
               ${row.bakingTemperature}, ${row.bakingTime},
               ${row.sourceType}, ${row.sourceUrl}, ${row.rawText}, ${row.transcript},
               ${row.originalLang}, ${row.visibility}, ${row.id})
@@ -590,7 +611,7 @@ recipes.get("/:id/export.md", async (c) => {
   const lines = [
     `# ${row.title}`,
     row.description ? `\n${row.description}\n` : "",
-    `\nPortionen: ${row.servings}\n`,
+    `\nPortionen: ${row.servings}${row.servingsMax ? `–${row.servingsMax}` : ""}\n`,
     bakingTemperature ? `Backtemperatur: ${bakingTemperature}\n` : "",
     bakingTime ? `Backzeit: ${bakingTime}\n` : "",
     `\n## Zutaten\n`,

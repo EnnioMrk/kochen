@@ -204,6 +204,8 @@ export const RecipeInput = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(4000).nullable().optional(),
   servings: z.number().int().min(1).max(100),
+  /** Upper bound when the yield is a range ("6–8"). Null means one number. */
+  servingsMax: z.number().int().min(1).max(100).nullable().optional(),
   /** Free text such as "180 °C Ober-/Unterhitze". */
   bakingTemperature: z.string().max(80).nullable().optional(),
   /** Free text such as "35 Min." or "30–40 Min.". */
@@ -241,6 +243,8 @@ export const RecipeSummary = z.object({
   title: z.string(),
   description: z.string().nullable(),
   servings: z.number().int(),
+  /** Upper bound of a yield range. Null means one number. */
+  servingsMax: z.number().int().nullable().default(null),
   owner: PublicUser,
   coverUrl: z.string().nullable(),
   tags: z.array(z.string()),
@@ -338,6 +342,7 @@ export const RateInput = z.object({ stars: Stars });
 export const ForkInput = z.object({
   title: z.string().min(1).max(200).optional(),
   servings: z.number().int().min(1).max(100).optional(),
+  servingsMax: z.number().int().min(1).max(100).nullable().optional(),
   ingredients: z.array(Ingredient.omit({ id: true, lineageKey: true })).optional(),
   steps: z.array(RecipeStep.omit({ id: true, lineageKey: true })).optional(),
 });

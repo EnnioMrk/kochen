@@ -35,6 +35,7 @@ type FormState = {
   title: string;
   description: string;
   servings: string;
+  servingsMax: string;
   bakingTemperature: string;
   bakingTime: string;
   ingredients: IngredientRow[];
@@ -105,6 +106,7 @@ function toForm(draft: RecipeInput): FormState {
     title: draft.title,
     description: draft.description ?? "",
     servings: String(draft.servings),
+    servingsMax: draft.servingsMax ? String(draft.servingsMax) : "",
     bakingTemperature: draft.bakingTemperature ?? "",
     bakingTime: draft.bakingTime ?? "",
     ingredients: draft.ingredients.map((ingredient) => ({
@@ -153,6 +155,17 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
   const servings = Number.parseInt(form.servings, 10);
   if (!Number.isFinite(servings) || servings < 1 || servings > 100) {
     return "Portionen müssen zwischen 1 und 100 liegen.";
+  }
+  let servingsMax: number | null = null;
+  if (form.servingsMax.trim()) {
+    const max = Number.parseInt(form.servingsMax, 10);
+    if (!Number.isFinite(max) || max < 1 || max > 100) {
+      return "Die obere Portionszahl muss zwischen 1 und 100 liegen.";
+    }
+    if (max <= servings) {
+      return "Die obere Portionszahl muss über der unteren liegen.";
+    }
+    servingsMax = max;
   }
 
   const bakingTemperature = form.bakingTemperature.trim();
@@ -219,6 +232,7 @@ function buildInput(form: FormState, draft: RecipeInput): RecipeInput | string {
     title,
     description: form.description.trim() || null,
     servings,
+    servingsMax,
     bakingTemperature: bakingTemperature || null,
     bakingTime: bakingTime || null,
     ingredients,
@@ -401,25 +415,45 @@ export function DraftForm({
             onChange={(event) => update({ description: event.target.value })}
           />
         </Field>
-        <div className="max-w-52">
+        <div className="max-w-64">
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <label htmlFor="draft-servings" className="text-sm font-medium text-ink">
+            <span id="draft-servings-label" className="text-sm font-medium text-ink">
               Portionen
-            </label>
+            </span>
             {estimated && <Badge tone="gold">geschätzt</Badge>}
           </div>
-          <Input
-            id="draft-servings"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={100}
-            value={form.servings}
-            onChange={(event) => {
-              setEstimated(false);
-              update({ servings: event.target.value });
-            }}
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              id="draft-servings"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              aria-labelledby="draft-servings-label"
+              value={form.servings}
+              onChange={(event) => {
+                setEstimated(false);
+                update({ servings: event.target.value });
+              }}
+              className="w-24"
+            />
+            <span className="text-ink-soft" aria-hidden>–</span>
+            <Input
+              id="draft-servings-max"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              aria-label="Portionen bis (optional)"
+              placeholder="bis"
+              value={form.servingsMax}
+              onChange={(event) => {
+                setEstimated(false);
+                update({ servingsMax: event.target.value });
+              }}
+              className="w-24"
+            />
+          </div>
           {estimated && (
             <p className="mt-1 text-xs text-ink-soft">
               Die Quelle nennt keine Portionszahl. Der Wert ist geschätzt.

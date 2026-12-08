@@ -1,5 +1,6 @@
 import { RecipeInput, type RecipeInput as RecipeInputType } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
+import { invalid } from "./errors";
 import { attachTags } from "./tags-lib";
 import { bumpSearchCache } from "./search-cache";
 import type { postgres } from "@rezeptor/db";
@@ -42,12 +43,16 @@ export async function createRecipe(
   input: RecipeInputType,
   imageKeys: string[] = [],
 ): Promise<string> {
+  const servingsMax = input.servingsMax ?? null;
+  if (servingsMax !== null && (servingsMax <= input.servings || servingsMax > 100)) {
+    throw invalid([{ path: "servingsMax", message: "Die obere Portionszahl muss über der unteren liegen." }]);
+  }
   const sql = db();
   const id = await sql.begin(async (tx) => {
     const rows = await tx<{ id: string }[]>`
-      insert into recipes (owner_id, title, description, servings, baking_temperature, baking_time,
+      insert into recipes (owner_id, title, description, servings, servings_max, baking_temperature, baking_time,
                            source_type, source_url, raw_text, transcript, original_lang, visibility)
-      values (${userId}, ${input.title}, ${input.description ?? null}, ${input.servings},
+      values (${userId}, ${input.title}, ${input.description ?? null}, ${input.servings}, ${servingsMax},
               ${bakingText(input.bakingTemperature)}, ${bakingText(input.bakingTime)},
               ${input.sourceType}, ${input.sourceUrl ?? null}, ${input.rawText ?? null},
               ${input.transcript ?? null}, ${input.originalLang ?? null}, ${input.visibility})

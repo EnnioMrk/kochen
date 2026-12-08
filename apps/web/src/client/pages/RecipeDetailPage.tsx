@@ -174,10 +174,10 @@ export function RecipeDetailPage() {
   });
 
   const fork = useMutation({
-    mutationFn: (value: number) =>
+    mutationFn: (target: { servings: number; servingsMax: number | null }) =>
       api<RecipeDetail>(`/api/recipes/${id}/fork`, {
         method: "POST",
-        body: { servings: value },
+        body: target,
       }),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
@@ -485,13 +485,14 @@ export function RecipeDetailPage() {
               <ServingsStepper
                 value={currentServings}
                 base={recipe.servings}
+                baseMax={recipe.servingsMax}
                 onChange={setServings}
               />
             </div>
             {currentServings !== recipe.servings && (
               <p className="mt-2 text-xs text-ink-soft">
                 Mengen für {servingsLabel(currentServings)}. Nur zur Anzeige – das
-                Rezept bleibt bei {recipe.servings} Portionen.
+                Rezept bleibt bei {servingsLabel(recipe.servings, recipe.servingsMax)}.
               </p>
             )}
             <IngredientRows
@@ -603,7 +604,7 @@ export function RecipeDetailPage() {
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex items-baseline justify-between gap-3">
                 <dt className="text-ink-soft">Portionen</dt>
-                <dd>{recipe.servings}</dd>
+                <dd>{servingsLabel(recipe.servings, recipe.servingsMax)}</dd>
               </div>
               {isOwner && (
                 <div className="flex items-baseline justify-between gap-3">
@@ -740,7 +741,13 @@ export function RecipeDetailPage() {
             </Button>
             <Button
               loading={fork.isPending}
-              onClick={() => fork.mutate(currentServings)}
+              onClick={() =>
+                fork.mutate({
+                  servings: currentServings,
+                  servingsMax:
+                    currentServings === recipe.servings ? recipe.servingsMax : null,
+                })
+              }
             >
               Variante erstellen
             </Button>
@@ -757,6 +764,7 @@ export function RecipeDetailPage() {
             <ServingsStepper
               value={currentServings}
               base={recipe.servings}
+              baseMax={recipe.servingsMax}
               onChange={setServings}
             />
           </div>

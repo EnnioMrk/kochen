@@ -180,7 +180,7 @@ export async function recipePreview(
   const steps = counts[0]?.steps ?? 0;
   const parts = [
     `Von ${row.owner.name}`,
-    `${row.servings} ${row.servings === 1 ? "Portion" : "Portionen"}`,
+    `${row.servings}${row.servingsMax ? `–${row.servingsMax}` : ""} ${row.servings === 1 ? "Portion" : "Portionen"}`,
   ];
   if (ingredients > 0) parts.push(`${ingredients} Zutaten`);
   if (row.bakingTime) parts.push(row.bakingTime);

@@ -13,6 +13,7 @@ type RecipeRow = {
   title: string;
   description: string | null;
   servings: number;
+  servingsMax: number | null;
   bakingTemperature: string | null;
   bakingTime: string | null;
   sourceUrl: string | null;
@@ -60,7 +61,7 @@ async function processExport(job: JobRow): Promise<void> {
 
   const sql = db();
   const recipeRows = await sql<RecipeRow[]>`
-    select r.id, r.title, r.description, r.servings,
+    select r.id, r.title, r.description, r.servings, r.servings_max as "servingsMax",
            r.baking_temperature as "bakingTemperature", r.baking_time as "bakingTime",
            r.source_url as "sourceUrl",
            coalesce(u.name, 'Unbekannt') as "ownerName"
@@ -205,7 +206,7 @@ function renderRecipeHtml(
   const bakingTemperature = recipe.bakingTemperature?.trim() ?? "";
   const bakingTime = recipe.bakingTime?.trim() ?? "";
   const metaParts = [
-    `Für ${recipe.servings} ${recipe.servings === 1 ? "Portion" : "Portionen"}`,
+    `Für ${recipe.servings}${recipe.servingsMax ? `–${recipe.servingsMax}` : ""} ${recipe.servings === 1 ? "Portion" : "Portionen"}`,
     bakingTemperature ? `Backtemperatur: ${escapeHtml(bakingTemperature)}` : "",
     bakingTime ? `Backzeit: ${escapeHtml(bakingTime)}` : "",
     `von ${escapeHtml(recipe.ownerName)}`,

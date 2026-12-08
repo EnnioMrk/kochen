@@ -38,8 +38,11 @@ export function durationLabel(seconds: number | null | undefined): string {
   return rest > 0 ? `${hours} Std. ${rest} Min.` : `${hours} Std.`;
 }
 
-export function servingsLabel(count: number): string {
-  return `${count} ${count === 1 ? "Portion" : "Portionen"}`;
+export function servingsLabel(count: number, max?: number | null): string {
+  const range = max !== undefined && max !== null && max > count;
+  const amount = range ? `${count}–${max}` : String(count);
+  const plural = range ? max !== 1 : count !== 1;
+  return `${amount} ${plural ? "Portionen" : "Portion"}`;
 }
 
 /** Remaining time as "m:ss" for cooking timers. */
