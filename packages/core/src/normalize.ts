@@ -199,6 +199,20 @@ export function looksGerman(text: string): boolean {
   return false;
 }
 
+/**
+ * A positive mark of another language: at least two foreign function words,
+ * and more of them than German ones. "Mehl, Zucker, Eier" and "Verrühren.
+ * Backen." carry no function word at all, so they are no evidence of a foreign
+ * language either. A caller that must decide takes this as "yes, foreign",
+ * never as the absence of German.
+ */
+export function looksForeign(text: string): boolean {
+  if (typeof text !== "string" || !text.trim()) return false;
+  const germanWords = (text.match(GERMAN_WORDS) ?? []).length;
+  const foreignWords = (text.match(FOREIGN_WORDS) ?? []).length;
+  return foreignWords >= 2 && foreignWords > germanWords;
+}
+
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -516,10 +530,14 @@ export function normalizeDraft(raw: RawDraft, options?: { visibility?: Visibilit
     ...ing.slice(0, 20).map((item) => item.name),
     ...steps.slice(0, 10).map((step) => step.text.slice(0, 200)),
   ].join("\n");
+  // "Not German" needs a reason: a declared non-German source, or a text that
+  // shows foreign words. An ingredient list without a function word is German
+  // as much as anything else, so it raises no warning.
+  const declaredForeign = language !== null && language !== "de";
   if (
     draftText.trim().length > 0 &&
     !looksGerman(draftText) &&
-    (language === null || language !== "de")
+    (declaredForeign || looksForeign(draftText))
   ) {
     warnings.push("uebersetzung_fehlt");
   }

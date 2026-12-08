@@ -18,7 +18,6 @@ import { accessFor } from "../src/visibility";
 import { diffLines } from "../src/diff";
 import {
   compileFilter,
-  escapeLike,
   FilterValidationError,
   ingredientKey,
   ingredientPattern,
@@ -294,6 +293,16 @@ describe("filter", () => {
     expect(params.some((value) => typeof value === "string" && value.includes("%nuss%"))).toBe(true);
   });
 
+  it("keeps a compound that only names the food out of the avoidance", () => {
+    // "Zuckerschoten" are pea pods, not sugar, and "Erdnussbutter" is not
+    // butter. The compound match stays for every other compound.
+    const { sql, params } = compileFilter({ ...base, ingredientsExclude: ["Zucker", "Butter"] }, ctx);
+    expect(sql).toContain("<> all(");
+    const arrays = params.filter((value): value is string[] => Array.isArray(value));
+    expect(arrays.some((list) => list.includes("zuckerschot"))).toBe(true);
+    expect(arrays.some((list) => list.includes("erdnussbutt"))).toBe(true);
+  });
+
   it("keeps an excluded tag out of the result", () => {
     const { sql } = compileFilter({ ...base, tagsNone: ["vegetarisch"] }, ctx);
     expect(sql).toContain("not exists (select 1 from recipe_tags");
@@ -301,10 +310,12 @@ describe("filter", () => {
   });
 
   it("looks in the title and description, never in the body text", () => {
-    const { sql } = compileFilter({ ...base, text: ["Ofen"] }, ctx);
-    expect(sql).toContain("r.title ilike");
-    expect(sql).toContain("r.description");
+    const { sql, params } = compileFilter({ ...base, text: ["Ofen"] }, ctx);
+    expect(sql).toContain("r.title ~*");
+    expect(sql).toContain("r.description ~*");
     expect(sql).not.toContain("raw_text");
+    // A whole word, not a substring: "Reis" must not find "Preis" or "Reise".
+    expect(params).toContain("(^|[^[:alnum:]])Ofen($|[^[:alnum:]])");
   });
 
   it("filters by measured minutes and by the last cook", () => {
@@ -329,7 +340,7 @@ describe("filter", () => {
       },
       { ...ctx, knownTags: ["vegetarisch", "pfirsiche"] },
     );
-    const block = sql.slice(sql.indexOf("(r.title ilike"));
+    const block = sql.slice(sql.indexOf("(r.title ~*"));
     expect(block).toContain(" or ");
     expect(block).toContain("recipe_ingredients");
     expect(sql).toContain("lower(t.slug) = lower(");
@@ -351,7 +362,7 @@ describe("filter", () => {
     );
     expect(sql).toContain("lower(t.slug) = lower(");
     expect(sql).toContain("not exists (select 1 from recipe_ingredients");
-    expect(sql).toMatch(/\(r\.title ilike .* or exists \(select 1 from recipe_ingredients/);
+    expect(sql).toMatch(/\(r\.title ~\* .* or exists \(select 1 from recipe_ingredients/);
   });
 
   it("refuses a tree that is too deep or names an unknown tag", () => {
@@ -435,9 +446,8 @@ describe("filter", () => {
   });
 
   it("treats a wildcard in a word as a letter", () => {
-    expect(escapeLike("50%")).toBe("50\\%");
     const { params } = compileFilter({ ...base, text: ["50%"] }, ctx);
-    expect(params).toContain("%50\\%%");
+    expect(params).toContain("(^|[^[:alnum:]])50%($|[^[:alnum:]])");
   });
 
   it("maps German person tokens", () => {
@@ -934,6 +944,24 @@ describe("import quality", () => {
       sourceLang: "en",
     });
     expect(german.warnings).not.toContain("uebersetzung_fehlt");
+  });
+
+  it("raises no translation warning without a mark of another language", () => {
+    // An ingredient list and short imperative steps carry no function word.
+    // That is no evidence of a foreign language.
+    const neutral = normalizeDraft({
+      title: "Kartoffelsuppe",
+      ingredients: ["1 kg Kartoffeln", "1 Bund Lauch"],
+      steps: ["Verrühren.", "Backen.", "Servieren."],
+    });
+    expect(neutral.warnings).not.toContain("uebersetzung_fehlt");
+
+    const english = normalizeDraft({
+      title: "Scones",
+      ingredients: ["200 g flour", "50 g butter"],
+      steps: ["Mix the flour and the butter, then bake."],
+    });
+    expect(english.warnings).toContain("uebersetzung_fehlt");
   });
 
   it("detects baking data only when the text states it", () => {

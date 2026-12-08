@@ -32,6 +32,22 @@ export type CompiledFilter = {
 };
 
 /**
+ * A compound that names a food without holding it. German compounds are
+ * head-final: "Zuckerschoten" are pea pods, not sugar, and "Erdnussbutter" is
+ * peanut butter, not butter. An avoidance scans compound names, so without
+ * this table a wish "ohne Zucker" hides a sugar-snap-pea recipe. The values are
+ * `ingredient_key` values of the whole compound.
+ */
+const COMPOUND_WITHOUT_THE_FOOD: Record<string, string[]> = {
+  zuck: ["zuckerschot", "zuckermai", "zuckererbs"],
+  butt: ["erdnussbutt", "mandelbutt", "nussbutt", "kakaobutt", "kokosbutt", "sheabutt"],
+  milch: [
+    "kokosmilch", "mandelmilch", "hafermilch", "sojamilch", "reismilch",
+    "cashewmilch", "hanfmilch", "dinkelmilch",
+  ],
+};
+
+/**
  * Compile the AI filter DSL to parameterized SQL. The model never writes SQL.
  * Unknown persons and tags are validation errors, not empty lists.
  */
@@ -71,7 +87,12 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     const key = ingredientKey(food);
     // A word of four letters or more may sit inside a compound noun
     // ("Zwiebel" in "Frühlingszwiebel") or wear a plural ending ("Nüsse").
-    if (compound && key.length >= 4) return `${foodKey("ri.name")} like ${p(`%${key}%`)}`;
+    if (compound && key.length >= 4) {
+      const like = `${foodKey("ri.name")} like ${p(`%${key}%`)}`;
+      const without = COMPOUND_WITHOUT_THE_FOOD[key];
+      // A compound that only names the food is no avoidance.
+      return without ? `(${like} and ${foodKey("ri.name")} <> all(${p(without)}::text[]))` : like;
+    }
     if (key.length >= 5) return `${foodKey("ri.name")} like ${p(`%${key}%`)}`;
     // A short word stays exact: "Ei" must not find "Eis".
     return `${foodKey("ri.name")} ~ ${p(ingredientPattern(key))}`;
@@ -83,9 +104,12 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   const ingredientExcludeCond = (food: string): string =>
     `not exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${foodMatch(food, true)})`;
   // Title and description only: the body of a long page must not match.
+  // The word stands alone between non-alphanumerics, so "Reis" finds neither
+  // "Preis" nor "Reise". A compound title ("Reispfanne") needs the ingredient
+  // leaf. The expression stays on the trigram indexes.
   const textCond = (word: string): string => {
-    const pattern = p(`%${escapeLike(word)}%`);
-    return `(r.title ilike ${pattern} or r.description ilike ${pattern})`;
+    const pattern = p(`(^|[^[:alnum:]])${escapeRegex(word)}($|[^[:alnum:]])`);
+    return `(r.title ~* ${pattern} or r.description ~* ${pattern})`;
   };
   const tagOverlap = (target: string): string =>
     `exists (select 1 from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(target)}::uuid)`;
@@ -443,12 +467,9 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** A wildcard in the wish is a letter, not a pattern. */
-export function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
-}
-
-/** Kept for the tests that compare a word with an ingredient line. */
+/**
+ * Kept for the tests that compare a word with an ingredient line.
+ */
 export function ingredientStem(word: string): string {
   return foldFood(word);
 }
