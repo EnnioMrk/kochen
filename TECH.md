@@ -464,10 +464,13 @@ unit tests, before any draft reaches the review:
   `servingsEstimated`, the review shows `geschätzt`, and the first edit clears
   the mark. There is no silent 4.
 - **One step, one action.** A step that holds two actions leaves as two steps,
-  so each part carries its own duration and its own oven setting. A sentence
-  end counts, and so does a strong join (`…, dann …`, `… und 20 Minuten …`).
-  A comma alone, an abbreviation dot (`35 Min.`) and a part shorter than eight
-  characters never split. A step that states its own duration keeps its words.
+  so each part carries its own duration and its own oven setting. The content
+  check reads the actions of every step and returns them word for word; a part
+  that does not stand in the step, or comes out of order, is dropped. A step
+  that states its own duration keeps its words. Without an answer the rule is
+  the floor: a sentence end and a strong join (`…, dann …`, `… und 20 Minuten
+  …`) cut; a comma alone, an abbreviation dot (`35 Min.`) and a part shorter
+  than eight characters never do.
 - **Order.** Ingredients keep the source order. The source order is the
   author's order, and a preparation block stays together. The review keeps a
   manual order after save.
@@ -486,11 +489,12 @@ unit tests, before any draft reaches the review:
   clock time are no timer.
 - **Content check.** One model call per import answers what a rule cannot:
   the yield of a dish that states none, the role of an ambiguous all-caps row,
-  and the scale of a bare `degrees` (a UK pizza page at `400` means Celsius, a
-  US cake at `350` means Fahrenheit). The answer only fills a gap or keeps a
-  row: a row the draft does not hold, a yield outside 1–100 and an unknown
-  scale are dropped, and a plain-words heading (`FOR THE SALAD`) can never
-  become an ingredient. A failed call changes nothing and costs no warning.
+  the scale of a bare `degrees` (a UK pizza page at `400` means Celsius, a
+  US cake at `350` means Fahrenheit), and the actions inside a step. The answer
+  only fills a gap or keeps a row: a row the draft does not hold, a yield
+  outside 1–100, an unknown scale and a step part that is not in its step are
+  dropped, and a plain-words heading (`FOR THE SALAD`) can never become an
+  ingredient. A failed call changes nothing and costs no warning.
   Its time lands in `reviewMs`.
 - **Text cleanup.** Entities and tags are decoded before the split:
   `&nbsp;`, `&amp;`, `&#039;`, `&#x27;` and `<span>` never reach a title, an

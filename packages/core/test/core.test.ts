@@ -1384,4 +1384,55 @@ describe("content check", () => {
     );
     expect(us.recipe.bakingTemperature).toBe("175 °C");
   });
+
+  it("takes the actions the review reads inside a step", () => {
+    // The commas alone are no boundary for the rule; the check reads three
+    // actions here and gives the bake its own step and time.
+    const result = normalizeDraft(
+      {
+        title: "T",
+        ingredients: ["500 g Fisch"],
+        steps: ["Fisch waschen, trocken tupfen, salzen und im Ofen 20 Minuten backen."],
+      },
+      {
+        review: {
+          servings: null,
+          ingredientRows: null,
+          ovenScale: null,
+          stepParts: [
+            {
+              index: 0,
+              parts: ["Fisch waschen", "trocken tupfen, salzen", "im Ofen 20 Minuten backen"],
+            },
+          ],
+        },
+      },
+    );
+    expect(result.recipe.steps.map((step) => step.text)).toEqual([
+      "Fisch waschen",
+      "trocken tupfen, salzen",
+      "im Ofen 20 Minuten backen",
+    ]);
+    expect(result.recipe.bakingTime).toBe("20 Min.");
+  });
+
+  it("keeps the words of a step the source timed", () => {
+    const result = normalizeDraft(
+      {
+        title: "T",
+        ingredients: ["500 g Fisch"],
+        steps: [{ text: "Fisch 5 Minuten anbraten, dann backen.", durationS: 300 }],
+      },
+      {
+        review: {
+          servings: null,
+          ingredientRows: null,
+          ovenScale: null,
+          stepParts: [{ index: 0, parts: ["Fisch 5 Minuten anbraten", "backen."] }],
+        },
+      },
+    );
+    expect(result.recipe.steps).toHaveLength(1);
+    expect(result.recipe.steps[0]?.durationS).toBe(300);
+  });
 });

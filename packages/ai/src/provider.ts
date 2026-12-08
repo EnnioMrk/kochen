@@ -66,11 +66,15 @@ export type ReviewInput = {
   suspects: string[];
 };
 
-/** The three answers a rule cannot give. */
+/** The three answers a rule cannot give, plus the actions inside a step. */
+export type StepParts = { index: number; parts: string[] };
+
 export type ReviewResult = {
   servings: number | null;
   ingredientRows: string[] | null;
   ovenScale: "C" | "F" | null;
+  /** Per step that holds two actions: its actions, in order, word for word. */
+  stepParts: StepParts[];
 };
 
 /** One suggested tag: its genus and how well it fits the recipe, from 0 to 1. */
@@ -158,16 +162,19 @@ export function dataFence(text: string): string {
 }
 
 /**
- * The content check: three questions that a rule guesses wrong.
+ * The content check: four questions that a rule guesses wrong.
  * "servings" rejects a pan size, a weight and a time. "ingredientRows" names
  * only foods, so a group heading stays out. "ovenScale" reads a bare
  * "degrees" with the region and the dish, so a UK pizza page keeps 400.
+ * "stepParts" reads the actions inside a step, so each action keeps its own
+ * time and oven setting.
  */
 export const REVIEW_PROMPT = `Du prüfst ein Rezept, das schon als JSON vorliegt. Antworte nur mit JSON.
 1. servings: Wie viele Portionen ergibt das ganze Rezept? Eine Form, ein Blech, ein Gewicht, eine Größe oder eine Zeit ist keine Portionszahl. Schätze nur, wenn die Zutatenmenge die Zahl trägt (eine 26-cm-Springform: etwa 12 Stück). Sonst null.
 2. ingredientRows: Nenne genau die Zeilen aus "Unklare Zeilen", die Lebensmittel sind, im Wortlaut der Liste. Eine Zeile, die eine Gruppe benennt, gehört nicht dazu. Benenne keine Zeile um und erfinde keine.
 3. ovenScale: Nennt die Quelle eine Zahl mit "degrees"/"Grad" ohne Skala? Dann "F" für eine US-amerikanische oder kanadische Quelle, °F oder gas mark, sonst "C". Ohne solche Angabe null.
-Schema: {"servings": number|null, "ingredientRows": string[]|null, "ovenScale": "C"|"F"|null}`;
+4. stepParts: Zerlege jeden Schritt, der zwei Handlungen enthält, in seine Handlungen. Nimm die Wörter wörtlich aus dem Schritt: formuliere nicht um, fasse nicht zusammen, stelle nicht um, erfinde nichts. Eine Handlung mit weniger als drei Wörtern bleibt bei der nächsten. Nenne nur Schritte, die wirklich zwei oder mehr Handlungen haben: erst anbraten, dann backen; erst schmelzen, dann den Ofen vorheizen; erst kneten, dann gehen lassen. Ein Schritt mit einer Handlung bleibt weg. "index" ist die Nummer des Schritts aus der Liste.
+Schema: {"servings": number|null, "ingredientRows": string[]|null, "ovenScale": "C"|"F"|null, "stepParts": [{"index": number, "parts": string[]}]|null}`;
 
 /** The draft as plain text for the review call. */
 export function reviewContent(input: ReviewInput): string {
@@ -191,7 +198,8 @@ export function reviewContent(input: ReviewInput): string {
 /**
  * Keep only answers that the draft can carry. A row the draft does not hold,
  * a yield outside a real range and an unknown scale are dropped, so a bad
- * answer leaves the rules in charge.
+ * answer leaves the rules in charge. A step split is kept only when every part
+ * stands in the step, in order: the model may split a step, never rewrite it.
  */
 export function reviewedDraft(input: ReviewInput, raw: unknown): ReviewResult {
   const answer = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -208,7 +216,54 @@ export function reviewedDraft(input: ReviewInput, raw: unknown): ReviewResult {
   const ingredientRows = matched.length > 0 ? [...new Set(matched)] : null;
   const scale = typeof answer.ovenScale === "string" ? answer.ovenScale.trim().toLowerCase() : "";
   const ovenScale = scale.startsWith("c") ? "C" : scale.startsWith("f") ? "F" : null;
-  return { servings, ingredientRows, ovenScale };
+  return { servings, ingredientRows, ovenScale, stepParts: reviewedSteps(input, answer.stepParts) };
+}
+
+/** A part as it must sit in the step: no case, no outer punctuation. */
+function partKey(value: string): string {
+  return value
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .replace(/^[\s,;.!?–—-]+/, "")
+    .replace(/[\s,;.!?–—-]+$/, "");
+}
+
+/**
+ * The step splits of the answer. A split survives only when it names a step of
+ * the draft, holds two to six parts, and every part appears in the step in
+ * order. Anything else is dropped, so a rewrite never reaches the recipe.
+ */
+function reviewedSteps(input: ReviewInput, raw: unknown): StepParts[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StepParts[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const index = Number(item.index);
+    if (!Number.isInteger(index) || index < 0 || index >= input.steps.length) continue;
+    if (out.some((seen) => seen.index === index)) continue;
+    const listed = Array.isArray(item.parts)
+      ? item.parts.filter((part): part is string => typeof part === "string")
+      : [];
+    if (listed.length < 2 || listed.length > 6) continue;
+    const cleaned = listed.map((part) => partKey(part));
+    if (cleaned.some((part) => part.length === 0)) continue;
+    const original = partKey(input.steps[index] ?? "");
+    let at = -1;
+    let inOrder = true;
+    for (const part of cleaned) {
+      const found = original.indexOf(part, at + 1);
+      if (found < 0) {
+        inOrder = false;
+        break;
+      }
+      at = found;
+    }
+    if (!inOrder) continue;
+    out.push({ index, parts: listed.map((part) => part.replace(/\s+/g, " ").trim()) });
+  }
+  return out.sort((a, b) => a.index - b.index);
 }
 
 const SHAPE_JSON = `{

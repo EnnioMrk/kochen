@@ -541,14 +541,20 @@ export function normalizeDraft(
   });
   if (rawIngredients.length > MAX_INGREDIENTS) warnings.push("zu_viele_zutaten");
 
-  // One step carries one action. A step that sears and then bakes holds two
-  // durations and two settings, so it leaves as two steps.
+  // One step carries one action. The content check reads the actions of a step;
+  // the rule (sentence end, strong join) is the floor when no answer came.
   const rawSteps = asArray(raw.steps);
   const steps: RecipeStep[] = [];
-  rawSteps.slice(0, MAX_STEPS).forEach((entry) => {
+  const reviewedParts = new Map((review?.stepParts ?? []).map((entry) => [entry.index, entry.parts]));
+  rawSteps.slice(0, MAX_STEPS).forEach((entry, entryIndex) => {
     const item = normalizeStep(entry, steps.length, bareScale);
     if (!item) return;
-    const parts = hasStatedDuration(entry) ? [item.text] : splitStepText(item.text);
+    const fromReview = reviewedParts.get(entryIndex);
+    const parts = hasStatedDuration(entry)
+      ? [item.text]
+      : fromReview && fromReview.length > 1
+        ? fromReview
+        : splitStepText(item.text);
     for (const part of parts) {
       if (steps.length >= MAX_STEPS) return;
       steps.push({

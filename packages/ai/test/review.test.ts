@@ -35,3 +35,39 @@ describe("reviewed draft", () => {
     expect(reviewedDraft(input, {}).ovenScale).toBeNull();
   });
 });
+
+const stepInput: ReviewInput = {
+  ...input,
+  steps: ["Fisch 5 Minuten anbraten, dann im Ofen 20 Minuten backen."],
+};
+
+describe("reviewed step split", () => {
+  const parts = ["Fisch 5 Minuten anbraten", "im Ofen 20 Minuten backen"];
+
+  it("keeps a split whose parts stand in the step", () => {
+    expect(reviewedDraft(stepInput, { stepParts: [{ index: 0, parts }] }).stepParts).toEqual([
+      { index: 0, parts },
+    ]);
+  });
+
+  it("drops a split that rewrites the step", () => {
+    const answer = { stepParts: [{ index: 0, parts: ["Den Fisch anbraten", "im Ofen backen"] }] };
+    expect(reviewedDraft(stepInput, answer).stepParts).toEqual([]);
+  });
+
+  it("drops a split of a step outside the draft", () => {
+    const answer = { stepParts: [{ index: 3, parts }] };
+    expect(reviewedDraft(stepInput, answer).stepParts).toEqual([]);
+  });
+
+  it("drops a split out of order", () => {
+    const answer = { stepParts: [{ index: 0, parts: [...parts].reverse() }] };
+    expect(reviewedDraft(stepInput, answer).stepParts).toEqual([]);
+  });
+
+  it("drops a single part, a duplicate index and a bad shape", () => {
+    expect(reviewedDraft(stepInput, { stepParts: [{ index: 0, parts: [parts[0]] }] }).stepParts).toEqual([]);
+    expect(reviewedDraft(stepInput, { stepParts: [{ index: "x", parts }] }).stepParts).toEqual([]);
+    expect(reviewedDraft(stepInput, { stepParts: "keine" }).stepParts).toEqual([]);
+  });
+});

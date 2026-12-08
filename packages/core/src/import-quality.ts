@@ -42,6 +42,8 @@ export type DraftReview = {
   ingredientRows: string[] | null;
   /** How a bare "degrees" without a scale reads in this source. */
   ovenScale: "C" | "F" | null;
+  /** Steps that hold two actions, as the content check read them. */
+  stepParts?: Array<{ index: number; parts: string[] }> | null;
 };
 
 /* ------------------------------------------------- steps split into actions */
