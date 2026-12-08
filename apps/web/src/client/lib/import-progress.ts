@@ -108,7 +108,9 @@ const SOURCE_STEP_MS: Partial<Record<ImportSource, Record<string, number>>> = {
     extract: 15000,
   },
   website: {
-    fetch: 2400,
+    // Median page load of the 50 eval sites (468.5 ms, rounded), measured
+    // per URL and saved in test/fixtures/import-eval/meta.json.
+    fetch: 469,
     read: 700,
     extract: 11000,
     save: 400,
