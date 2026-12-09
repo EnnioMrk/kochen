@@ -209,11 +209,12 @@ export function isIngredientSectionHeader(name: string): boolean {
   if (/^(?:ca\.?\s*)?[\d½¼¾⅓⅔⅛]/.test(text)) return false;
   // A list written in capitals is still a list: only a whole heading row is
   // a heading. "SALT", "OLIVE OIL" and "SOY SAUCE" are ingredients.
-  return (
-    /^[A-ZÄÖÜß0-9 &/,'’\-]+$/.test(text) &&
-    /[A-ZÄÖÜ]{2}/.test(text) &&
-    GROUP_HEADING.test(text)
-  );
+  return isAllCapsRow(text) && GROUP_HEADING.test(text);
+}
+
+/** True when every letter stands in capitals: "SALT", "OLIVE OIL". */
+export function isAllCapsRow(name: string): boolean {
+  return /^[A-ZÄÖÜß0-9 &/,'’\-]+$/.test(name) && /[A-ZÄÖÜ]{2}/.test(name);
 }
 
 /**
@@ -470,6 +471,18 @@ const BAKING_CONTEXT = /(?<![\p{L}\p{N}])(?:backe|backen|backst|backt|bag|bage|b
 /** A time is a bake time only next to the oven, never next to a pan. */
 const OVEN_CONTEXT = /(?<!dutch\s)(?<![\p{L}\p{N}])(?:\bbacke|\bbacken|\bbackst|\bbackt|\bbag\b|\bbage\b|\bbagt\b|\bbake|\bbakes|\bbaked|\bbaking\b(?!\s*(?:tray|sheet|paper|parchment|rack|tin|dish|beans|mat))|gebacken|vorheiz|(?:back)?ofen\b|\boven\b|ugn|ovn|ofn|\bpreheat\b|\bbroiler\b|\bfour\b|enfourn|pr[ée]chauff|\bhorno\b|horne|precalent|\bforno\b|inforna|preriscald|piekarnik|\bpiec\b|\bpiecz\b|fornuis|voorverwarm|\bbaka\b|gr[äa]dda|\buuni\b|\bpe[čc]\b|φούρν|ψήσ|nư[ớo]ng|lò)/iu;
 
+/**
+ * A core temperature tells doneness ("bis 65 °C Kerntemperatur"), not an oven
+ * setting. The mention sits in the same sentence as the oven verb, so the
+ * window check alone accepts it; this word keeps it out.
+ */
+const CORE_TEMPERATURE =
+  /kerntemperatur|kerntemp\b|innentemperatur|core\s+temperature|internal\s+temperature|temperatura\s+interna|temperatura\s+al\s+cuore|temperatur\s+im\s+kern|à\s*cœur|al\s+cuore/iu;
+
+/** A preheat word says how long the oven warms, not how long the food bakes. */
+const PREHEAT_WORD =
+  /^(?:vorheiz|preheat|pr[ée]chauff|precalent|preriscald|voorverwarm|pré-aque)\p{L}*$/iu;
+
 const HEAT_MODES: Array<[RegExp, string]> = [
   [/ober[\s\-/]*unter[\s\-]*hitze/i, "Ober-/Unterhitze"],
   [/hei(?:ß|ss)luft/i, "Heißluft"],
@@ -508,17 +521,41 @@ function contextNear(text: string, start: number, end: number, radius = 120): st
  * beside a later "20 Minuten backen" sits farther away and loses.
  */
 function nearestDistance(pattern: RegExp, text: string, start: number, end: number): number {
+  return nearestContext(pattern, text, start, end).distance;
+}
+
+/** The nearest match of `pattern`, with the word itself. */
+function nearestContext(
+  pattern: RegExp,
+  text: string,
+  start: number,
+  end: number,
+): { distance: number; word: string } {
   const scan = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
-  let best = Number.POSITIVE_INFINITY;
+  let best: { distance: number; word: string; after: boolean } = {
+    distance: Number.POSITIVE_INFINITY,
+    word: "",
+    after: false,
+  };
   let match: RegExpExecArray | null;
   while ((match = scan.exec(text)) !== null) {
     const from = match.index;
     const to = match.index + match[0].length;
     const distance = to <= start ? start - to : from >= end ? from - end : 0;
-    if (distance < best) best = distance;
+    const after = from >= end;
+    // A tie goes to the word after the span: "10 Minuten vorheizen" is bound
+    // by "vorheizen", not by the "Ofen" in front of the number.
+    if (distance < best.distance || (distance === best.distance && after && !best.after)) {
+      best = { distance, word: match[0], after };
+    }
     if (match[0].length === 0) scan.lastIndex += 1;
   }
   return best;
+}
+
+/** True when the closest oven word only names the preheat. */
+function isPreheatSpan(text: string, start: number, end: number): boolean {
+  return PREHEAT_WORD.test(nearestContext(OVEN_CONTEXT, text, start, end).word);
 }
 
 /** Round a Celsius value to the nearest multiple of 5. */
@@ -638,10 +675,12 @@ function findBakingTemperature(text: string, bareScale?: "C" | "F" | null): stri
     ).degrees;
     // A pizza oven runs hotter than a cake: 500 °C is the top of a real range.
     if (degrees < 50 || degrees > 500) continue;
-    if (!BAKING_CONTEXT.test(contextNear(text, match.index, match.index + match[0].length))) continue;
-    const mode = heatModeNear(text, match.index, match.index + match[0].length);
+    const span = { start: match.index, end: match.index + match[0].length };
+    if (!BAKING_CONTEXT.test(contextNear(text, span.start, span.end))) continue;
+    if (CORE_TEMPERATURE.test(contextNear(text, span.start, span.end, 40))) continue;
+    const mode = heatModeNear(text, span.start, span.end);
     const value = `${degrees} °C${mode ? ` ${mode}` : ""}`.slice(0, 80);
-    const distance = nearestDistance(BAKING_CONTEXT, text, match.index, match.index + match[0].length);
+    const distance = nearestDistance(BAKING_CONTEXT, text, span.start, span.end);
     candidates.push({ distance, value });
   }
   if (candidates.length === 0) return null;
@@ -651,20 +690,25 @@ function findBakingTemperature(text: string, bareScale?: "C" | "F" | null): stri
   return (candidates[0] as { value: string }).value;
 }
 
-function findBakingTime(text: string): string | null {
-  const candidates: Array<{ distance: number; value: string }> = [];
+type TimeReading = { value: string; preheat: boolean };
+
+function findBakingTime(text: string): TimeReading | null {
+  const candidates: Array<{ distance: number; preheat: boolean; value: string }> = [];
   HOURS_PATTERN.lastIndex = 0;
   let hour: RegExpExecArray | null;
   while ((hour = HOURS_PATTERN.exec(text)) !== null) {
     const value = Number(hour[1]);
     if (!Number.isFinite(value) || value <= 0 || value > 24) continue;
-    const sentence = sentenceAround(text, hour.index, hour.index + hour[0].length);
+    const start = hour.index;
+    const end = hour.index + hour[0].length;
+    const sentence = sentenceAround(text, start, end);
     if (!OVEN_CONTEXT.test(sentence)) continue;
     const lower = value * 60;
     const upper = hour[2] ? Number(hour[2]) * 60 : null;
     const shown = upper && Number.isFinite(upper) && upper > lower ? `${lower}–${upper} Min.` : `${lower} Min.`;
     candidates.push({
-      distance: nearestDistance(OVEN_CONTEXT, text, hour.index, hour.index + hour[0].length),
+      distance: nearestDistance(OVEN_CONTEXT, text, start, end),
+      preheat: isPreheatSpan(text, start, end),
       value: shown.slice(0, 80),
     });
   }
@@ -673,22 +717,28 @@ function findBakingTime(text: string): string | null {
   while ((match = MINUTES_PATTERN.exec(text)) !== null) {
     const lower = Number(match[1]);
     if (!Number.isFinite(lower) || lower <= 0 || lower > 300) continue;
+    const start = match.index;
+    const end = match.index + match[0].length;
     // The oven word must stand in the same sentence: "5 minutes in the pan"
     // near a later "bake" is a sear, not a bake time.
-    const sentence = sentenceAround(text, match.index, match.index + match[0].length);
+    const sentence = sentenceAround(text, start, end);
     if (!OVEN_CONTEXT.test(sentence)) continue;
     const upper = match[2] ? Number(match[2]) : null;
     const shown = upper && Number.isFinite(upper) && upper > lower ? `${lower}–${upper} Min.` : `${lower} Min.`;
     candidates.push({
-      distance: nearestDistance(OVEN_CONTEXT, text, match.index, match.index + match[0].length),
+      distance: nearestDistance(OVEN_CONTEXT, text, start, end),
+      preheat: isPreheatSpan(text, start, end),
       value: shown.slice(0, 80),
     });
   }
   if (candidates.length === 0) return null;
-  // The time closest to the oven word is the bake time; a marinade or a sear
-  // in the same sentence sits farther away and loses.
-  candidates.sort((a, b) => a.distance - b.distance);
-  return (candidates[0] as { value: string }).value;
+  // A time next to the bake verb beats a time next to the preheat verb
+  // ("10 Minuten vorheizen, dann 20 Minuten backen"). Inside one class, the
+  // time closest to the oven word wins; a marinade or a sear in the same
+  // sentence sits farther away and loses.
+  candidates.sort((a, b) => Number(a.preheat) - Number(b.preheat) || a.distance - b.distance);
+  const best = candidates[0] as { value: string; preheat: boolean };
+  return { value: best.value, preheat: best.preheat };
 }
 
 /**
@@ -718,13 +768,23 @@ export function detectBakingWithScale(
   bakingTime: string | null;
 } {
   let bakingTemperature: string | null = null;
-  let bakingTime: string | null = null;
+  // Steps split into actions, so the preheat stands in one text and the bake
+  // in the next. A bake time in any text beats a preheat time in an earlier
+  // one; the first preheat time is the fallback.
+  let bakeTime: string | null = null;
+  let preheatTime: string | null = null;
   for (const raw of texts) {
     if (typeof raw !== "string" || !raw.trim()) continue;
     const text = raw.replace(/\s+/g, " ");
     if (!bakingTemperature) bakingTemperature = findBakingTemperature(text, bareScale);
-    if (!bakingTime) bakingTime = findBakingTime(text);
-    if (bakingTemperature && bakingTime) break;
+    if (!bakeTime) {
+      const reading = findBakingTime(text);
+      if (reading?.preheat) {
+        if (!preheatTime) preheatTime = reading.value;
+      } else if (reading) {
+        bakeTime = reading.value;
+      }
+    }
   }
-  return { bakingTemperature, bakingTime };
+  return { bakingTemperature, bakingTime: bakeTime ?? preheatTime };
 }

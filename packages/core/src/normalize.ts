@@ -13,6 +13,7 @@ import {
   detectBakingWithScale,
   durationFromStepText,
   estimateServings,
+  isAllCapsRow,
   isIngredientSectionHeader,
   isStrongIngredientHeading,
   splitStepText,
@@ -267,6 +268,15 @@ export function cupMlFor(sourceLang: unknown): number | undefined {
 }
 
 /** One row as the review names it: no case, no double space. */
+/** The row text an entry carries, string or object. */
+function rawRowName(raw: unknown): string | null {
+  if (typeof raw === "string") return raw.trim() || null;
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const name = item.name ?? item.ingredient ?? item.item;
+  return typeof name === "string" && name.trim() ? name : null;
+}
+
 function rowKey(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -529,12 +539,28 @@ export function normalizeDraft(
   // A row the rule calls a heading stays a heading unless the review read it
   // as food. A plain-words heading ("FOR THE SALAD") is certain and stays one;
   // the review never drops a row, so a wrong answer cannot lose an ingredient.
-  const reviewedRows = new Set((review?.ingredientRows ?? []).map(rowKey));
-  const isHeading = (name: string): boolean =>
-    isIngredientSectionHeader(name) &&
-    !(reviewedRows.has(rowKey(name)) && !isStrongIngredientHeading(name));
-
+  // A weak heading is a row of capitals that names a group ("TEIG"). That
+  // reading holds only when the list itself writes its items in capitals: in a
+  // mixed list ("500 g Spaghetti", "SAUCE", "50 g Parmesan") an all-caps row is
+  // more likely a bought item, and a lost ingredient is worse than a kept row.
   const rawIngredients = asArray(raw.ingredients);
+  const rowNames = rawIngredients.map(rawRowName).filter((name): name is string => !!name);
+  const capsListStyle = rowNames.length > 0 && rowNames.every((name) => isAllCapsRow(name.trim().replace(/\s+/g, " ")));
+  const weakHeadingRows = rowNames.filter((name) => {
+    const text = name.trim().replace(/\s+/g, " ");
+    return isIngredientSectionHeader(text) && !isStrongIngredientHeading(text);
+  }).length;
+  // A list that names several groups uses headings; so does a list in capitals.
+  // One caps group noun in a mixed list ("500 g Spaghetti", "SAUCE") stays a
+  // bought item, because a lost ingredient is worse than a kept row.
+  const listUsesHeadings = capsListStyle || weakHeadingRows >= 2;
+
+  const reviewedRows = new Set((review?.ingredientRows ?? []).map(rowKey));
+  const isHeading = (name: string): boolean => {
+    if (isStrongIngredientHeading(name)) return true;
+    if (!listUsesHeadings) return false;
+    return isIngredientSectionHeader(name) && !reviewedRows.has(rowKey(name));
+  };
   const ingredients: Ingredient[] = [];
   rawIngredients.slice(0, MAX_INGREDIENTS).forEach((entry) => {
     const item = normalizeIngredient(entry, ingredients.length, lineOptions, isHeading);
