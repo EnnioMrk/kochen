@@ -1386,13 +1386,13 @@ describe("content check", () => {
   });
 
   it("takes the actions the review reads inside a step", () => {
-    // The commas alone are no boundary for the rule; the check reads three
+    // The rule has no cut for "und anschließend"; the check reads two timed
     // actions here and gives the bake its own step and time.
     const result = normalizeDraft(
       {
         title: "T",
         ingredients: ["500 g Fisch"],
-        steps: ["Fisch waschen, trocken tupfen, salzen und im Ofen 20 Minuten backen."],
+        steps: ["Den Fisch 5 Minuten anbraten und anschließend im Ofen 20 Minuten backen."],
       },
       {
         review: {
@@ -1402,17 +1402,40 @@ describe("content check", () => {
           stepParts: [
             {
               index: 0,
-              parts: ["Fisch waschen", "trocken tupfen, salzen", "im Ofen 20 Minuten backen"],
+              parts: ["Den Fisch 5 Minuten anbraten", "im Ofen 20 Minuten backen."],
             },
           ],
         },
       },
     );
     expect(result.recipe.steps.map((step) => step.text)).toEqual([
-      "Fisch waschen",
-      "trocken tupfen, salzen",
-      "im Ofen 20 Minuten backen",
+      "Den Fisch 5 Minuten anbraten",
+      "im Ofen 20 Minuten backen.",
     ]);
+    expect(result.recipe.bakingTime).toBe("20 Min.");
+  });
+
+  it("keeps preparation with the action it serves", () => {
+    // Washing, drying and salting name no time and no temperature: the step
+    // stays one, even when the check offers three parts.
+    const steps = ["Fisch waschen, trocken tupfen, salzen und im Ofen 20 Minuten backen."];
+    const result = normalizeDraft(
+      { title: "T", ingredients: ["500 g Fisch"], steps },
+      {
+        review: {
+          servings: null,
+          ingredientRows: null,
+          ovenScale: null,
+          stepParts: [
+            {
+              index: 0,
+              parts: ["Fisch waschen", "trocken tupfen, salzen", "im Ofen 20 Minuten backen."],
+            },
+          ],
+        },
+      },
+    );
+    expect(result.recipe.steps.map((step) => step.text)).toEqual(steps);
     expect(result.recipe.bakingTime).toBe("20 Min.");
   });
 

@@ -16,6 +16,7 @@ import {
   isIngredientSectionHeader,
   isStrongIngredientHeading,
   splitStepText,
+  statesTimeOrTemperature,
   type DraftReview,
 } from "./import-quality";
 import { decodeEntities, parseIngredientLine, roundConverted, unitAliasReading, unitOfAlias, type IngredientLineOptions } from "./ingredient-line";
@@ -541,8 +542,10 @@ export function normalizeDraft(
   });
   if (rawIngredients.length > MAX_INGREDIENTS) warnings.push("zu_viele_zutaten");
 
-  // One step carries one action. The content check reads the actions of a step;
-  // the rule (sentence end, strong join) is the floor when no answer came.
+  // One step carries one action. A step splits only when two of its actions
+  // each carry their own time or temperature; preparation (wash, dry, salt)
+  // stays with the action it serves. The content check reads the actions; the
+  // rule (sentence end, strong join) is the floor when no answer came.
   const rawSteps = asArray(raw.steps);
   const steps: RecipeStep[] = [];
   const reviewedParts = new Map((review?.stepParts ?? []).map((entry) => [entry.index, entry.parts]));
@@ -550,11 +553,11 @@ export function normalizeDraft(
     const item = normalizeStep(entry, steps.length, bareScale);
     if (!item) return;
     const fromReview = reviewedParts.get(entryIndex);
-    const parts = hasStatedDuration(entry)
-      ? [item.text]
-      : fromReview && fromReview.length > 1
-        ? fromReview
-        : splitStepText(item.text);
+    const split = fromReview && fromReview.length > 1 ? fromReview : splitStepText(item.text);
+    // A step that states its own duration keeps its words, and a split needs
+    // two actions with a setting of their own.
+    const splitHoldsSettings = split.length > 1 && split.filter(statesTimeOrTemperature).length >= 2;
+    const parts = hasStatedDuration(entry) || !splitHoldsSettings ? [item.text] : split;
     for (const part of parts) {
       if (steps.length >= MAX_STEPS) return;
       steps.push({

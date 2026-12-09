@@ -463,14 +463,18 @@ unit tests, before any draft reaches the review:
   `clamp(round((ingredients + 2 * steps) / 4), 1, 12)`. The draft carries
   `servingsEstimated`, the review shows `geschätzt`, and the first edit clears
   the mark. There is no silent 4.
-- **One step, one action.** A step that holds two actions leaves as two steps,
-  so each part carries its own duration and its own oven setting. The content
-  check reads the actions of every step and returns them word for word; a part
-  that does not stand in the step, or comes out of order, is dropped. A step
-  that states its own duration keeps its words. Without an answer the rule is
-  the floor: a sentence end and a strong join (`…, dann …`, `… und 20 Minuten
-  …`) cut; a comma alone, an abbreviation dot (`35 Min.`) and a part shorter
-  than eight characters never do.
+- **One step, one action.** A step splits only when two of its actions each
+  carry their own time or their own temperature: "5 Minuten anbraten, dann 20
+  Minuten backen" and "bei 50 °C schmelzen, den Ofen auf 180 °C vorheizen"
+  split, while "Fisch waschen, tupfen, salzen und 20 Minuten backen" stays one
+  step, because preparation names no setting of its own and belongs to the
+  action it serves. Each part then carries its own duration and oven setting.
+  The content check reads the actions of every step and returns them word for
+  word; a part that does not stand in the step, or comes out of order, is
+  dropped. A step that states its own duration keeps its words. Without an
+  answer the rule is the floor: a sentence end and a strong join (`…, dann …`,
+  `… und 20 Minuten …`) cut; a comma alone, an abbreviation dot (`35 Min.`) and
+  a part shorter than eight characters never do.
 - **Order.** Ingredients keep the source order. The source order is the
   author's order, and a preparation block stays together. The review keeps a
   manual order after save.

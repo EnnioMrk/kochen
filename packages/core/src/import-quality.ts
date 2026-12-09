@@ -65,6 +65,21 @@ const ABBREVIATION_END =
 const MIN_STEP_PART = 8;
 
 /**
+ * True when the text states a time or a temperature of its own. A step splits
+ * only when two of its actions each carry one: "Fisch waschen, tupfen, salzen
+ * und 20 Minuten backen" is one step, "5 Minuten anbraten, dann 20 Minuten
+ * backen" is two.
+ */
+export function statesTimeOrTemperature(text: string): boolean {
+  if (typeof text !== "string" || !text.trim()) return false;
+  if (durationFromStepText(text) !== null) return true;
+  TEMPERATURE_PATTERN.lastIndex = 0;
+  const found = TEMPERATURE_PATTERN.test(text);
+  TEMPERATURE_PATTERN.lastIndex = 0;
+  return found;
+}
+
+/**
  * Cut one step into its actions. The parts keep the words and the order, so
  * each part can carry its own duration and its own baking setting. A step that
  * names no second action stays whole.
