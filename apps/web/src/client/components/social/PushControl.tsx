@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { BellRing, Smartphone } from "lucide-react";
 import { api } from "../../lib/api";
+import { useMe } from "../../lib/session";
 import { Button, Card, Spinner, useToast } from "../ui";
-
-type PushKey = { publicKey: string; enabled: boolean };
 
 function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
@@ -18,6 +16,8 @@ function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
 
 export function PushControl({ compact = false }: { compact?: boolean }) {
   const toast = useToast();
+  const me = useMe();
+  const push = me.data?.push;
   const [supported] = useState(
     () =>
       typeof window !== "undefined" &&
@@ -29,13 +29,6 @@ export function PushControl({ compact = false }: { compact?: boolean }) {
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const keyQuery = useQuery({
-    queryKey: ["push-key"],
-    queryFn: () => api<PushKey>("/api/push/key"),
-    staleTime: 10 * 60_000,
-    retry: false,
-  });
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +54,7 @@ export function PushControl({ compact = false }: { compact?: boolean }) {
 
   const enable = async () => {
     setError(null);
-    const publicKey = keyQuery.data?.publicKey;
+    const publicKey = push?.publicKey;
     if (!supported) {
       setError("Dieser Browser unterstützt keine Push-Nachrichten.");
       return;
@@ -144,11 +137,11 @@ export function PushControl({ compact = false }: { compact?: boolean }) {
 
       {!supported ? (
         <p className="text-sm text-ink-soft">Dieser Browser unterstützt keine Push-Nachrichten.</p>
-      ) : keyQuery.isPending ? (
+      ) : !me.data ? (
         <p className="text-sm text-ink-soft">Push wird geladen …</p>
-      ) : keyQuery.isError ? (
+      ) : me.isError ? (
         <p className="text-sm text-danger">Der Push-Schlüssel konnte nicht geladen werden.</p>
-      ) : !keyQuery.data?.enabled ? (
+      ) : !push?.enabled ? (
         <p className="text-sm text-ink-soft">Push ist auf diesem Server nicht eingerichtet.</p>
       ) : subscribed ? (
         <div className="flex flex-wrap items-center gap-2">

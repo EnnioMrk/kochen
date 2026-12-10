@@ -152,6 +152,7 @@ export function toStep(row: StepRow): RecipeStep {
 export function toImage(row: {
   id: string;
   url: string;
+  thumbUrl?: string;
   width: number | null;
   height: number | null;
   kind: string;
@@ -160,6 +161,7 @@ export function toImage(row: {
   return {
     id: row.id,
     url: row.url,
+    thumbUrl: row.thumbUrl,
     width: row.width,
     height: row.height,
     kind: (row.kind as RecipeImage["kind"]) ?? "cover",

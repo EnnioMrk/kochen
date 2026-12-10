@@ -1,12 +1,10 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
-  DEFAULT_LIMITS,
   ImportEstimate,
   ImportInput,
   ImportStep,
   ImportTimings,
-  Limits,
   PresignInput,
   RecipeInput,
   type ImportStepStatus,
@@ -15,6 +13,7 @@ import { db } from "@rezeptor/db";
 import { importSource } from "@rezeptor/core";
 import { requireUser } from "../auth";
 import { forbidden, invalid, limitExceeded, notFound, ok } from "../errors";
+import { currentLimits } from "../limits";
 import { presignPut, mediaKey, signedGet, deleteObject } from "../media";
 import { createRecipe } from "../recipe-write";
 import { requireVisible } from "../repo";
@@ -27,13 +26,6 @@ export const imports = new Hono<AppEnv>();
 imports.use("*", requireUser);
 
 const MB = 1024 * 1024;
-
-export async function currentLimits(): Promise<Limits> {
-  const sql = db();
-  const rows = await sql<{ value: unknown }[]>`select value from app_settings where key = 'limits'`;
-  const parsed = Limits.safeParse(rows[0]?.value ?? DEFAULT_LIMITS);
-  return parsed.success ? parsed.data : DEFAULT_LIMITS;
-}
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif"];
 const AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/wav", "audio/webm", "video/mp4", "video/quicktime", "video/webm"];

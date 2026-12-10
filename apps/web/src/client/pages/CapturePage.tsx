@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { DEFAULT_LIMITS, type Limits } from "@rezeptor/contracts";
 import {
   AlertTriangle,
@@ -15,7 +14,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { api, qk } from "../lib/api";
+import { useMe } from "../lib/session";
 import {
   Badge,
   Button,
@@ -150,12 +149,8 @@ export function CapturePage() {
   const [uploadNames, setUploadNames] = useState<string[]>([]);
   const [progress, setProgress] = useState<number[]>([]);
 
-  const limitsQuery = useQuery({
-    queryKey: qk.limits,
-    queryFn: () => api<Limits>("/api/imports/limits"),
-    staleTime: 5 * 60_000,
-  });
-  const limits = limitsQuery.data ?? DEFAULT_LIMITS;
+  const me = useMe();
+  const limits = me.data?.limits ?? DEFAULT_LIMITS;
 
   /* ------------------------------------------------------------- photos */
   const [photos, setPhotos] = useState<File[]>([]);
@@ -643,7 +638,7 @@ export function CapturePage() {
       )}
 
       <div className="mt-4 space-y-3">
-        {limitsQuery.isPending ? (
+        {!me.data ? (
           <Card className="p-4">
             <div className="h-4 w-40 animate-pulse rounded bg-ink/5" />
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -653,7 +648,7 @@ export function CapturePage() {
             </div>
           </Card>
         ) : (
-          <LimitsCard limits={limits} failed={limitsQuery.isError} />
+          <LimitsCard limits={limits} failed={false} />
         )}
         <div className="flex items-center gap-2 text-xs text-ink-soft">
           <Badge tone="sage">Entwurf</Badge>

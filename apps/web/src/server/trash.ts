@@ -7,13 +7,35 @@ export const TRASH_RETENTION_DAYS = 7;
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 let lastPurge = 0;
+let purgeRun: Promise<number> | null = null;
 
 /**
  * Hard-delete recipes whose retention has expired, with their images.
- * Runs at most once an hour per server process.
+ * Runs at most once an hour per server process, and never twice at once.
  */
-export async function purgeExpiredRecipes(): Promise<number> {
-  if (Date.now() - lastPurge < PURGE_INTERVAL_MS) return 0;
+export function purgeExpiredRecipes(): Promise<number> {
+  if (Date.now() - lastPurge < PURGE_INTERVAL_MS) return Promise.resolve(0);
+  if (purgeRun) return purgeRun;
+  purgeRun = runPurge()
+    .catch((error: unknown) => {
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          message: "trash_purge_failed",
+          reason: (error as Error).message,
+        }),
+      );
+      // Retry in five minutes, not on every list request.
+      lastPurge = Date.now() - PURGE_INTERVAL_MS + 5 * 60_000;
+      return 0;
+    })
+    .finally(() => {
+      purgeRun = null;
+    });
+  return purgeRun;
+}
+
+async function runPurge(): Promise<number> {
   const sql = db();
   const expired = await sql<{ id: string }[]>`
     select id from recipes

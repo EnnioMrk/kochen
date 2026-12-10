@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RecipeDetail, RecipeDiff, RecipeSourceText } from "@rezeptor/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -83,7 +83,7 @@ function SourceText({
 }
 
 /** One gallery tile. A broken file keeps a quiet placeholder instead of a dead link. */
-function GalleryTile({ url, index }: { url: string; index: number }) {
+function GalleryTile({ url, thumb, index }: { url: string; thumb?: string; index: number }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
@@ -101,7 +101,7 @@ function GalleryTile({ url, index }: { url: string; index: number }) {
       className="block overflow-hidden rounded-xl border border-line transition hover:border-ink/25"
     >
       <img
-        src={url}
+        src={thumb ?? url}
         alt={`Bild ${index + 1}`}
         loading="lazy"
         onError={() => setFailed(true)}
@@ -153,10 +153,34 @@ export function RecipeDetailPage() {
   });
   const recipe = detail.data;
 
+  /* The comparison sits below the steps. Read it when the reader comes near,
+     not right after the recipe. That keeps one request off the first view. */
+  const diffRef = useRef<HTMLDivElement | null>(null);
+  const [diffNear, setDiffNear] = useState(false);
+  useEffect(() => {
+    if (!recipe?.parentId || diffNear) return;
+    const element = diffRef.current;
+    if (!element) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setDiffNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setDiffNear(true);
+        observer.disconnect();
+      },
+      { rootMargin: "300px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [recipe?.parentId, diffNear]);
+
   const diff = useQuery({
     queryKey: qk.diff(id),
     queryFn: () => api<RecipeDiff>(`/api/recipes/${id}/diff`),
-    enabled: Boolean(recipe?.parentId),
+    enabled: Boolean(recipe?.parentId) && diffNear,
   });
 
   /* The source text of a page or a photo can be very long. It stays on the
@@ -598,8 +622,9 @@ export function RecipeDetailPage() {
           </Card>
 
           {recipe.parentId && (
-            <Card className="p-4">
-              <h2 className="text-xl">Vergleich mit dem Original</h2>
+            <div ref={diffRef}>
+              <Card className="p-4">
+                <h2 className="text-xl">Vergleich mit dem Original</h2>
               {diff.isLoading && (
                 <div className="mt-3 space-y-2">
                   <Skeleton className="h-10 w-full" />
@@ -633,6 +658,7 @@ export function RecipeDetailPage() {
                 </Link>
               </p>
             </Card>
+            </div>
           )}
 
           <Card className="p-4">
@@ -764,6 +790,7 @@ export function RecipeDetailPage() {
                   <GalleryTile
                     key={image.id ?? `image-${index}`}
                     url={image.url}
+                    thumb={image.thumbUrl}
                     index={index}
                   />
                 ))}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "./ui";
+import { useMe } from "../lib/session";
 import { fetchLiveAssets, isStale, runningAssets } from "../lib/version";
 
 const CHECK_MS = 5 * 60_000;
@@ -12,8 +13,17 @@ const CHECK_MS = 5 * 60_000;
  * sees the new version on the next look.
  */
 export function UpdateBanner() {
+  const me = useMe();
   const [stale, setStale] = useState(false);
   const [applying, setApplying] = useState(false);
+
+  /* The session answer already carries the live file names. No second request
+     is needed when the page opens. */
+  useEffect(() => {
+    const live = me.data?.assets;
+    if (!live || live.length === 0) return;
+    if (isStale(runningAssets(document), live)) setStale(true);
+  }, [me.data?.assets]);
 
   useEffect(() => {
     let stopped = false;
@@ -24,7 +34,6 @@ export function UpdateBanner() {
       if (!stopped && isStale(running, live)) setStale(true);
     };
 
-    void check();
     const timer = window.setInterval(() => void check(), CHECK_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") void check();

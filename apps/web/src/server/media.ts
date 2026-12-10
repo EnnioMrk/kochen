@@ -78,7 +78,14 @@ export async function signedGet(key: string, expiresIn = 3600): Promise<string> 
 export async function putObject(key: string, body: Uint8Array, contentType: string): Promise<void> {
   if (!env.r2Configured) return localPut(key, body);
   await s3().send(
-    new PutObjectCommand({ Bucket: env.r2.bucket, Key: key, Body: body, ContentType: contentType }),
+    new PutObjectCommand({
+      Bucket: env.r2.bucket,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+      // A key is written once and then kept. The browser may hold it for long.
+      CacheControl: "private, max-age=31536000, immutable",
+    }),
   );
 }
 

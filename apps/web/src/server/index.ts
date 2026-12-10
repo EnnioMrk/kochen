@@ -1,4 +1,5 @@
 import { app } from "./app";
+import { startCardBackfill } from "./card-backfill";
 import { env } from "./env";
 
 // Bun picks up the default export and serves it.
@@ -17,3 +18,5 @@ console.log(
     devAuth: env.devAuth,
   }),
 );
+
+startCardBackfill();

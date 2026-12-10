@@ -69,7 +69,14 @@ export async function putObject(key: string, body: Uint8Array, contentType: stri
     return;
   }
   await s3().send(
-    new PutObjectCommand({ Bucket: env.r2.bucket, Key: key, Body: body, ContentType: contentType }),
+    new PutObjectCommand({
+      Bucket: env.r2.bucket,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+      // A key is written once and then kept. The browser may hold it for long.
+      CacheControl: "private, max-age=31536000, immutable",
+    }),
   );
 }
 

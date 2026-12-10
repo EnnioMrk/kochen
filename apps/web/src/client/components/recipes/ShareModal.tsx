@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Visibility } from "@rezeptor/contracts";
 import { Copy, Link2, QrCode, Trash2 } from "lucide-react";
-import { toDataURL } from "qrcode";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { cssVar } from "../../lib/theme";
@@ -38,6 +37,8 @@ export function ShareModal({
       });
       let image: string | null = null;
       try {
+        // The QR encoder is large and rare. Load it only for a new link.
+        const { toDataURL } = await import("qrcode");
         image = await toDataURL(created.url, {
           margin: 1,
           width: 240,

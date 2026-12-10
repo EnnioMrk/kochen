@@ -190,6 +190,8 @@ export type RecipeStep = z.infer<typeof RecipeStep>;
 export const RecipeImage = z.object({
   id: z.string().optional(),
   url: z.string(),
+  /** Smaller copy for a grid tile. The full image opens in the lightbox. */
+  thumbUrl: z.string().optional(),
   width: z.number().int().positive().nullable().optional(),
   height: z.number().int().positive().nullable().optional(),
   kind: z.enum(["cover", "step", "original"]).default("cover"),

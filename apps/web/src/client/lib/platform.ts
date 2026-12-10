@@ -190,6 +190,8 @@ export function unsubscribeAccessPush(endpoint: string): Promise<unknown> {
 
 const TOKEN_KEY = "rezeptor.platformToken";
 let memory: { token: string; at: number } | null = null;
+/** One exchange at a time. A burst of 401s must not send many token calls. */
+let exchange: Promise<string> | null = null;
 
 function stored(): { token: string; at: number } | null {
   if (memory) return memory;
@@ -214,15 +216,22 @@ export function clearToken(): void {
 export async function platformToken(force = false): Promise<string> {
   const cached = stored();
   if (!force && cached && Date.now() - cached.at < 4 * 60 * 1000) return cached.token;
-  const data = await call<{ token: string; expiresIn: number }>(
+  if (exchange) return exchange;
+  exchange = call<{ token: string; expiresIn: number }>(
     `/auth/token?aud=${encodeURIComponent(PROJECT)}`,
-  );
-  const entry = { token: data.token, at: Date.now() };
-  memory = entry;
-  try {
-    sessionStorage.setItem(TOKEN_KEY, JSON.stringify(entry));
-  } catch {
-    // Private mode may refuse storage; memory still works for this tab.
-  }
-  return data.token;
+  )
+    .then((data) => {
+      const entry = { token: data.token, at: Date.now() };
+      memory = entry;
+      try {
+        sessionStorage.setItem(TOKEN_KEY, JSON.stringify(entry));
+      } catch {
+        // Private mode may refuse storage; memory still works for this tab.
+      }
+      return data.token;
+    })
+    .finally(() => {
+      exchange = null;
+    });
+  return exchange;
 }

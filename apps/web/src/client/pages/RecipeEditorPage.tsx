@@ -20,6 +20,7 @@ import { useFieldArray, useForm, type FieldPath } from "react-hook-form";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 import { api, qk } from "../lib/api";
+import { useMe } from "../lib/session";
 import { cn, errorText } from "../lib/utils";
 import {
   checkFiles,
@@ -319,6 +320,7 @@ export function RecipeEditorPage() {
   const [tagInput, setTagInput] = useState("");
   const [tagTheme, setTagTheme] = useState("");
   const [tagQuery, setTagQuery] = useState("");
+  const [tagFocused, setTagFocused] = useState(false);
   const [debouncedTagQuery, setDebouncedTagQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [images, setImages] = useState<EditorImage[]>([]);
@@ -334,12 +336,8 @@ export function RecipeEditorPage() {
     enabled: editing && Boolean(id),
   });
 
-  const limitsQuery = useQuery({
-    queryKey: qk.limits,
-    queryFn: () => api<Limits>("/api/imports/limits"),
-    staleTime: 5 * 60_000,
-  });
-  const limits = limitsQuery.data ?? DEFAULT_LIMITS;
+  const me = useMe();
+  const limits = me.data?.limits ?? DEFAULT_LIMITS;
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -433,6 +431,9 @@ export function RecipeEditorPage() {
         }`,
       ),
     staleTime: 60_000,
+    // The empty answer is a list of every tag. Wait until the reader opens
+    // the field, so an untouched editor makes no request.
+    enabled: tagFocused || debouncedTagQuery.length > 0,
   });
 
   useEffect(() => {
@@ -1256,6 +1257,7 @@ export function RecipeEditorPage() {
               </Select>
               <Input
                 value={tagInput}
+                onFocus={() => setTagFocused(true)}
                 onChange={(event) => {
                   setTagInput(event.target.value);
                   setTagQuery(event.target.value);

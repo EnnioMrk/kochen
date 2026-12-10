@@ -178,20 +178,28 @@ type Extras = {
   tags: Map<string, string[]>;
   tagWeights: Map<string, Record<string, number>>;
   tagGenera: Map<string, Record<string, string>>;
+  /** The full cover, signed only when the detail asks for it. */
   covers: Map<string, string>;
+  /** The card-sized cover, or the full cover while the backfill runs. */
+  cards: Map<string, string>;
   ratings: Map<string, { avg: number | null; count: number }>;
   mine: Map<string, number>;
   cooked: Set<string>;
   variations: Map<string, UserRow[]>;
 };
 
-async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
+async function extrasFor(
+  ids: string[],
+  viewerId: string,
+  options: { fullCover?: boolean } = {},
+): Promise<Extras> {
   const sql = db();
   const extras: Extras = {
     tags: new Map(),
     tagWeights: new Map(),
     tagGenera: new Map(),
     covers: new Map(),
+    cards: new Map(),
     ratings: new Map(),
     mine: new Map(),
     cooked: new Set(),
@@ -221,15 +229,16 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
   }
 
   // The marked cover wins; a recipe without one falls back to its first image.
-  const coverRows = await sql<{ recipeId: string; key: string }[]>`
-    select distinct on (recipe_id) recipe_id as "recipeId", r2_key as key
+  const coverRows = await sql<{ recipeId: string; key: string; cardKey: string | null }[]>`
+    select distinct on (recipe_id) recipe_id as "recipeId", r2_key as key, card_key as "cardKey"
     from images
     where recipe_id = any(${ids}::uuid[]) and kind in ('cover', 'original')
     order by recipe_id, (kind = 'cover') desc, position
   `;
   await Promise.all(
     coverRows.map(async (row) => {
-      extras.covers.set(row.recipeId, await signedGet(row.key));
+      extras.cards.set(row.recipeId, await signedGet(row.cardKey ?? row.key));
+      if (options.fullCover) extras.covers.set(row.recipeId, await signedGet(row.key));
     }),
   );
 
@@ -279,7 +288,7 @@ export async function toSummaries(rows: RecipeRow[], viewerId: string): Promise<
       tags: extras.tags.get(row.id) ?? [],
       tagWeights: extras.tagWeights.get(row.id) ?? {},
       tagGenera: extras.tagGenera.get(row.id) ?? {},
-      coverUrl: extras.covers.get(row.id) ?? null,
+      coverUrl: extras.cards.get(row.id) ?? null,
       avgRating: extras.ratings.get(row.id)?.avg ?? null,
       ratingCount: extras.ratings.get(row.id)?.count ?? 0,
       myRating: extras.mine.get(row.id) ?? null,
@@ -306,11 +315,19 @@ export async function detailFor(
       select id, position, text, duration_s as "durationS", lineage_key as "lineageKey"
       from recipe_steps where recipe_id = ${row.id} order by position
     `,
-    sql<{ id: string; key: string; width: number | null; height: number | null; kind: string; position: number }[]>`
-      select id, r2_key as key, width, height, kind, position
+    sql<{
+      id: string;
+      key: string;
+      cardKey: string | null;
+      width: number | null;
+      height: number | null;
+      kind: string;
+      position: number;
+    }[]>`
+      select id, r2_key as key, card_key as "cardKey", width, height, kind, position
       from images where recipe_id = ${row.id} order by position
     `,
-    extrasFor([row.id], viewerId),
+    extrasFor([row.id], viewerId, { fullCover: true }),
     sql<{ count: number; lastCookedAt: Date | null }[]>`
       select count(*)::int as count, max(cooked_at) as "lastCookedAt"
       from cook_events where user_id = ${viewerId} and recipe_id = ${row.id}
@@ -322,7 +339,11 @@ export async function detailFor(
 
   const images = await Promise.all(
     imageRows.map(async (image) =>
-      toImage({ ...image, url: await signedGet(image.key) }),
+      toImage({
+        ...image,
+        url: await signedGet(image.key),
+        thumbUrl: image.cardKey ? await signedGet(image.cardKey) : undefined,
+      }),
     ),
   );
 

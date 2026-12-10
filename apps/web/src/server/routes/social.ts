@@ -4,8 +4,10 @@ import { rankFriendSuggestions } from "@rezeptor/core";
 import { ThemeChoice, type Profile } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
+import { buildAssets } from "../build-info";
 import { env } from "../env";
 import { forbidden, invalid, notFound, ok } from "../errors";
+import { currentLimits } from "../limits";
 import { randomToken, sha256hex } from "../crypto";
 import { notify } from "../notify";
 import {
@@ -19,6 +21,7 @@ import {
 } from "../repo";
 import { publicUser, type UserRow } from "../serializers";
 import type { AppEnv } from "../types";
+import { forgetUser } from "../user-cache";
 import { body, idParam, linkToken } from "../validate";
 
 export const social = new Hono<AppEnv>();
@@ -29,18 +32,27 @@ social.use("*", requireUser);
 social.get("/me", async (c) => {
   const user = c.get("user");
   const sql = db();
-  const unread = await sql<{ count: number }[]>`
-    select count(*)::int as count from notifications where user_id = ${user.id} and read_at is null
-  `;
-  const invited = await sql<{ count: number }[]>`
-    select count(*)::int as count from friendships
-    where status = 'pending' and (user_low = ${user.id} or user_high = ${user.id}) and requested_by <> ${user.id}
-  `;
+  const [unread, invited, limits, assets] = await Promise.all([
+    sql<{ count: number }[]>`
+      select count(*)::int as count from notifications where user_id = ${user.id} and read_at is null
+    `,
+    sql<{ count: number }[]>`
+      select count(*)::int as count from friendships
+      where status = 'pending' and (user_low = ${user.id} or user_high = ${user.id}) and requested_by <> ${user.id}
+    `,
+    currentLimits(),
+    buildAssets(),
+  ]);
   return ok(c, {
     ...user,
     createdAt: new Date().toISOString(),
     unreadNotifications: unread[0]?.count ?? 0,
     friendRequests: invited[0]?.count ?? 0,
+    // Session payload: every page reads these once, so no page repeats the
+    // limits, push key or build check as a second request.
+    limits,
+    push: { publicKey: env.vapid.publicKey, enabled: Boolean(env.vapid.publicKey) },
+    assets,
   });
 });
 
@@ -93,28 +105,27 @@ social.patch("/me", async (c) => {
       end
     where id = ${user.id}
   `;
+  forgetUser(user.platformSub);
   return ok(c, { updated: true });
 });
 
 /* ---------------------------------------------------------------- friends */
 
-social.get("/friends", async (c) => {
-  const user = c.get("user");
+type FriendUser = { id: string; name: string; avatarUrl: string | null; deletedAt: Date | null };
+
+async function friendsFor(userId: string) {
   const sql = db();
-  const rows = await sql<
-    { id: string; name: string; avatarUrl: string | null; deletedAt: Date | null }[]
-  >`
+  const rows = await sql<FriendUser[]>`
     select u.id, u.name, u.avatar_url as "avatarUrl", u.deleted_at as "deletedAt"
     from friendships f
-    join users u on u.id = case when f.user_low = ${user.id} then f.user_high else f.user_low end
-    where f.status = 'accepted' and (f.user_low = ${user.id} or f.user_high = ${user.id})
+    join users u on u.id = case when f.user_low = ${userId} then f.user_high else f.user_low end
+    where f.status = 'accepted' and (f.user_low = ${userId} or f.user_high = ${userId})
     order by u.name
   `;
-  return ok(c, rows.map((row) => publicUser({ ...row, deletedAt: row.deletedAt })));
-});
+  return rows.map((row) => publicUser({ ...row, deletedAt: row.deletedAt }));
+}
 
-social.get("/friends/suggestions", async (c) => {
-  const user = c.get("user");
+async function suggestionsFor(userId: string) {
   const sql = db();
   // One query: every accepted friendship of every accepted friend of mine.
   // The joins already drop me, my existing friends and deleted accounts, so
@@ -130,10 +141,10 @@ social.get("/friends/suggestions", async (c) => {
     }[]
   >`
     with mine as (
-      select case when f.user_low = ${user.id} then f.user_high else f.user_low end as friend_id,
+      select case when f.user_low = ${userId} then f.user_high else f.user_low end as friend_id,
              coalesce(f.accepted_at, f.created_at) as since
       from friendships f
-      where f.status = 'accepted' and (f.user_low = ${user.id} or f.user_high = ${user.id})
+      where f.status = 'accepted' and (f.user_low = ${userId} or f.user_high = ${userId})
     )
     select
       case when f.user_low = mine.friend_id then f.user_high else f.user_low end as "candidateId",
@@ -147,7 +158,7 @@ social.get("/friends/suggestions", async (c) => {
      and (f.user_low = mine.friend_id or f.user_high = mine.friend_id)
     join users u on u.id = case when f.user_low = mine.friend_id then f.user_high else f.user_low end
     where u.deleted_at is null
-      and case when f.user_low = mine.friend_id then f.user_high else f.user_low end <> ${user.id}
+      and case when f.user_low = mine.friend_id then f.user_high else f.user_low end <> ${userId}
       and not exists (
         select 1 from mine other
         where other.friend_id = case when f.user_low = mine.friend_id then f.user_high else f.user_low end
@@ -155,16 +166,21 @@ social.get("/friends/suggestions", async (c) => {
   `;
   const people = new Map(rows.map((row) => [row.candidateId, row]));
   const ranked = rankFriendSuggestions(rows);
-  return ok(
-    c,
-    ranked.map(({ candidateId, mutualCount }) => {
-      const person = people.get(candidateId)!;
-      return {
-        ...publicUser({ id: candidateId, name: person.name, avatarUrl: person.avatarUrl, deletedAt: null }),
-        mutualCount,
-      };
-    }),
-  );
+  return ranked.map(({ candidateId, mutualCount }) => {
+    const person = people.get(candidateId)!;
+    return {
+      ...publicUser({ id: candidateId, name: person.name, avatarUrl: person.avatarUrl, deletedAt: null }),
+      mutualCount,
+    };
+  });
+}
+
+social.get("/friends", async (c) => {
+  return ok(c, await friendsFor(c.get("user").id));
+});
+
+social.get("/friends/suggestions", async (c) => {
+  return ok(c, await suggestionsFor(c.get("user").id));
 });
 
 social.post("/friends/invites", async (c) => {
@@ -216,21 +232,20 @@ social.post("/friends/request", async (c) => {
   return ok(c, { status: rows[0]?.status ?? "pending" }, 201);
 });
 
-social.get("/friends/requests", async (c) => {
-  const user = c.get("user");
+type RequestRow = {
+  id: string;
+  createdAt: Date;
+  fromId: string;
+  fromName: string;
+  fromDeleted: Date | null;
+  toId: string;
+  toName: string;
+  status: string;
+};
+
+async function requestsFor(user: { id: string; name: string }) {
   const sql = db();
-  const rows = await sql<
-    {
-      id: string;
-      createdAt: Date;
-      fromId: string;
-      fromName: string;
-      fromDeleted: Date | null;
-      toId: string;
-      toName: string;
-      status: string;
-    }[]
-  >`
+  return sql<RequestRow[]>`
     select f.user_low || ':' || f.user_high as id,
            f.created_at as "createdAt",
            f.requested_by as "fromId",
@@ -241,8 +256,23 @@ social.get("/friends/requests", async (c) => {
     from friendships f join users u on u.id = f.requested_by
     where f.status = 'pending' and (f.user_low = ${user.id} or f.user_high = ${user.id})
   `;
-  return ok(c, rows);
+}
+
+social.get("/friends/requests", async (c) => {
+  return ok(c, await requestsFor(c.get("user")));
 });
+
+/** One answer for the friends page: three parallel queries, one request. */
+social.get("/friends/overview", async (c) => {
+  const user = c.get("user");
+  const [friends, requests, suggestions] = await Promise.all([
+    friendsFor(user.id),
+    requestsFor(user),
+    suggestionsFor(user.id),
+  ]);
+  return ok(c, { friends, requests, suggestions });
+});
+
 
 social.post("/friends/requests/:id/accept", async (c) => {
   const user = c.get("user");

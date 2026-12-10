@@ -129,6 +129,7 @@ export function SettingsPage() {
       setLimitForm(toForm(limits));
       void queryClient.invalidateQueries({ queryKey: qk.settings });
       void queryClient.invalidateQueries({ queryKey: qk.limits });
+      void queryClient.invalidateQueries({ queryKey: qk.me });
     },
     onError: () => toast.push("Die Grenzen konnten nicht gespeichert werden.", "error"),
   });

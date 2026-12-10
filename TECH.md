@@ -103,12 +103,13 @@ Tailwind CSS v4 + Radix primitives (shadcn style) + `lucide-react` icons.
   `localize` path open.
 - Styling: Tailwind tokens in CSS variables. Print styles live in the same
   stylesheet (see §13).
-- Updates: client files carry a content hash in the file name. The page reads
-  the live `index.html` on mount, every 5 minutes and when it returns to the
-  foreground, and compares its own script and style names with the names in
-  that answer. A reload strip shows only when the client bundle is older. A
-  change to the server, the worker, the docs or the manifest does not raise
-  it. The reload goes through the network-first service worker.
+- Updates: client files carry a content hash in the file name. The session
+  answer (`/api/me`) carries the live names, so the first check costs no
+  request. A second check reads `/api/version` every 5 minutes and when the app
+  returns to the foreground. The page compares its own script and style names
+  with that answer. A reload strip shows only when the client bundle is older.
+  A change to the server, the worker, the docs or the manifest does not raise
+  it.
 
 **Rejected:** Next.js; Redux (no need); component libraries with their own
 design language (the app must look like one product); runtime i18n.
@@ -339,7 +340,10 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   libheif build; fall back to `heic-convert` when the build cannot read HEIC.
   EXIF is stripped. A photo can arrive up to 50 MB. The server downscales the
   long edge to 1920 px and stores one lossless WebP variant; the model reads a
-  1920 px JPEG copy, so the AI payload stays small. The sharp pixel guard is
+  1920 px JPEG copy, so the AI payload stays small. A background loop writes
+  a 640x480 lossy WebP card copy into `images.card_key`. List summaries sign
+  that copy, so a grid does not download full photos. The backfill is
+  additive: the source object is never removed. The sharp pixel guard is
   250 MP, far above any phone sensor, and a limit hit reads as a user limit,
   not as an internal error. A cover uploaded from the editor takes the same
   path in the web server; the raw upload is removed after the WebP exists.
@@ -789,8 +793,9 @@ site card and not a teaser.
 - Push works on Android Chrome and on iOS 16.4+ **only when the PWA is
   installed on the home screen**. The UI asks for installation before it asks
   for notification permission.
-- One service worker (Workbox) handles `push` and `notificationclick`. It
-  caches the app shell only. No recipe data is cached (offline is out of V1).
+- One service worker handles `push` and `notificationclick`. It keeps no
+  cache and has no fetch handler: the app is online only. The old shell cache
+  held no JavaScript, so offline never rendered a page.
 - Bell list reads the same `notifications` rows. Push is a hint; the list is
   the record. A missed push loses nothing.
 - Events: comment, reply, friend request, new variation, timer end, finished

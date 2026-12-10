@@ -54,18 +54,16 @@ export function FriendsPage() {
   const queryClient = useQueryClient();
   const me = useMe();
 
-  const friendsQuery = useQuery({
-    queryKey: qk.friends,
-    queryFn: () => api<PublicUser[]>("/api/friends"),
+  const overview = useQuery({
+    queryKey: qk.friendsOverview,
+    queryFn: () =>
+      api<{ friends: PublicUser[]; requests: RequestRow[]; suggestions: Suggestion[] }>(
+        "/api/friends/overview",
+      ),
   });
-  const requestsQuery = useQuery({
-    queryKey: qk.friendRequests,
-    queryFn: () => api<RequestRow[]>("/api/friends/requests"),
-  });
-  const suggestionsQuery = useQuery({
-    queryKey: qk.friendSuggestions,
-    queryFn: () => api<Suggestion[]>("/api/friends/suggestions"),
-  });
+  const friends = overview.data?.friends ?? [];
+  const requests = overview.data?.requests ?? [];
+  const suggestions = overview.data?.suggestions ?? [];
 
   const [invite, setInvite] = useState<{ url: string; expiresAt: string } | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -81,9 +79,7 @@ export function FriendsPage() {
       api(`/api/friends/requests/${id}/${action}`, { method: "POST" }),
     onSuccess: (_data, variables) => {
       toast.push(variables.action === "accept" ? "Freundschaft bestätigt." : "Anfrage abgelehnt.", "success");
-      void queryClient.invalidateQueries({ queryKey: qk.friends });
-      void queryClient.invalidateQueries({ queryKey: qk.friendSuggestions });
-      void queryClient.invalidateQueries({ queryKey: qk.friendRequests });
+      void queryClient.invalidateQueries({ queryKey: qk.friendsOverview });
       void queryClient.invalidateQueries({ queryKey: qk.me });
     },
     onError: () => toast.push("Die Anfrage konnte nicht bearbeitet werden.", "error"),
@@ -94,9 +90,7 @@ export function FriendsPage() {
     onSuccess: (_data, id) => {
       toast.push("Freund entfernt.", "info");
       setRemoving(null);
-      void queryClient.invalidateQueries({ queryKey: qk.friends });
-      void queryClient.invalidateQueries({ queryKey: qk.friendSuggestions });
-      void queryClient.invalidateQueries({ queryKey: qk.friendRequests });
+      void queryClient.invalidateQueries({ queryKey: qk.friendsOverview });
       void queryClient.invalidateQueries({ queryKey: qk.me });
       void queryClient.invalidateQueries({ queryKey: qk.profile(id) });
     },
@@ -157,12 +151,11 @@ export function FriendsPage() {
     }
   };
 
-  const incoming = (requestsQuery.data ?? []).filter(
+  const incoming = requests.filter(
     (request) => request.status === "pending" && (me.data ? request.fromId !== me.data.id : false),
   );
 
   const friendListVisible = me.data?.friendListVisible ?? true;
-  const suggestions = suggestionsQuery.data ?? [];
   const shownSuggestions = showAllSuggestions ? suggestions : suggestions.slice(0, 5);
 
   return (
@@ -301,14 +294,14 @@ export function FriendsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Users className="size-5 text-sage" />
             <h2 className="text-lg">Deine Freunde</h2>
-            {friendsQuery.data && (
+            {overview.data && (
               <Badge tone="neutral">
-                {friendsQuery.data.length} {friendsQuery.data.length === 1 ? "Freund" : "Freunde"}
+                {friends.length} {friends.length === 1 ? "Freund" : "Freunde"}
               </Badge>
             )}
           </div>
 
-          {friendsQuery.isPending && (
+          {overview.isPending && (
             <div className="mt-3 space-y-2">
               {Array.from({ length: 3 }).map((_, index) => (
                 <Skeleton key={index} className="h-12 w-full" />
@@ -316,11 +309,11 @@ export function FriendsPage() {
             </div>
           )}
 
-          {friendsQuery.isError && (
+          {overview.isError && (
             <p className="mt-3 text-sm text-danger">Die Freundesliste konnte nicht geladen werden.</p>
           )}
 
-          {friendsQuery.data && friendsQuery.data.length === 0 && (
+          {overview.data && friends.length === 0 && (
             <div className="mt-3">
               <EmptyState
                 title="Noch keine Freunde"
@@ -329,9 +322,9 @@ export function FriendsPage() {
             </div>
           )}
 
-          {friendsQuery.data && friendsQuery.data.length > 0 && (
+          {overview.data && friends.length > 0 && (
             <ul className="mt-3 divide-y divide-line/60">
-              {friendsQuery.data.map((friend) => (
+              {friends.map((friend) => (
                 <li key={friend.id} className="flex items-center gap-3 py-2.5">
                   <Avatar name={friend.name} url={friend.avatarUrl} size={38} />
                   <Link

@@ -1,24 +1,27 @@
-// App shell only. No recipe data is cached: offline is out of scope.
-const SHELL = "rezeptor-shell-v5";
-self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(["/", "/manifest.webmanifest", "/icon.svg?v=5", "/icon-192.png?v=5", "/badge-96.png?v=5"])));
+// Push and update hints need a service worker. The app itself is online only:
+// the old shell cache held no JavaScript, so offline never rendered a page.
+// This file keeps push and drops the cache and the fetch handler.
+const CACHE_PREFIXES = ["rezeptor-shell-", "kochen-"];
+
+self.addEventListener("install", () => {
   self.skipWaiting();
 });
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("kochen-") || (key.startsWith("rezeptor-shell-") && key !== SHELL)).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)))
+            .map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
-self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  if (request.method !== "GET" || new URL(request.url).pathname.startsWith("/api/")) return;
-  event.respondWith(
-    fetch(request).catch(() => caches.match(request).then((hit) => hit || caches.match("/"))),
-  );
-});
+
 self.addEventListener("push", (event) => {
   let data = { title: "Rezeptor", body: "Neues Ereignis", url: "/" };
   try { data = { ...data, ...event.data.json() }; } catch {}
@@ -32,6 +35,7 @@ self.addEventListener("push", (event) => {
     }),
   );
 });
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = event.notification.data?.url || "/";

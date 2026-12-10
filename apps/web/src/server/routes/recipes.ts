@@ -77,7 +77,7 @@ const ImageOrderInput = z.object({
 
 recipes.get("/", async (c) => {
   const user = c.get("user");
-  await purgeExpiredRecipes();
+  void purgeExpiredRecipes().catch(() => undefined);
   const q = query(c, ListQuery);
   const sql = db();
   const friends = await friendIdsOf(user.id);
@@ -134,7 +134,7 @@ recipes.post("/", async (c) => {
 /** Deleted recipes of the viewer, newest first. The route must precede `/:id`. */
 recipes.get("/trash", async (c) => {
   const user = c.get("user");
-  await purgeExpiredRecipes();
+  void purgeExpiredRecipes().catch(() => undefined);
   const sql = db();
   const rows = await sql.unsafe<FlatRecipe[]>(
     `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is not null order by r.deleted_at desc`,

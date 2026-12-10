@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { db } from "@rezeptor/db";
 import { env } from "./env";
 import { notMember, unauthenticated } from "./errors";
+import { cachedUser, rememberUser } from "./user-cache";
 
 export type LocalUser = {
   id: string;
@@ -124,8 +125,17 @@ export const requireUser: MiddlewareHandler = async (c, next) => {
   if (!token) throw unauthenticated();
   const claims = await verifyToken(token);
   if (!hasGrant(claims)) throw notMember();
+  const cached = cachedUser(claims.sub);
+  if (cached) {
+    if (cached.deletedAt) throw notMember();
+    c.set("user", cached);
+    c.set("claims", claims);
+    await next();
+    return;
+  }
   const user = await upsertUser(claims);
   if (user.deletedAt) throw notMember();
+  rememberUser(claims.sub, user);
   c.set("user", user);
   c.set("claims", claims);
   await next();

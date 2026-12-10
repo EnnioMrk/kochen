@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_LIMITS, type Limits } from "@rezeptor/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import { DEFAULT_LIMITS } from "@rezeptor/contracts";
 import { Camera } from "lucide-react";
 import { api, qk } from "../../lib/api";
+import { useMe } from "../../lib/session";
 import { cn } from "../../lib/utils";
 import { Button, useToast } from "../ui";
 import {
@@ -32,16 +33,12 @@ export function CoverUpload({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const me = useMe();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<File | null>(null);
 
-  const limitsQuery = useQuery({
-    queryKey: qk.limits,
-    queryFn: () => api<Limits>("/api/imports/limits"),
-    staleTime: 5 * 60_000,
-  });
-  const limits = limitsQuery.data ?? DEFAULT_LIMITS;
+  const limits = me.data?.limits ?? DEFAULT_LIMITS;
 
   const upload = async (file: File) => {
     const problem = checkFiles([file], "photo", limits) ?? unreadableFileMessage(file);

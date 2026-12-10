@@ -4,6 +4,7 @@ import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { db } from "@rezeptor/db";
 import { env } from "./env";
+import { buildAssets } from "./build-info";
 import { errorResponse, notFound } from "./errors";
 import { recipes } from "./routes/recipes";
 import { imports, jobs } from "./routes/imports";
@@ -47,10 +48,33 @@ app.use("*", secureHeaders({
 app.use("*", async (c, next) => {
   await next();
   c.header("x-robots-tag", "noindex, nofollow, noarchive");
+  const path = c.req.path;
+  const type = c.res.headers.get("content-type") ?? "";
+  const delivered = c.res.status === 200;
+  // A hashed client file never changes under its name. Keep it out of every
+  // later request. A missing file must not get a year-long cache.
+  if (delivered && path.startsWith("/assets/") && (type.includes("javascript") || type.includes("text/css"))) {
+    c.header("cache-control", "public, max-age=31536000, immutable");
+    return;
+  }
+  // Icons carry a version query, so a bump is a new cache key.
+  if (
+    delivered &&
+    type.startsWith("image/") &&
+    (path === "/icon.svg" ||
+      path === "/icon-192.png" ||
+      path === "/icon-512.png" ||
+      path === "/icon-maskable.svg" ||
+      path === "/icon-maskable-512.png" ||
+      path === "/apple-touch-icon.png" ||
+      path === "/badge-96.png")
+  ) {
+    c.header("cache-control", "public, max-age=31536000, immutable");
+    return;
+  }
   // A route that chose its own caching keeps it: the share card is public and
   // a chat app may fetch it long after the message.
   if (c.res.headers.has("cache-control")) return;
-  const path = c.req.path;
   const cache = path.startsWith("/api/")
     ? "private, no-store"
     : path.startsWith("/og/")
@@ -88,6 +112,11 @@ app.get("/healthz", async (c) => {
   } catch {
     return c.json({ ok: false, error: "database unavailable", code: "internal" }, 503);
   }
+});
+
+/** The client file names of the live build. The update strip reads this. */
+app.get("/api/version", async (c) => {
+  return c.json({ ok: true, data: { assets: await buildAssets() } });
 });
 
 app.get("/robots.txt", (c) => c.text("User-agent: *\nDisallow: /\n"));

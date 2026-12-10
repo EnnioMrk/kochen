@@ -9,7 +9,11 @@ import { Hono } from "hono";
 const state = vi.hoisted(() => ({
   values: [] as unknown[],
   calls: 0,
-  user: { id: "22222222-2222-4222-8222-222222222222", role: "member" },
+  user: {
+    id: "22222222-2222-4222-8222-222222222222",
+    platformSub: "test-sub",
+    role: "member",
+  },
 }));
 
 vi.mock("@rezeptor/db", () => {

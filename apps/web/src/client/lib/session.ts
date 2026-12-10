@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Limits } from "@rezeptor/contracts";
 import { api, qk } from "./api";
 import type { ThemeChoice } from "./theme";
 
@@ -18,6 +19,12 @@ export type SessionUser = {
   theme?: ThemeChoice | null;
   unreadNotifications?: number;
   friendRequests?: number;
+  /** Admin limits, read once per session. */
+  limits: Limits;
+  /** The VAPID key, when this server can send push. */
+  push: { publicKey: string; enabled: boolean };
+  /** The client file names of the live build. */
+  assets: string[];
   deletedAt: string | null;
 };
 

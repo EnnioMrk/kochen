@@ -25,7 +25,9 @@ export function assetsInHtml(html: string): string[] {
 /** The client script and style names the running page loaded. */
 export function runningAssets(doc: Document): string[] {
   const values: string[] = [];
-  for (const el of doc.querySelectorAll("script[src], link[href]")) {
+  // The entry module and the main style only. A lazy chunk or a modulepreload
+  // link appears later and must not look like a second entry file.
+  for (const el of doc.querySelectorAll('script[type="module"][src], link[rel="stylesheet"][href]')) {
     const value = el.getAttribute("src") ?? el.getAttribute("href");
     if (value) values.push(value);
   }
@@ -46,9 +48,15 @@ export function isStale(running: string[], live: string[] | null): boolean {
 
 /** The client file names of the live build, or null when there is no answer. */
 export async function fetchLiveAssets(): Promise<string[] | null> {
-  // The timestamp and no-store keep every cache out of the answer.
-  const response = await fetch(`/?t=${Date.now()}`, { cache: "no-store" });
+  // The timestamp and no-store keep every cache out of the answer. The route
+  // sends only the two client file names, not the whole page.
+  const response = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store" });
   if (!response.ok) return null;
-  const assets = assetsInHtml(await response.text());
+  const payload = (await response.json().catch(() => null)) as
+    | { ok?: boolean; data?: { assets?: unknown } }
+    | null;
+  const assets = Array.isArray(payload?.data?.assets)
+    ? payload.data.assets.filter((value): value is string => typeof value === "string")
+    : [];
   return assets.length > 0 ? assets : null;
 }

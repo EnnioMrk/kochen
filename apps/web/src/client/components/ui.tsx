@@ -486,6 +486,8 @@ export function Avatar({ name, url, size = 36 }: { name: string; url?: string | 
       alt=""
       width={size}
       height={size}
+      loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       className="shrink-0 rounded-full border border-line object-cover"
       style={{ width: size, height: size }}
