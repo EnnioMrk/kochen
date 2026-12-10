@@ -13,6 +13,7 @@ describe("openai adapter", () => {
   let server: Server;
   let answers: string[] = [];
   let calls = 0;
+  let lastBody = "";
   const saved = { ...process.env };
 
   beforeEach(async () => {
@@ -25,7 +26,7 @@ describe("openai adapter", () => {
       });
       request.on("end", () => {
         calls += 1;
-        void body;
+        lastBody = body;
         response.setHeader("content-type", "application/json");
         response.end(
           JSON.stringify({ choices: [{ message: { content: answers.shift() ?? "" } }] }),
@@ -85,6 +86,22 @@ describe("openai adapter", () => {
     answers = ["{oops", "still not json"];
     await expect(translate()).rejects.toBeInstanceOf(AiExtractionError);
     expect(calls).toBe(2);
+  });
+
+  it("asks for the read source text and keeps it in the draft", async () => {
+    answers = [
+      JSON.stringify({
+        title: "Pfannkuchen",
+        ingredients: [{ name: "Mehl", amount: 200, unit: "g" }],
+        steps: [{ text: "Alles mischen." }],
+        rawText: "Pfannkuchen\n200 g Mehl\nAlles mischen.",
+      }),
+    ];
+    const result = await createProvider().extractRecipe({
+      images: [{ data: "AAAA", mime: "image/jpeg" }],
+    });
+    expect(lastBody).toContain("rawText");
+    expect(result.draft.rawText).toBe("Pfannkuchen\n200 g Mehl\nAlles mischen.");
   });
 });
 

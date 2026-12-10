@@ -276,6 +276,7 @@ const SHAPE_JSON = `{
   "ingredients": [{"amount": number|null, "unit": "g|kg|ml|l|tl|el|stueck|prise|bund|dose|packung|zehe|scheibe|tasse"|null, "name": string, "note": string|null}],
   "steps": [{"text": string, "durationS": number|null}],
   "tags": [{"name": string, "genus": "${TAG_GENERA.map((genus) => genus.id).join("|")}", "confidence": number}],
+  "rawText": string|null,
   "sourceLang": string
 }`;
 
@@ -290,7 +291,8 @@ export const EXTRACTION_RULES = `- Einheiten nur nennen, wenn die Quelle sie nen
 - bakingTemperature und bakingTime nur setzen, wenn die Quelle sie nennt (z. B. "180 °C Ober-/Unterhitze", "35 Min."). Sonst null.
 - Eine Temperatur, die nur gesprochen wird (Transkript), ist genannt. Nimm sie auf.
 - bakingTemperature immer in Celsius: Fahrenheit umrechnen und auf 5 °C runden (z. B. "350 °F" → "175 °C", "400 °F" → "205 °C").
-- Steht nur "Grad" oder "degrees" ohne Skala, entscheidet die Quelle und das Gericht: eine US-amerikanische oder kanadische Quelle, °F oder gas mark ist Fahrenheit; eine Quelle in Celsius bleibt Celsius. Ein Pizza-, Brot- oder Grillrezept bei 400 meint Celsius, ein Kuchen bei 350 meint Fahrenheit. Auch Schritte und Beschreibung in Celsius schreiben.`;
+- Steht nur "Grad" oder "degrees" ohne Skala, entscheidet die Quelle und das Gericht: eine US-amerikanische oder kanadische Quelle, °F oder gas mark ist Fahrenheit; eine Quelle in Celsius bleibt Celsius. Ein Pizza-, Brot- oder Grillrezept bei 400 meint Celsius, ein Kuchen bei 350 meint Fahrenheit. Auch Schritte und Beschreibung in Celsius schreiben.
+- rawText ist nur bei einem Foto, Screenshot oder PDF gefüllt: der vollständige, wörtlich gelesene Text der Quelle in der Originalsprache, Zeile für Zeile, ohne Übersetzung, Zusammenfassung oder eigene Wörter. Bei allen anderen Quellen ist rawText null.`;
 
 /**
  * The shape every provider interpolates into its extraction prompt. The rules
