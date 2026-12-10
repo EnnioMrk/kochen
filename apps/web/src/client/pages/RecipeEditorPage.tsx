@@ -707,7 +707,7 @@ export function RecipeEditorPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         title={editing ? "Rezept bearbeiten" : "Neues Rezept"}
         subtitle={
@@ -755,8 +755,8 @@ export function RecipeEditorPage() {
         </div>
       )}
 
-      <form id="recipe-form" onSubmit={onSubmit} className="space-y-5" noValidate>
-        <Card className="space-y-4 p-5">
+      <form id="recipe-form" onSubmit={onSubmit} className="space-y-4" noValidate>
+        <Card className="space-y-4 p-4">
           <h2 className="text-xl">Grunddaten</h2>
 
           <Field label="Titel" error={errors.title?.message}>
@@ -835,7 +835,7 @@ export function RecipeEditorPage() {
 
         </Card>
 
-        <Card className="space-y-4 p-5">
+        <Card className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xl">Bilder</h2>
@@ -960,7 +960,7 @@ export function RecipeEditorPage() {
           </p>
         </Card>
 
-        <Card className="space-y-4 p-5">
+        <Card className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl">Zutaten</h2>
             <Button type="button" variant="secondary" size="sm" onClick={addIngredient}>
@@ -1116,7 +1116,7 @@ export function RecipeEditorPage() {
           </div>
         </Card>
 
-        <Card className="space-y-4 p-5">
+        <Card className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl">Schritte</h2>
             <Button type="button" variant="secondary" size="sm" onClick={addStep}>
@@ -1205,7 +1205,7 @@ export function RecipeEditorPage() {
           )}
         </Card>
 
-        <Card className="space-y-5 p-5">
+        <Card className="space-y-4 p-4">
           <h2 className="text-xl">Einordnung</h2>
 
           <Field

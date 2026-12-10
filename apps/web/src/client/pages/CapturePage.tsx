@@ -332,7 +332,7 @@ export function CapturePage() {
         />
       </div>
 
-      <Card className="space-y-5 p-4 sm:p-6">
+      <Card className="space-y-4 p-4 sm:p-6">
         {kind === "photo" && (
           <>
             <div>
@@ -642,7 +642,7 @@ export function CapturePage() {
         />
       )}
 
-      <div className="mt-5 space-y-3">
+      <div className="mt-4 space-y-3">
         {limitsQuery.isPending ? (
           <Card className="p-4">
             <div className="h-4 w-40 animate-pulse rounded bg-ink/5" />

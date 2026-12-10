@@ -48,7 +48,7 @@ export function CaptureBar() {
   };
 
   return (
-    <section className="rounded-[var(--radius-card)] border border-brand/25 bg-brand/[0.05] p-4 sm:p-5">
+    <section className="rounded-[var(--radius-card)] border border-brand/25 bg-brand/[0.05] p-4 sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex items-center gap-2 text-lg leading-tight">
           <Link2 className="size-5 text-brand" aria-hidden />

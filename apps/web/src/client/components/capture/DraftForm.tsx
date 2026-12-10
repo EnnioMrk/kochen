@@ -384,7 +384,7 @@ export function DraftForm({
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form onSubmit={submit} className="space-y-4">
       {warnings.length > 0 && (
         <Card className="border-gold/40 bg-gold/5 p-4">
           <p className="flex items-center gap-2 text-sm font-medium text-ink">
@@ -399,7 +399,7 @@ export function DraftForm({
         </Card>
       )}
 
-      <Card className="space-y-4 p-4 sm:p-5">
+      <Card className="space-y-4 p-4 sm:p-4">
         <Field label="Titel">
           <Input
             value={form.title}
@@ -488,7 +488,7 @@ export function DraftForm({
         </div>
       </Card>
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg">Zutaten</h2>
           <Button type="button" variant="secondary" size="sm" onClick={addIngredient}>
@@ -597,7 +597,7 @@ export function DraftForm({
         </div>
       </Card>
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg">Schritte</h2>
           <Button
@@ -651,7 +651,7 @@ export function DraftForm({
         )}
       </Card>
 
-      <Card className="space-y-3 p-4 sm:p-5">
+      <Card className="space-y-3 p-4 sm:p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 className="text-sm font-medium text-ink">Tags</h2>
           <p className="text-xs text-ink-soft">

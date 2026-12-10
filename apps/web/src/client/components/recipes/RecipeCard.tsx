@@ -43,12 +43,12 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col p-4">
+        <div className="flex flex-1 flex-col p-3.5">
           <h3 className="text-lg leading-snug break-words text-ink">{recipe.title}</h3>
-          <p className="mt-1 text-xs text-ink-soft">{recipe.owner.name}</p>
+          <p className="mt-0.5 text-xs text-ink-soft">{recipe.owner.name}</p>
 
           {tags.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {tags.map((tag) => (
                 <Badge key={tag}>{tag}</Badge>
               ))}
@@ -56,7 +56,7 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
             </div>
           )}
 
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2.5">
             <span className="inline-flex items-center gap-1.5">
               <Stars value={avg} readOnly size={14} />
               <span className="text-xs text-ink-soft">
@@ -68,7 +68,7 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
           <span className="sr-only">{ratingLabel(avg, count)}</span>
 
           {friends.length > 0 && (
-            <div className="mt-3 flex items-center gap-2 border-t border-line/70 pt-2.5">
+            <div className="mt-2 flex items-center gap-2 border-t border-line/70 pt-2">
               <div className="flex -space-x-2">
                 {friends.slice(0, 4).map((friend) => (
                   <Avatar key={friend.id} name={friend.name} url={friend.avatarUrl} size={22} />
@@ -91,7 +91,7 @@ export function RecipeCardSkeleton() {
   return (
     <Card className="overflow-hidden">
       <Skeleton className="aspect-[4/3] w-full rounded-none" />
-      <div className="space-y-2 p-4">
+      <div className="space-y-1.5 p-3.5">
         <Skeleton className="h-5 w-3/4" />
         <Skeleton className="h-3 w-1/3" />
         <Skeleton className="h-6 w-2/3" />

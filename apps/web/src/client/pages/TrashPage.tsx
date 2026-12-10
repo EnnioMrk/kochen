@@ -39,7 +39,7 @@ export function TrashPage() {
   const retentionDays = list.data?.retentionDays ?? 7;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-4">
       <PageHeader
         title="Papierkorb"
         subtitle={`Gelöschte Rezepte bleiben ${retentionDays} Tage hier. Danach werden sie endgültig gelöscht.`}

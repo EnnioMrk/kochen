@@ -68,7 +68,7 @@ export function NameOnboarding({ email }: { email: string | null }) {
             </p>
           )}
 
-          <form className="mt-5 space-y-3" onSubmit={submit}>
+          <form className="mt-4 space-y-3" onSubmit={submit}>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Vorname">
                 <Input

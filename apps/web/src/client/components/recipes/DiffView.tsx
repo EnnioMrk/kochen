@@ -119,7 +119,7 @@ export function DiffView({ diff }: { diff: RecipeDiff }) {
   const changedSteps = diff.steps.filter((entry) => entry.kind !== "same").length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {diff.predecessorChanged && (
         <div className="rounded-xl border border-gold/40 bg-gold/[0.08] px-4 py-3 text-sm text-ink">
           Das Original wurde nach dem Variieren geändert. Der Vergleich zeigt den

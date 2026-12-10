@@ -199,7 +199,7 @@ export function ShoppingPage() {
       )}
 
       <div className="space-y-4">
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4 sm:p-4">
           <h2 className="flex items-center gap-2 text-lg">
             <ShoppingBasket className="size-5 text-brand" />
             Rezepte auswählen
@@ -334,7 +334,7 @@ export function ShoppingPage() {
         </Card>
 
         {list && (
-          <Card className="p-4 sm:p-5">
+          <Card className="p-4 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg">Deine Liste</h2>
               <Badge tone={checkedCount === items.length && items.length > 0 ? "sage" : "neutral"}>

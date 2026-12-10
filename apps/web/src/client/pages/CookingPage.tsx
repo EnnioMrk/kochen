@@ -560,7 +560,7 @@ export function CookingPage() {
             <p className="mt-3 whitespace-pre-wrap break-words text-2xl leading-snug text-ink sm:text-3xl lg:text-4xl">
               {currentStep.text}
             </p>
-            <div className="mt-5 flex flex-wrap items-center gap-2">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               {currentStep.durationS ? (
                 <Badge>
                   <Clock className="size-3.5" />
@@ -749,7 +749,7 @@ export function CookingPage() {
             </ol>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-line bg-surface/80 px-4 py-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-line bg-surface/80 px-4 py-3">
             <span className="text-sm text-ink-soft">
               {doneCount} von {total} Schritten erledigt
             </span>

@@ -5,7 +5,7 @@ import { Archive, BookOpen, ChevronDown, Link2, Plus, Search, SlidersHorizontal 
 import { Link, useNavigate } from "react-router-dom";
 import { api, qk } from "../lib/api";
 import { cn, errorText, plural } from "../lib/utils";
-import { Button, EmptyState, Input, Modal, PageHeader } from "../components/ui";
+import { Button, EmptyState, IconButton, Input, Modal, PageHeader } from "../components/ui";
 import { RecipeCard, RecipeCardSkeleton } from "../components/recipes/RecipeCard";
 
 /** A tag with the theme it belongs to. The theme is a plain word: "Küche", "Anlass". */
@@ -133,7 +133,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={scope === "mine" ? "Meine Rezepte" : "Entdecken"}
         subtitle={
@@ -147,19 +147,20 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               <Plus className="size-4" />
               Neu
             </Button>
-            <Button
-              variant={archived ? "sage" : "secondary"}
-              size="sm"
-              aria-pressed={archived}
-              onClick={() => setArchived((current) => !current)}
-            >
-              <Archive className="size-4" />
-              Archiv
-            </Button>
-            <Link to="/suche" className={cn(linkButton, "max-sm:hidden")}>
+            <Link to="/suche" data-tour="search" className={linkButton}>
               <Search className="size-4" />
               Suche
             </Link>
+            <div className="flex items-center max-sm:ml-auto">
+              <IconButton
+                label={archived ? "Archiv schließen" : "Archiv öffnen"}
+                aria-pressed={archived}
+                onClick={() => setArchived((current) => !current)}
+                className={archived ? "bg-sage text-on-sage hover:bg-sage/90 hover:text-on-sage" : ""}
+              >
+                <Archive className="size-5" />
+              </IconButton>
+            </div>
           </>
         }
       />
@@ -290,7 +291,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
       )}
 
       {list.isLoading && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((index) => (
             <RecipeCardSkeleton key={index} />
           ))}
@@ -353,7 +354,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
           <p className="text-xs text-ink-soft">
             {items.length} {plural(items.length, "Rezept", "Rezepte")}
           </p>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((recipe) => (
               <RecipeCard key={recipe.id} recipe={recipe} />
             ))}

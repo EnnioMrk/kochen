@@ -74,7 +74,7 @@ export function ProfilePage() {
   if (profileQuery.isPending || !profileQuery.data) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
-        <Card className="flex items-center gap-4 p-5">
+        <Card className="flex items-center gap-4 p-4">
           <Skeleton className="size-16 rounded-full" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-5 w-40" />
@@ -95,7 +95,7 @@ export function ProfilePage() {
   const deleted = Boolean(profile.user.deletedAt);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-4">
       <button
         type="button"
         className="tap inline-flex min-h-11 items-center gap-1 text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline"
@@ -105,7 +105,7 @@ export function ProfilePage() {
         Zurück
       </button>
 
-      <Card className="p-5">
+      <Card className="p-4">
         <div className="flex flex-wrap items-center gap-4">
           <Avatar name={profile.user.name} url={profile.user.avatarUrl} size={72} />
           <div className="min-w-0 flex-1">
@@ -138,7 +138,7 @@ export function ProfilePage() {
         )}
       </Card>
 
-      <Card className="p-5">
+      <Card className="p-4">
         <div className="flex items-center gap-2">
           <Users className="size-5 text-sage" />
           <h2 className="text-xl">Freunde</h2>

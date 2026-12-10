@@ -116,7 +116,7 @@ function PlatformCard({
   const result = test.data?.running ? null : test.data?.result ?? null;
 
   return (
-    <Card className="space-y-4 p-5">
+    <Card className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-xl">
           <KeyRound className="size-5 text-ink-soft" />

@@ -260,7 +260,7 @@ export function TutorialOverlay({ onClose }: { onClose: () => void }) {
         aria-labelledby="rezeptor-tour-title"
         aria-describedby="rezeptor-tour-body"
         tabIndex={-1}
-        className="tap absolute max-h-[calc(100dvh-32px)] overflow-y-auto rounded-[var(--radius-card)] border border-line bg-paper p-5 shadow-2xl outline-none"
+        className="tap absolute max-h-[calc(100dvh-32px)] overflow-y-auto rounded-[var(--radius-card)] border border-line bg-paper p-4 shadow-2xl outline-none"
         style={cardStyle}
       >
         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">

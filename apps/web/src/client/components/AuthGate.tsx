@@ -290,7 +290,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
               </Button>
             </div>
           ) : (
-            <form className="mt-5 space-y-3" onSubmit={submit}>
+            <form className="mt-4 space-y-3" onSubmit={submit}>
               {mode === "request" && answer?.status === "denied" && (
                 <p className="rounded-lg bg-ink/5 px-3 py-2 text-sm leading-relaxed text-ink-soft">
                   Die letzte Anfrage wurde abgelehnt.{answer.note ? ` ${answer.note}` : ""} Du kannst es erneut

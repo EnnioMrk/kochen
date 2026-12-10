@@ -46,6 +46,17 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Petrona", ui-serif, Georgia, "Times New Roman", serif;
 
+  /* Denser type. The app is a working list, not an essay: lines and
+     paragraphs sit closer than the browser defaults. */
+  --leading-relaxed: 1.45;
+  --text-sm--line-height: 1.2rem;
+  --text-base--line-height: 1.4rem;
+  --text-lg--line-height: 1.55rem;
+  --text-xl--line-height: 1.7rem;
+  --text-2xl--line-height: 1.9rem;
+  --text-3xl--line-height: 2.1rem;
+  --text-4xl--line-height: 2.35rem;
+
   --radius-card: 18px;
 }
 

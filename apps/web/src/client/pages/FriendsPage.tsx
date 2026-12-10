@@ -185,7 +185,7 @@ export function FriendsPage() {
         )}
 
         {incoming.length > 0 && (
-          <Card className="p-4 sm:p-5">
+          <Card className="p-4 sm:p-4">
             <h2 className="flex items-center gap-2 text-lg">
               <UserPlus className="size-5 text-brand" />
               Offene Anfragen
@@ -227,7 +227,7 @@ export function FriendsPage() {
           </Card>
         )}
 
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg">
               <QrCode className="size-5 text-sage" />
@@ -297,7 +297,7 @@ export function FriendsPage() {
           )}
         </Card>
 
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4 sm:p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Users className="size-5 text-sage" />
             <h2 className="text-lg">Deine Freunde</h2>
@@ -351,7 +351,7 @@ export function FriendsPage() {
         </Card>
 
         {suggestions.length > 0 && (
-          <Card className="p-4 sm:p-5">
+          <Card className="p-4 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <Users className="size-5 text-sage" />
               <h2 className="text-lg">Vielleicht kennst du sie</h2>

@@ -205,7 +205,7 @@ export function InstallPage() {
         </div>
       </div>
 
-      <Card className="mt-6 space-y-4 p-5">
+      <Card className="mt-6 space-y-4 p-4">
         {installed ? (
           <div className="space-y-3">
             <p className="flex items-center gap-2 font-medium text-ink">
@@ -282,7 +282,7 @@ export function InstallPage() {
         )}
       </Card>
 
-      <Card className="mt-4 p-5">
+      <Card className="mt-4 p-4">
         <h2 className="text-lg">Was die App kann</h2>
         <ul className="mt-2 space-y-2">
           <Step>Startet ohne Adressleiste, wie eine normale App.</Step>

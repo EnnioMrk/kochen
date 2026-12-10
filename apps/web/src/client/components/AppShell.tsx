@@ -7,7 +7,6 @@ import {
   Camera,
   Compass,
   LogOut,
-  Search,
   Settings,
   ShieldCheck,
   ShoppingBasket,
@@ -35,7 +34,6 @@ type NavItem = {
 const NAV: NavItem[] = [
   { to: "/", label: "Rezepte", icon: BookOpen, end: true, tour: "recipes" },
   { to: "/entdecken", label: "Entdecken", icon: Compass, tour: "discover" },
-  { to: "/suche", label: "Suche", icon: Search, tour: "search" },
   { to: "/einkauf", label: "Einkauf", icon: ShoppingBasket, tour: "shopping" },
   { to: "/freunde", label: "Freunde", icon: Users, tour: "friends" },
 ];
@@ -100,7 +98,7 @@ export function AppShell() {
           className="sticky top-0 z-40 border-b border-line/70 bg-paper/85 backdrop-blur-md"
           style={{ paddingTop: "var(--safe-top)" }}
         >
-          <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+          <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 sm:px-6">
             <Link to="/" className="mr-2 flex items-center gap-2" aria-label="Zur Rezeptliste">
               <BrandMark className="h-9 w-auto" />
               <BrandWordmark className="hidden h-6 w-auto text-ink lg:block" />
@@ -146,14 +144,6 @@ export function AppShell() {
                 </Link>
               )}
               <Link
-                to="/suche"
-                data-tour="search"
-                className="tap tap-target inline-flex size-10 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink md:hidden"
-                aria-label="Suche"
-              >
-                <Search className="size-5" />
-              </Link>
-              <Link
                 to="/benachrichtigungen"
                 className="tap tap-target relative inline-flex size-10 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink"
                 aria-label="Benachrichtigungen"
@@ -187,7 +177,7 @@ export function AppShell() {
 
         <UpdateBanner />
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
+        <main className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
           <Outlet context={{ me }} />
         </main>
 

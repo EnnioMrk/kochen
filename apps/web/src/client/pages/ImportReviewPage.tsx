@@ -108,7 +108,7 @@ function ScreenshotPanel({ reason, onStarted }: { reason: string; onStarted: (id
   };
 
   return (
-    <Card className="border-gold/40 bg-gold/5 p-4 sm:p-5">
+    <Card className="border-gold/40 bg-gold/5 p-4 sm:p-4">
       <h2 className="flex items-center gap-2 text-lg">
         <ImagePlus className="size-5 text-gold" />
         Screenshot nachreichen
@@ -303,7 +303,7 @@ export function ImportReviewPage() {
     return (
       <div className="mx-auto max-w-3xl">
         <PageHeader title="Entwurf prüfen" />
-        <Card className="space-y-3 p-5">
+        <Card className="space-y-3 p-4">
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-3 w-full" />
           <Skeleton className="h-3 w-2/3" />
@@ -424,7 +424,7 @@ export function ImportReviewPage() {
       )}
 
       {job.state === "failed" && (
-        <Card className="p-5">
+        <Card className="p-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 size-5 shrink-0 text-danger" />
             <div>
@@ -476,7 +476,7 @@ export function ImportReviewPage() {
         />
       )}
 
-      <div className="mt-5 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
         {job.state === "needs_review" && job.timings?.totalMs !== undefined && (
           <>
             <span className="tabular-nums">

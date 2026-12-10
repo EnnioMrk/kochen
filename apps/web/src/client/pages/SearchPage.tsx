@@ -141,7 +141,7 @@ export function SearchPage() {
         subtitle="Sage in deinen Worten, was du kochen möchtest. Die Suche liest daraus einen Filter."
       />
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <form onSubmit={submit} className="space-y-3">
           <label htmlFor="search-query" className="block text-sm font-medium text-ink">
             Beschreibe, was du suchst
@@ -178,7 +178,7 @@ export function SearchPage() {
       </Card>
 
       {!query && !urlFilter && (
-        <Card className="mt-5 p-5">
+        <Card className="mt-4 p-4">
           <h2 className="text-lg">Noch keine Suche</h2>
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
             Beschreibe einen Wunsch in eigenen Worten. Zum Beispiel:
@@ -204,7 +204,7 @@ export function SearchPage() {
       )}
 
       {(query || urlFilter) && search.isPending && (
-        <Card className="mt-5 space-y-4 p-4" aria-busy="true">
+        <Card className="mt-4 space-y-4 p-4" aria-busy="true">
           <p className="text-sm text-ink-soft">Die Suche liest deinen Wunsch …</p>
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="flex items-center gap-3">
@@ -220,7 +220,7 @@ export function SearchPage() {
 
       {(query || urlFilter) && search.isError && (
         <div role="alert">
-          <Card className="mt-5 border-danger/30 bg-danger/5 p-4">
+          <Card className="mt-4 border-danger/30 bg-danger/5 p-4">
             <p className="flex items-start gap-2 text-sm text-danger">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               {searchErrorText(search.error)}
@@ -236,7 +236,7 @@ export function SearchPage() {
       )}
 
       {first && (
-        <div className="mt-5 space-y-3" aria-busy={search.isFetching}>
+        <div className="mt-4 space-y-3" aria-busy={search.isFetching}>
           <div>
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
               So wurde dein Wunsch gelesen

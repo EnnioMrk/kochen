@@ -293,7 +293,7 @@ export function RecipeDetailPage() {
   ].filter((row): row is { label: string; value: string } => row !== null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Card className="overflow-hidden">
         <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
           <div className="relative aspect-[16/10] overflow-hidden bg-paper-2 sm:aspect-[16/9] md:aspect-auto md:min-h-80">
@@ -329,7 +329,7 @@ export function RecipeDetailPage() {
             )}
           </div>
 
-          <div className="min-w-0 p-5 sm:p-7">
+          <div className="min-w-0 p-4 sm:p-7">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="sage">{VISIBILITY_LABEL[recipe.visibility]}</Badge>
               <Badge>{SOURCE_LABEL[recipe.sourceType]}</Badge>
@@ -481,9 +481,9 @@ export function RecipeDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-5">
-          <Card className="p-5">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-4">
+          <Card className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl">Zutaten</h2>
               <ServingsStepper
@@ -526,7 +526,7 @@ export function RecipeDetailPage() {
             )}
           </Card>
 
-          <Card className="p-5">
+          <Card className="p-4">
             <h2 className="text-xl">Schritte</h2>
             {recipe.steps.length === 0 ? (
               <p className="mt-2 text-sm text-ink-soft">Keine Schritte eingetragen.</p>
@@ -555,7 +555,7 @@ export function RecipeDetailPage() {
           </Card>
 
           {recipe.parentId && (
-            <Card className="p-5">
+            <Card className="p-4">
               <h2 className="text-xl">Vergleich mit dem Original</h2>
               {diff.isLoading && (
                 <div className="mt-3 space-y-2">
@@ -592,7 +592,7 @@ export function RecipeDetailPage() {
             </Card>
           )}
 
-          <Card className="p-5">
+          <Card className="p-4">
             <CommentsSection
               recipeId={id}
               canComment={recipe.canComment}
@@ -602,8 +602,8 @@ export function RecipeDetailPage() {
           </Card>
         </div>
 
-        <aside className="min-w-0 space-y-5">
-          <Card className="p-5">
+        <aside className="min-w-0 space-y-4">
+          <Card className="p-4">
             <h2 className="text-base">Details</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex items-baseline justify-between gap-3">
@@ -644,7 +644,7 @@ export function RecipeDetailPage() {
           </Card>
 
           {(recipe.sourceUrl || recipe.rawText || recipe.transcript) && (
-            <Card className="p-5">
+            <Card className="p-4">
               <h2 className="text-base">Quelle</h2>
               {recipe.sourceUrl && (
                 <a
@@ -681,7 +681,7 @@ export function RecipeDetailPage() {
           )}
 
           {gallery.length > 0 && (
-            <Card className="p-5">
+            <Card className="p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-base">
                   <Camera className="size-4 text-ink-soft" />
@@ -711,7 +711,7 @@ export function RecipeDetailPage() {
           )}
 
           {recipe.canEdit && (
-            <Card className="space-y-2 p-5">
+            <Card className="space-y-2 p-4">
               <h2 className="text-base">Verwalten</h2>
               <Button
                 variant="secondary"

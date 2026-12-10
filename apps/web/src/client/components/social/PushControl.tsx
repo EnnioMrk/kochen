@@ -180,5 +180,5 @@ export function PushControl({ compact = false }: { compact?: boolean }) {
   );
 
   if (compact) return body;
-  return <Card className="p-4 sm:p-5">{body}</Card>;
+  return <Card className="p-4 sm:p-4">{body}</Card>;
 }

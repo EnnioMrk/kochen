@@ -64,7 +64,7 @@ export function InvitePage() {
         subtitle="Über diesen Link verbindet ihr eure Konten. Beide Seiten bestätigen."
       />
 
-      <Card className="p-5">
+      <Card className="p-4">
         {result ? (
           <div className="text-center">
             <CheckCircle2 className="mx-auto size-10 text-sage" />

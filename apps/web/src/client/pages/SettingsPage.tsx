@@ -179,7 +179,7 @@ export function SettingsPage() {
     return (
       <div className="mx-auto max-w-2xl">
         <PageHeader title="Einstellungen" />
-        <Card className="p-5">
+        <Card className="p-4">
           <p className="text-sm text-danger">Die Einstellungen konnten nicht geladen werden.</p>
           <Button variant="secondary" size="sm" className="mt-3" onClick={() => void me.refetch()}>
             Erneut versuchen
@@ -196,11 +196,11 @@ export function SettingsPage() {
         subtitle="Darstellung, Kochen, Sichtbarkeit und Benachrichtigungen. Alles gilt nur für dich."
       />
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <ThemePicker />
       </Card>
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <h2 className="text-lg">Name</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           So sehen dich deine Freunde. Rezeptor ist nicht öffentlich, dein Name bleibt im Freundeskreis.
@@ -228,7 +228,7 @@ export function SettingsPage() {
         </Button>
       </Card>
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <h2 className="flex items-center gap-2 text-lg">
           <Sparkles className="size-5 text-sage" />
           Kochen
@@ -256,7 +256,7 @@ export function SettingsPage() {
         </p>
       </Card>
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <h2 className="text-lg">Freunde</h2>
         <Switch
           checked={friendListVisible}
@@ -279,7 +279,7 @@ export function SettingsPage() {
 
       <PushControl />
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <h2 className="text-lg">App</h2>
         <dl className="mt-2 space-y-2 text-sm">
           <div className="flex flex-wrap justify-between gap-2">
@@ -322,7 +322,7 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <h2 className="text-lg">Konto</h2>
         <p className="mt-1 text-sm text-ink-soft">
           Angemeldet als {me.data.email ?? me.data.name}. Die Abmeldung beendet die Sitzung in diesem Browser.
@@ -334,7 +334,7 @@ export function SettingsPage() {
       </Card>
 
       {isAdmin && (
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg">
               <Shield className="size-5 text-sage" />

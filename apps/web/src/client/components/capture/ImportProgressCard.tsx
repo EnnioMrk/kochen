@@ -196,7 +196,7 @@ export function ImportProgressCard({
   const position = job.position ?? null;
 
   return (
-    <Card className="p-5">
+    <Card className="p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-lg leading-tight">
           {complete

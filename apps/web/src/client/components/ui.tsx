@@ -324,13 +324,13 @@ export function PageHeader({
   titleAddon?: ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-3xl leading-tight text-balance sm:text-4xl">{title}</h1>
           {titleAddon}
         </div>
-        {subtitle && <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-soft">{subtitle}</p>}
+        {subtitle && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-soft">{subtitle}</p>}
       </div>
       {actions && (
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>a]:flex-1 max-sm:[&>button]:flex-1">
@@ -612,7 +612,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-paper p-5 pb-[calc(1.25rem+var(--safe-bottom))] shadow-2xl sm:max-h-[85dvh] sm:rounded-2xl sm:pb-5"
+        className="max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-paper p-4 pb-[calc(1.25rem+var(--safe-bottom))] shadow-2xl sm:max-h-[85dvh] sm:rounded-2xl sm:pb-5"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-4">
@@ -622,7 +622,7 @@ export function Modal({
           </IconButton>
         </div>
         {children}
-        {footer && <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>}
+        {footer && <div className="mt-4 flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>
   );

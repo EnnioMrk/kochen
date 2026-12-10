@@ -199,7 +199,7 @@ export function CommentsSection({
         </p>
       )}
 
-      <ul className="space-y-5">
+      <ul className="space-y-4">
         {roots.map((root) => {
           const replies = root.replies ?? [];
           const canDelete = Boolean(
