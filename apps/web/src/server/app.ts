@@ -72,6 +72,12 @@ app.use("*", async (c, next) => {
     c.header("cache-control", "public, max-age=31536000, immutable");
     return;
   }
+  // The worker script must be checked on every load. A four-hour cache would
+  // keep a new worker away for hours.
+  if (path === "/sw.js") {
+    c.header("cache-control", "no-cache");
+    return;
+  }
   // A route that chose its own caching keeps it: the share card is public and
   // a chat app may fetch it long after the message.
   if (c.res.headers.has("cache-control")) return;

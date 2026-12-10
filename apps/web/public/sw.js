@@ -1,6 +1,7 @@
 // Push and update hints need a service worker. The app itself is online only:
 // the old shell cache held no JavaScript, so offline never rendered a page.
-// This file keeps push and drops the cache and the fetch handler.
+// This file keeps push and drops the cache. A navigation-only fetch handler
+// keeps the PWA installable without putting assets or images behind the worker.
 const CACHE_PREFIXES = ["rezeptor-shell-", "kochen-"];
 
 self.addEventListener("install", () => {
@@ -20,6 +21,12 @@ self.addEventListener("activate", (event) => {
       )
       .then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET" || request.mode !== "navigate") return;
+  event.respondWith(fetch(request));
 });
 
 self.addEventListener("push", (event) => {

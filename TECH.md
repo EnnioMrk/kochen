@@ -794,8 +794,8 @@ site card and not a teaser.
   installed on the home screen**. The UI asks for installation before it asks
   for notification permission.
 - One service worker handles `push` and `notificationclick`. It keeps no
-  cache and has no fetch handler: the app is online only. The old shell cache
-  held no JavaScript, so offline never rendered a page.
+  cache. A navigation-only fetch handler keeps the PWA installable. The old
+  shell cache held no JavaScript, so offline never rendered a page.
 - Bell list reads the same `notifications` rows. Push is a hint; the list is
   the record. A missed push loses nothing.
 - Events: comment, reply, friend request, new variation, timer end, finished
