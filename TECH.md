@@ -323,6 +323,15 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   another app opens the app, which queues the link at once and goes to the
   review page. The share may arrive as `url`, `text` or `title`, so
   `client/lib/share.ts` finds the one http(s) link.
+- Install page: `/installieren` needs no account. iOS never fires an install
+  prompt, so the page shows steps. Safari 26 moved the Share button into the
+  page menu and hid "Zum Home-Bildschirm" behind "Mehr anzeigen", so
+  `iosMajorVersion` picks the first tap from the user agent and every version
+  then reads the same short steps. Only Safari adds a page to the home screen
+  on iOS, so `otherIosBrowser` names Chrome, Edge and Firefox and sends them
+  there. A shared link often opens in the browser of a chat app, which has no
+  install at all, so `inAppBrowser` names the app and the page offers the link
+  to copy.
 - The worker owns the queue, so a capture continues after the app closes. On
   `needs_review` the worker writes an `import_ready` notification and a push
   job. The push opens `/import/<id>`.

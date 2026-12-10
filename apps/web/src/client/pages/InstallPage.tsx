@@ -1,13 +1,16 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Check, Download, Share, Smartphone, SquarePlus } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, Share, Smartphone, SquarePlus } from "lucide-react";
 import { Button, Card, useToast } from "../components/ui";
 import { BrandMark, BrandWordmark } from "../components/Brand";
 import { session as platformSession } from "../lib/platform";
 import {
+  inAppBrowser,
   installPromptAvailable,
+  iosMajorVersion,
   isIosDevice,
   isStandalone,
+  otherIosBrowser,
   promptInstall,
   subscribeInstall,
   wasInstalledThisSession,
@@ -23,6 +26,114 @@ function Step({ children }: { children: React.ReactNode }) {
   );
 }
 
+const SHARE_ICON = <Share className="inline size-4 align-[-2px]" aria-hidden />;
+const PLUS_ICON = <SquarePlus className="inline size-4 align-[-2px]" aria-hidden />;
+
+/** Copies this page, so a person can leave an app browser for Safari or Chrome. */
+function CopyLink() {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.push("Link kopiert. Füge ihn im Browser ein.", "success");
+    } catch {
+      toast.push("Kopieren ging nicht. Tippe die Adresse im Browser ein.", "info");
+    }
+  };
+  return (
+    <Button variant="secondary" className="w-full" onClick={() => void copy()}>
+      <Copy className="size-4" />
+      Link kopieren
+    </Button>
+  );
+}
+
+/**
+ * The Safari steps. iOS 26 moved the Share button into the page menu beside the
+ * address and hid "Zum Home-Bildschirm" behind "Mehr anzeigen"; iOS 27 moved
+ * the menu to the left. The page picks the first tap from the reported
+ * version, and the steps that stay true for every version stay short.
+ */
+function SafariSteps() {
+  const version = iosMajorVersion();
+  return (
+    <div id="install-anleitung" className="space-y-3">
+      <p className="flex items-center gap-2 font-medium text-ink">
+        <Smartphone className="size-4 text-brand" />
+        So installierst du die App auf iPhone und iPad
+      </p>
+      <ol className="space-y-2">
+        <Step>
+          Öffne diese Seite in <strong>Safari</strong>. Nur Safari legt eine Web-App an.
+        </Step>
+        {version !== null && version >= 27 ? (
+          <Step>
+            Tippe links neben der Adresse auf die drei Linien und dann auf {SHARE_ICON}{" "}
+            <strong>Teilen</strong>.
+          </Step>
+        ) : version === 26 ? (
+          <Step>
+            Tippe rechts neben der Adresse auf die drei Punkte und dann auf {SHARE_ICON}{" "}
+            <strong>Teilen</strong>. Steht das Teilen-Symbol in der Leiste, tippe direkt darauf.
+          </Step>
+        ) : (
+          <Step>
+            Tippe auf {SHARE_ICON} <strong>Teilen</strong>. Bis iOS 18 steht das Symbol in der
+            Leiste; seit iOS 26 liegt es im Seitenmenü neben der Adresse.
+          </Step>
+        )}
+        <Step>
+          Tippe auf <strong>Mehr anzeigen</strong>. Erst dann steht{" "}
+          <strong>Zum Home-Bildschirm</strong> in der Liste (auf manchen Versionen „Zu
+          Home-Bildschirm hinzufügen“).
+        </Step>
+        <Step>
+          Wähle {PLUS_ICON} <strong>Zum Home-Bildschirm</strong> und lass{" "}
+          <strong>Als Web-App öffnen</strong> eingeschaltet.
+        </Step>
+        <Step>
+          Tippe auf <strong>Hinzufügen</strong>.
+        </Step>
+      </ol>
+      <div className="space-y-1.5 rounded-lg bg-ink/5 px-3 py-2 text-xs leading-relaxed text-ink-soft">
+        <p>
+          Fehlt der Eintrag auch nach „Mehr anzeigen“? Scrolle ganz nach unten, tippe auf{" "}
+          <strong>Aktionen bearbeiten</strong> und dann beim Eintrag auf das grüne Plus.
+        </p>
+        <p>
+          In einem privaten Tab fehlt „Zum Home-Bildschirm“ immer. Öffne die Seite in einem
+          normalen Tab.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Chrome, Edge and the rest of Android. */
+function AndroidSteps({ spent }: { spent: boolean }) {
+  return (
+    <div id="install-anleitung" className="space-y-2">
+      <p className="font-medium text-ink">So installierst du die App</p>
+      <ol className="space-y-2">
+        <Step>Öffne das Browsermenü mit den drei Punkten.</Step>
+        <Step>
+          Wähle <strong>App installieren</strong> oder <strong>Zum Startbildschirm</strong>.
+        </Step>
+        <Step>Bestätige die Installation.</Step>
+      </ol>
+      <p className="text-xs leading-relaxed text-ink-soft">
+        Manche Browser bieten keine Installation an. Chrome, Edge und Safari können es.
+      </p>
+      {spent && (
+        <p className="rounded-lg bg-ink/5 px-3 py-2 text-xs leading-relaxed text-ink-soft">
+          Der Browser hat sein Installationsfenster schon einmal geöffnet. Er zeigt es erst nach
+          einem Neuladen der Seite wieder. Bis dahin führt das Browsermenü zum Ziel.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function InstallPage() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -30,7 +141,10 @@ export function InstallPage() {
   const standalone = isStandalone();
   const installed = standalone || wasInstalledThisSession();
   const ios = isIosDevice();
+  const app = inAppBrowser();
+  const other = ios && !app ? otherIosBrowser() : null;
   const spent = wasPromptSpent();
+  const browser = ios ? "Safari" : "Chrome";
 
   /* The way back to the recipes only makes sense for a signed in person: a
      visitor without an account would land on the gate. The session cookie is
@@ -108,61 +222,61 @@ export function InstallPage() {
         ) : (
           <>
             {/* Never disabled: a spent browser prompt must still lead somewhere.
-                On iOS there is no window at all, so only the steps show. */}
-            {!ios && (
+                On iOS there is no window at all, and an app browser has no
+                install step, so only the steps show there. */}
+            {!ios && !app && (
               <Button size="lg" className="w-full" onClick={() => void install()}>
                 <Download className="size-4" />
                 App installieren
               </Button>
             )}
 
-            {available ? (
-              <p className="text-sm leading-relaxed text-ink-soft">
-                Ein Tipp auf den Knopf öffnet das Installationsfenster des Browsers. Danach steht
-                Rezeptor im App-Menü und auf dem Home-Bildschirm.
-              </p>
-            ) : ios ? (
-              <div id="install-anleitung" className="space-y-2">
-                <p className="flex items-center gap-2 font-medium text-ink">
-                  <Smartphone className="size-4 text-brand" />
-                  So installierst du die App auf iPhone und iPad
+            {app ? (
+              <div className="space-y-3">
+                <p className="font-medium text-ink">
+                  {app === "einer App" ? "Du bist in einer App." : `Du bist in ${app}.`}
+                </p>
+                <p className="text-sm leading-relaxed text-ink-soft">
+                  Diese Ansicht kann die Seite nicht zum Home-Bildschirm hinzufügen. Öffne sie in{" "}
+                  <strong>{browser}</strong>.
                 </p>
                 <ol className="space-y-2">
+                  <Step>Tippe auf das Menü der App: drei Punkte, ein Kompass oder „…“.</Step>
                   <Step>
-                    Öffne diese Seite in <strong>Safari</strong>.
+                    Wähle <strong>In {browser} öffnen</strong>.
                   </Step>
                   <Step>
-                    Tippe auf <Share className="inline size-4 align-[-2px]" aria-hidden /> <strong>Teilen</strong>.
-                  </Step>
-                  <Step>
-                    Wähle <SquarePlus className="inline size-4 align-[-2px]" aria-hidden />{" "}
-                    <strong>Zum Home-Bildschirm</strong> und dann <strong>Hinzufügen</strong>.
+                    Fehlt der Eintrag, kopiere den Link und füge ihn in {browser} ein.
                   </Step>
                 </ol>
-                <p className="text-xs leading-relaxed text-ink-soft">
-                  iOS zeigt kein Installationsfenster. Nur Safari kann die App anlegen.
-                </p>
+                <CopyLink />
+                {ios ? <SafariSteps /> : <AndroidSteps spent={spent} />}
               </div>
+            ) : ios ? (
+              other ? (
+                <div className="space-y-3">
+                  <p className="font-medium text-ink">
+                    {other} legt auf dem iPhone keine Web-App an.
+                  </p>
+                  <p className="text-sm leading-relaxed text-ink-soft">
+                    Das geht nur in Safari. Öffne die Seite dort.
+                  </p>
+                  <CopyLink />
+                  <SafariSteps />
+                </div>
+              ) : (
+                <SafariSteps />
+              )
             ) : (
-              <div id="install-anleitung" className="space-y-2">
-                <p className="font-medium text-ink">So installierst du die App</p>
-                <ol className="space-y-2">
-                  <Step>Öffne das Browsermenü mit den drei Punkten.</Step>
-                  <Step>
-                    Wähle <strong>App installieren</strong> oder <strong>Zum Startbildschirm</strong>.
-                  </Step>
-                  <Step>Bestätige die Installation.</Step>
-                </ol>
-                <p className="text-xs leading-relaxed text-ink-soft">
-                  Manche Browser bieten keine Installation an. Chrome, Edge und Safari können es.
-                </p>
-                {spent && (
-                  <p className="rounded-lg bg-ink/5 px-3 py-2 text-xs leading-relaxed text-ink-soft">
-                    Der Browser hat sein Installationsfenster schon einmal geöffnet. Er zeigt es erst
-                    nach einem Neuladen der Seite wieder. Bis dahin führt das Browsermenü zum Ziel.
+              <>
+                {available && (
+                  <p className="text-sm leading-relaxed text-ink-soft">
+                    Ein Tipp auf den Knopf öffnet das Installationsfenster des Browsers. Danach
+                    steht Rezeptor im App-Menü und auf dem Home-Bildschirm.
                   </p>
                 )}
-              </div>
+                <AndroidSteps spent={spent} />
+              </>
             )}
           </>
         )}

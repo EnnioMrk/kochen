@@ -71,3 +71,59 @@ describe("install prompt", () => {
     expect(second.wasPromptSpent()).toBe(false);
   });
 });
+
+function fakeNavigator(userAgent: string, platform = "iPhone") {
+  vi.stubGlobal("navigator", { userAgent, platform, maxTouchPoints: 5 });
+}
+
+const IPHONE_SAFARI_18 =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
+
+describe("where the page runs", () => {
+  it("names the chat app that opened a shared link", async () => {
+    const install = await load();
+    fakeNavigator(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 400.0.0",
+    );
+    expect(install.inAppBrowser()).toBe("Instagram");
+    expect(install.otherIosBrowser()).toBeNull();
+  });
+
+  it("keeps Safari itself free of a false alarm", async () => {
+    const install = await load();
+    fakeNavigator(IPHONE_SAFARI_18);
+    expect(install.inAppBrowser()).toBeNull();
+    expect(install.otherIosBrowser()).toBeNull();
+  });
+
+  it("names the iOS browser that cannot add a page", async () => {
+    const install = await load();
+    fakeNavigator(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1",
+    );
+    expect(install.otherIosBrowser()).toBe("Chrome");
+  });
+
+  it("reads the iOS version from the phone agent and from Safari on iPad", async () => {
+    const install = await load();
+    fakeNavigator(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 27_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1",
+    );
+    expect(install.iosMajorVersion()).toBe(27);
+
+    fakeNavigator(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+      "MacIntel",
+    );
+    expect(install.iosMajorVersion()).toBe(26);
+  });
+
+  it("leaves the version unknown on a device that does not report it", async () => {
+    const install = await load();
+    fakeNavigator(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "Linux x86_64",
+    );
+    expect(install.iosMajorVersion()).toBeNull();
+  });
+});
