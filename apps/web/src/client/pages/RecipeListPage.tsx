@@ -143,6 +143,10 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
         }
         actions={
           <>
+            <Button variant="secondary" size="sm" onClick={() => navigate("/neu")}>
+              <Plus className="size-4" />
+              Neu
+            </Button>
             <Button
               variant={archived ? "sage" : "secondary"}
               size="sm"

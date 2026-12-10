@@ -124,6 +124,17 @@ export function AppShell() {
               ))}
             </nav>
             <div className="ml-auto flex items-center gap-1">
+              {/* The bottom bar holds this button on a phone. A wide screen has
+                  the bar hidden, so the header carries the same way in. */}
+              <Link
+                to="/erfassen"
+                data-tour="capture"
+                aria-label="Erfassen"
+                className="tap mr-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-brand px-3 text-sm font-medium text-on-brand shadow-sm transition hover:bg-brand-dark max-md:hidden"
+              >
+                <Camera className="size-4" />
+                <span className="hidden lg:inline">Erfassen</span>
+              </Link>
               {isAdmin && (
                 <Link
                   to="/admin"
