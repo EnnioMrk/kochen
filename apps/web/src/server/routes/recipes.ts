@@ -23,6 +23,8 @@ import {
 import { attachTags } from "../tags-lib";
 import { createRecipe, bakingText, writeLines } from "../recipe-write";
 import { normalizeUploadedPhoto } from "../photo-normalize";
+import { deleteObject, signedGet } from "../media";
+import { toImage } from "../serializers";
 import { purgeExpiredRecipes, TRASH_RETENTION_DAYS } from "../trash";
 import type { AppEnv } from "../types";
 import { body, idParam, linkToken, query } from "../validate";
@@ -62,8 +64,15 @@ const ImageInput = z.object({
   key: z.string().min(1).max(500),
   width: z.number().int().positive().nullable().optional(),
   height: z.number().int().positive().nullable().optional(),
-  kind: z.enum(["cover", "step", "original"]).default("cover"),
-  position: z.number().int().nonnegative().default(0),
+  /** "cover" replaces the current title picture. Extra photos stay "original". */
+  kind: z.enum(["cover", "step", "original"]).default("original"),
+});
+
+const ImageOrderInput = z.object({
+  /** Every image id of the recipe, first to last. */
+  order: z.array(z.string().uuid()).max(100),
+  /** The image that becomes the title picture. Null takes the first image. */
+  coverId: z.string().uuid().nullable().optional(),
 });
 
 recipes.get("/", async (c) => {
@@ -235,19 +244,108 @@ recipes.post("/:id/images", async (c) => {
   // Every photo is downscaled to 1080p and stored as lossless WebP. The raw
   // upload goes away, so the recipe never links to a 50 MB camera file.
   const photo = await normalizeUploadedPhoto(input.key);
-  // A new cover wins: every older cover moves one step back.
-  if (input.kind === "cover") {
-    await sql`
-      update images set position = position + 1
+  const current = await sql<{ count: number; next: number }[]>`
+    select count(*)::int as count, coalesce(max(position) + 1, 0)::int as next
+    from images where recipe_id = ${row.id}
+  `;
+  const count = current[0]?.count ?? 0;
+  // The first photo of a recipe is its cover. A later photo only replaces the
+  // cover when the caller asks for it.
+  const makeCover = input.kind === "cover" || count === 0;
+  const inserted = await sql.begin(async (tx) => {
+    if (makeCover) {
+      await tx`update images set kind = 'original' where recipe_id = ${row.id} and kind = 'cover'`;
+      await tx`update images set position = position + 1 where recipe_id = ${row.id}`;
+    }
+    const rows = await tx<
+      { id: string; key: string; width: number | null; height: number | null; kind: string; position: number }[]
+    >`
+      insert into images (recipe_id, r2_key, width, height, kind, position)
+      values (${row.id}, ${photo.key}, ${photo.width ?? input.width ?? null},
+              ${photo.height ?? input.height ?? null}, ${makeCover ? "cover" : input.kind},
+              ${makeCover ? 0 : current[0]?.next ?? 0})
+      returning id, r2_key as key, width, height, kind, position
+    `;
+    const image = rows[0];
+    if (!image) throw new Error("image_insert_failed");
+    return image;
+  });
+  return ok(
+    c,
+    { image: toImage({ ...inserted, url: await signedGet(inserted.key) }) },
+    201,
+  );
+});
+
+/** Reorder every image and choose the title picture in one call. */
+recipes.patch("/:id/images", async (c) => {
+  const user = c.get("user");
+  const { row, access } = await requireVisible(user.id, idParam(c));
+  if (!access.edit) throw forbidden();
+  const input = await body(c, ImageOrderInput);
+  const sql = db();
+  const rows = await sql<{ id: string; kind: string }[]>`
+    select id, kind from images where recipe_id = ${row.id}
+  `;
+  const owned = new Set(rows.map((image) => image.id));
+  const unique = new Set(input.order);
+  if (
+    input.order.length !== owned.size ||
+    unique.size !== input.order.length ||
+    input.order.some((id) => !owned.has(id))
+  ) {
+    throw invalid("image_order_mismatch");
+  }
+  if (input.coverId && !owned.has(input.coverId)) throw invalid("image_cover_mismatch");
+  const coverId = input.coverId === undefined ? undefined : (input.coverId ?? input.order[0] ?? null);
+  await sql.begin(async (tx) => {
+    for (const [index, id] of input.order.entries()) {
+      await tx`update images set position = ${index} where id = ${id} and recipe_id = ${row.id}`;
+    }
+    if (coverId !== undefined) {
+      await tx`update images set kind = 'original' where recipe_id = ${row.id} and kind = 'cover'`;
+      if (coverId) {
+        await tx`update images set kind = 'cover' where id = ${coverId} and recipe_id = ${row.id}`;
+      }
+    }
+  });
+  return ok(c, { updated: true, coverId: coverId ?? null });
+});
+
+recipes.delete("/:id/images/:imageId", async (c) => {
+  const user = c.get("user");
+  const { row, access } = await requireVisible(user.id, idParam(c));
+  if (!access.edit) throw forbidden();
+  const imageId = idParam(c, "imageId");
+  const sql = db();
+  const rows = await sql<{ key: string }[]>`
+    select r2_key as key from images where id = ${imageId} and recipe_id = ${row.id}
+  `;
+  const image = rows[0];
+  if (!image) throw notFound();
+  await sql.begin(async (tx) => {
+    await tx`delete from images where id = ${imageId} and recipe_id = ${row.id}`;
+    await tx`
+      with ordered as (
+        select id, (row_number() over (order by position) - 1)::int as position
+        from images where recipe_id = ${row.id}
+      )
+      update images i set position = ordered.position
+      from ordered where i.id = ordered.id
+    `;
+    const covers = await tx<{ count: number }[]>`
+      select count(*)::int as count from images
       where recipe_id = ${row.id} and kind = 'cover'
     `;
-  }
-  await sql`
-    insert into images (recipe_id, r2_key, width, height, kind, position)
-    values (${row.id}, ${photo.key}, ${photo.width ?? input.width ?? null},
-            ${photo.height ?? input.height ?? null}, ${input.kind}, ${input.position})
-  `;
-  return ok(c, { attached: true });
+    if ((covers[0]?.count ?? 0) === 0) {
+      await tx`
+        update images set kind = 'cover'
+        where id = (select id from images where recipe_id = ${row.id} order by position limit 1)
+      `;
+    }
+  });
+  await deleteObject(image.key).catch(() => {});
+  return ok(c, { deleted: true });
 });
 
 recipes.post("/:id/cook", async (c) => {

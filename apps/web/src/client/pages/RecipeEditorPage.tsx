@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { RecipeDetail, Tag, UnitKey } from "@rezeptor/contracts";
+import type { Limits, RecipeDetail, RecipeImage, Tag, UnitKey } from "@rezeptor/contracts";
 import { DEFAULT_LIMITS } from "@rezeptor/contracts";
 import { TAG_GENERA, UNITS, slugifyTag, tagGenus } from "@rezeptor/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   Plus,
   Save,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -291,6 +292,20 @@ function buildLines(values: FormValues) {
   };
 }
 
+/**
+ * One picture in the editor. A saved picture keeps its id and url; a new one
+ * waits as a file until the recipe is saved.
+ */
+type EditorImage = {
+  key: string;
+  id?: string;
+  url?: string;
+  file?: File;
+  previewUrl?: string;
+  width?: number | null;
+  height?: number | null;
+};
+
 export function RecipeEditorPage() {
   const { id } = useParams<{ id: string }>();
   const editing = Boolean(id);
@@ -306,16 +321,25 @@ export function RecipeEditorPage() {
   const [tagQuery, setTagQuery] = useState("");
   const [debouncedTagQuery, setDebouncedTagQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [editingCover, setEditingCover] = useState<File | null>(null);
-  const coverInputRef = useRef<HTMLInputElement>(null);
+  const [images, setImages] = useState<EditorImage[]>([]);
+  const [coverKey, setCoverKey] = useState<string | null>(null);
+  const [initialImageIds, setInitialImageIds] = useState<string[]>([]);
+  const [editingPhoto, setEditingPhoto] = useState<File | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const imagesRef = useRef<EditorImage[]>([]);
 
   const detail = useQuery({
     queryKey: qk.recipe(id ?? "new"),
     queryFn: () => api<RecipeDetail>(`/api/recipes/${id}`),
     enabled: editing && Boolean(id),
   });
+
+  const limitsQuery = useQuery({
+    queryKey: qk.limits,
+    queryFn: () => api<Limits>("/api/imports/limits"),
+    staleTime: 5 * 60_000,
+  });
+  const limits = limitsQuery.data ?? DEFAULT_LIMITS;
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -364,6 +388,21 @@ export function RecipeEditorPage() {
     if (editing && detail.data && !initialized) {
       reset(fromDetail(detail.data));
       setShowServingsMax(Boolean(detail.data.servingsMax));
+      const saved = detail.data.images.map((image) => ({
+        key: image.id ?? crypto.randomUUID(),
+        id: image.id,
+        url: image.url,
+        width: image.width,
+        height: image.height,
+      }));
+      const coverIndex = detail.data.images.findIndex((image) => image.kind === "cover");
+      setImages(saved);
+      setCoverKey(saved[coverIndex >= 0 ? coverIndex : 0]?.key ?? null);
+      setInitialImageIds(
+        detail.data.images
+          .map((image) => image.id)
+          .filter((imageId): imageId is string => Boolean(imageId)),
+      );
       setInitialized(true);
     }
   }, [editing, detail.data, initialized, reset]);
@@ -395,6 +434,120 @@ export function RecipeEditorPage() {
       ),
     staleTime: 60_000,
   });
+
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
+  useEffect(
+    () => () => {
+      for (const image of imagesRef.current) {
+        if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
+      }
+    },
+    [],
+  );
+
+  const addPhotos = (files: File[]) => {
+    if (files.length === 0) return;
+    const entries: EditorImage[] = files.map((file) => ({
+      key: crypto.randomUUID(),
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setImages((current) => [...current, ...entries]);
+    if (!coverKey) setCoverKey(entries[0]?.key ?? null);
+  };
+
+  const pickPhotos = (selected: File[]) => {
+    if (selected.length === 0) return;
+    if (images.length + selected.length > limits.maxPhotos) {
+      toast.push(
+        `Erlaubt sind ${limits.maxPhotos} Fotos je Rezept. Du hast schon ${images.length}.`,
+        "error",
+      );
+      return;
+    }
+    const problem =
+      checkFiles(selected, "photo", limits) ??
+      selected.map((file) => unreadableFileMessage(file)).find(Boolean) ??
+      null;
+    if (problem) {
+      toast.push(problem, "error");
+      return;
+    }
+    // One photo keeps the crop and rotate step. A batch goes in as it is.
+    if (selected.length === 1) {
+      setEditingPhoto(selected[0]!);
+    } else {
+      addPhotos(selected);
+    }
+  };
+
+  const moveImage = (index: number, step: -1 | 1) => {
+    const target = index + step;
+    if (target < 0 || target >= images.length) return;
+    const next = [...images];
+    const current = next[index];
+    const other = next[target];
+    if (!current || !other) return;
+    next[index] = other;
+    next[target] = current;
+    setImages(next);
+  };
+
+  const removeImage = (key: string) => {
+    const removed = images.find((image) => image.key === key);
+    if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+    const next = images.filter((image) => image.key !== key);
+    setImages(next);
+    if (coverKey === key) setCoverKey(next[0]?.key ?? null);
+  };
+
+  /** Attach new photos, drop removed ones, then store order and cover. */
+  const applyImages = async (recipeId: string) => {
+    const idByKey = new Map<string, string>();
+    const pending = images.filter((image) => image.file);
+    if (pending.length > 0) {
+      const keys = await uploadFiles(
+        pending.map((image) => image.file!),
+        "photo",
+      );
+      for (const [index, image] of pending.entries()) {
+        const key = keys[index];
+        if (!key) throw new Error("upload_failed");
+        const answer = await api<{ image: RecipeImage }>(`/api/recipes/${recipeId}/images`, {
+          method: "POST",
+          body: { key, kind: "original" },
+        });
+        if (!answer.image.id) throw new Error("image_not_saved");
+        idByKey.set(image.key, answer.image.id);
+      }
+    }
+
+    const kept = new Set(images.map((image) => image.id).filter(Boolean));
+    for (const imageId of initialImageIds) {
+      if (!kept.has(imageId)) {
+        await api(`/api/recipes/${recipeId}/images/${imageId}`, { method: "DELETE" });
+      }
+    }
+
+    const order: string[] = [];
+    for (const image of images) {
+      const imageId = image.id ?? idByKey.get(image.key);
+      if (imageId) order.push(imageId);
+    }
+    if (order.length === 0) return;
+    const coverId =
+      images.find((image) => image.key === coverKey)?.id ??
+      idByKey.get(images.find((image) => image.key === coverKey)?.key ?? "") ??
+      order[0] ??
+      null;
+    await api(`/api/recipes/${recipeId}/images`, {
+      method: "PATCH",
+      body: { order, coverId },
+    });
+  };
 
   const save = useMutation({
     mutationFn: (values: FormValues) => {
@@ -434,23 +587,21 @@ export function RecipeEditorPage() {
       void queryClient.invalidateQueries({ queryKey: qk.recipe(saved.id) });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
       void queryClient.invalidateQueries({ queryKey: ["tags"] });
-      if (coverFile) {
+      let imageProblem = false;
+      if (images.length > 0 || initialImageIds.length > 0) {
         try {
-          const [key] = await uploadFiles([coverFile], "photo");
-          if (!key) throw new Error("upload_failed");
-          await api(`/api/recipes/${saved.id}/images`, {
-            method: "POST",
-            body: { key, kind: "cover", position: 0 },
-          });
-          void queryClient.invalidateQueries({ queryKey: qk.recipe(saved.id) });
-          toast.push(editing ? "Rezept gespeichert." : "Rezept erstellt.", "success");
+          await applyImages(saved.id);
         } catch (error) {
+          imageProblem = true;
           toast.push(
-            `Rezept gespeichert. Das Foto fehlt: ${uploadErrorMessage(error, "upload")}`,
+            `Rezept gespeichert. Die Bilder fehlen: ${uploadErrorMessage(error, "upload")}`,
             "error",
           );
         }
-      } else {
+      }
+      void queryClient.invalidateQueries({ queryKey: qk.recipe(saved.id) });
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      if (!imageProblem) {
         toast.push(editing ? "Rezept gespeichert." : "Rezept erstellt.", "success");
       }
       navigate(`/rezept/${saved.id}`);
@@ -476,29 +627,6 @@ export function RecipeEditorPage() {
         "error",
       );
     },
-  );
-
-  const pickCover = (file: File | undefined) => {
-    if (!file) return;
-    const problem = unreadableFileMessage(file) ?? checkFiles([file], "photo", DEFAULT_LIMITS);
-    if (problem) {
-      toast.push(problem, "error");
-      return;
-    }
-    setEditingCover(file);
-  };
-
-  const useCover = (file: File) => {
-    setEditingCover(null);
-    setCoverFile(file);
-    setCoverPreview(URL.createObjectURL(file));
-  };
-
-  useEffect(
-    () => () => {
-      if (coverPreview) URL.revokeObjectURL(coverPreview);
-    },
-    [coverPreview],
   );
 
   const addTag = (value: string) => {
@@ -705,63 +833,131 @@ export function RecipeEditorPage() {
             </Field>
           </div>
 
-          <div>
-            <span className="mb-1.5 block text-sm font-medium text-ink">Titelbild</span>
-            <div className="flex items-center gap-3">
-              <span className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-paper-2">
-                {coverPreview ?? detail.data?.coverUrl ? (
-                  <img
-                    src={coverPreview ?? detail.data?.coverUrl ?? ""}
-                    alt=""
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  <Camera className="size-5 text-ink-soft" aria-hidden />
-                )}
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => coverInputRef.current?.click()}
-                >
-                  {coverPreview
-                    ? "Anderes Foto"
-                    : detail.data?.coverUrl
-                      ? "Foto ersetzen"
-                      : "Foto wählen"}
-                </Button>
-                {coverPreview && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setCoverFile(null);
-                      setCoverPreview(null);
-                    }}
-                  >
-                    Auswahl verwerfen
-                  </Button>
-                )}
-              </div>
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  pickCover(file);
-                }}
-              />
+        </Card>
+
+        <Card className="space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl">Bilder</h2>
+              <p className="text-xs text-ink-soft">
+                Reihenfolge mit den Pfeilen. Ein Bild trägt das Titelbild.
+              </p>
             </div>
-            <p className="mt-1 text-xs text-ink-soft">
-              Das Foto wird beim Speichern hochgeladen. JPG, PNG, WebP, HEIC oder GIF.
-            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => imageInputRef.current?.click()}
+            >
+              <Plus className="size-4" />
+              Fotos hinzufügen
+            </Button>
           </div>
+
+          <input
+            ref={imageInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"
+            className="sr-only"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              pickPhotos(files);
+            }}
+          />
+
+          {images.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-paper-2/50 px-4 py-8 text-sm text-ink-soft transition hover:border-ink/30 hover:text-ink"
+            >
+              <Camera className="size-6" aria-hidden />
+              Noch keine Bilder. Fotos hinzufügen.
+            </button>
+          ) : (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {images.map((image, index) => {
+                const isCover = image.key === coverKey;
+                return (
+                  <li
+                    key={image.key}
+                    className={cn(
+                      "overflow-hidden rounded-xl border bg-paper-2",
+                      isCover ? "border-brand ring-1 ring-brand/30" : "border-line",
+                    )}
+                  >
+                    <div className="relative aspect-square">
+                      <img
+                        src={image.previewUrl ?? image.url ?? ""}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                      {isCover && (
+                        <span className="absolute top-2 left-2 rounded-full bg-brand px-2 py-0.5 text-[0.65rem] font-semibold text-on-brand">
+                          Titelbild
+                        </span>
+                      )}
+                      {image.file && (
+                        <span className="absolute top-2 right-2 rounded-full bg-ink/75 px-2 py-0.5 text-[0.65rem] font-medium text-on-ink">
+                          neu
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 p-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Bild ${index + 1} nach vorn`}
+                        disabled={index === 0}
+                        onClick={() => moveImage(index, -1)}
+                        className="flex size-8 items-center justify-center rounded-lg text-ink-soft transition hover:bg-ink/5 hover:text-ink disabled:opacity-40"
+                      >
+                        <ArrowUp className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Bild ${index + 1} nach hinten`}
+                        disabled={index === images.length - 1}
+                        onClick={() => moveImage(index, 1)}
+                        className="flex size-8 items-center justify-center rounded-lg text-ink-soft transition hover:bg-ink/5 hover:text-ink disabled:opacity-40"
+                      >
+                        <ArrowDown className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={isCover ? "Ist Titelbild" : `Bild ${index + 1} als Titelbild`}
+                        aria-pressed={isCover}
+                        disabled={isCover}
+                        onClick={() => setCoverKey(image.key)}
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition",
+                          isCover
+                            ? "text-brand"
+                            : "text-ink-soft hover:bg-ink/5 hover:text-ink",
+                        )}
+                      >
+                        <Star className="size-4" />
+                        Titel
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Bild ${index + 1} entfernen`}
+                        onClick={() => removeImage(image.key)}
+                        className="ml-auto flex size-8 items-center justify-center rounded-lg text-ink-soft transition hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <p className="text-xs text-ink-soft">
+            Das Foto wird beim Speichern hochgeladen. JPG, PNG, WebP, HEIC oder GIF.
+          </p>
         </Card>
 
         <Card className="space-y-4 p-5">
@@ -1123,11 +1319,14 @@ export function RecipeEditorPage() {
         </div>
       </form>
 
-      {editingCover && (
+      {editingPhoto && (
         <PhotoEditorDialog
-          file={editingCover}
-          onCancel={() => setEditingCover(null)}
-          onSave={useCover}
+          file={editingPhoto}
+          onCancel={() => setEditingPhoto(null)}
+          onSave={(file) => {
+            setEditingPhoto(null);
+            addPhotos([file]);
+          }}
         />
       )}
     </div>

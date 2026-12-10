@@ -273,7 +273,11 @@ export function RecipeDetailPage() {
           cookStatus.lastCookedAt ? ` · zuletzt ${relativeTime(cookStatus.lastCookedAt)}` : ""
         }`
       : "noch ungetestet";
-  const gallery = recipe.images.filter((image) => image.url !== recipe.coverUrl);
+  const coverImageId =
+    recipe.images.find((image) => image.kind === "cover")?.id ?? recipe.images[0]?.id;
+  const gallery = coverImageId
+    ? recipe.images.filter((image) => image.id !== coverImageId)
+    : recipe.images.filter((image) => image.url !== recipe.coverUrl);
   const friends = recipe.variedByFriends ?? [];
   const isOwner = Boolean(me.data && me.data.id === recipe.owner.id);
   const canRate = cookStatus?.state === "cooked";
@@ -678,10 +682,22 @@ export function RecipeDetailPage() {
 
           {gallery.length > 0 && (
             <Card className="p-5">
-              <h2 className="flex items-center gap-2 text-base">
-                <Camera className="size-4 text-ink-soft" />
-                Bilder
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base">
+                  <Camera className="size-4 text-ink-soft" />
+                  Bilder
+                </h2>
+                {recipe.canEdit && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigate(`/rezept/${id}/bearbeiten`)}
+                  >
+                    <Pencil className="size-3.5" />
+                    Verwalten
+                  </Button>
+                )}
+              </div>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {gallery.map((image, index) => (
                   <GalleryTile

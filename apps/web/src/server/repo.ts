@@ -220,11 +220,12 @@ async function extrasFor(ids: string[], viewerId: string): Promise<Extras> {
     }
   }
 
+  // The marked cover wins; a recipe without one falls back to its first image.
   const coverRows = await sql<{ recipeId: string; key: string }[]>`
     select distinct on (recipe_id) recipe_id as "recipeId", r2_key as key
     from images
     where recipe_id = any(${ids}::uuid[]) and kind in ('cover', 'original')
-    order by recipe_id, position
+    order by recipe_id, (kind = 'cover') desc, position
   `;
   await Promise.all(
     coverRows.map(async (row) => {
