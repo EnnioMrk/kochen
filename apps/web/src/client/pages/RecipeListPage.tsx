@@ -50,7 +50,7 @@ function TagChip({
 }
 
 const linkButton =
-  "tap tap-target inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30 active:scale-[0.98]";
+  "tap tap-target inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-3 pr-4 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30 active:scale-[0.98]";
 
 export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
   const navigate = useNavigate();
@@ -147,7 +147,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
             {/* A fixed width for Neu and the free rest for Suche: the two
                 controls keep one height, one icon size and one text size. */}
             <div className="flex shrink-0 items-center">
-              <Button variant="secondary" size="sm" onClick={() => navigate("/neu")}>
+              <Button variant="secondary" size="sm" className="pr-4" onClick={() => navigate("/neu")}>
                 <Plus className="size-4" />
                 Neu
               </Button>
