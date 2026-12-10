@@ -144,10 +144,50 @@ recipes.get("/trash", async (c) => {
   return ok(c, { items: summaries, retentionDays: TRASH_RETENTION_DAYS });
 });
 
+/** A small list for a picker: title, owner, servings and tags. No cover, no text. */
+recipes.get("/picker", async (c) => {
+  const user = c.get("user");
+  const friends = await friendIdsOf(user.id);
+  const sql = db();
+  const rows = await sql<
+    {
+      id: string;
+      title: string;
+      ownerName: string;
+      servings: number;
+      servingsMax: number | null;
+      tags: string[];
+    }[]
+  >`
+    select r.id, r.title, r.servings, r.servings_max as "servingsMax",
+           u.name as "ownerName",
+           coalesce((select array_agg(t.slug order by rt.weight desc, t.slug)
+                     from recipe_tags rt join tags t on t.id = rt.tag_id
+                     where rt.recipe_id = r.id), '{}') as tags
+    from recipes r join users u on u.id = r.owner_id
+    where r.deleted_at is null and r.archived_at is null
+      and (r.owner_id = ${user.id}
+           or (r.visibility <> 'private'
+               and (r.owner_id = any(${friends}::uuid[]) or r.visibility = 'members')))
+    order by r.updated_at desc
+    limit 100
+  `;
+  return ok(c, {
+    items: rows.map((row) => ({ ...row, servings: Number(row.servings) })),
+  });
+});
+
 recipes.get("/:id", async (c) => {
   const user = c.get("user");
   const { row, access } = await requireVisible(user.id, idParam(c), linkToken(c));
   return ok(c, await detailFor(row, access, user.id));
+});
+
+/** The long source text. The detail omits it; the reader opens the disclosure. */
+recipes.get("/:id/source", async (c) => {
+  const user = c.get("user");
+  const { row } = await requireVisible(user.id, idParam(c), linkToken(c));
+  return ok(c, { rawText: row.rawText, transcript: row.transcript });
 });
 
 recipes.patch("/:id", async (c) => {

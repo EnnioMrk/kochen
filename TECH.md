@@ -557,7 +557,9 @@ The public caption is not a comment. `ExtractionInput.caption` and
 carousel is a yt-dlp playlist; `carouselThumbnails` picks the largest image of
 each slide. The model reads the slide text, so there is no second OCR service.
 A photo, screenshot or PDF answer also carries `rawText`: the verbatim text the
-model read. It is stored on the recipe and shown behind a closed disclosure.
+model read. It is stored on the recipe and sent only when the reader opens the
+closed disclosure. The detail carries `hasRawText` and `hasTranscript` so the
+card can render before the long text arrives.
 - **Durations.** A duration in the step text (`20 Minuten kühlen`,
   `1 Stunde`, `2-3 Minuten`) fills `duration_s` when the model gave none. A
   model duration wins.

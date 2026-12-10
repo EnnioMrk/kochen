@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Comment } from "@rezeptor/contracts";
 import { MessageSquare, Reply, Send, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -99,9 +99,33 @@ export function CommentsSection({
   const [replyBody, setReplyBody] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  /* The comment list sits at the bottom of the page. Load it when the reader
+     comes near, not on every recipe view. */
+  const [near, setNear] = useState(false);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const element = sectionRef.current;
+    if (!element || near) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setNear(true);
+        observer.disconnect();
+      },
+      { rootMargin: "400px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+
   const comments = useQuery({
     queryKey: qk.comments(recipeId),
     queryFn: () => api<Comment[]>(`/api/recipes/${recipeId}/comments`),
+    enabled: near,
   });
 
   const add = useMutation({
@@ -165,14 +189,16 @@ export function CommentsSection({
   };
 
   return (
-    <section className="space-y-4">
+    <section ref={sectionRef} className="space-y-4">
       <h2 className="flex items-center gap-2 text-xl">
         <MessageSquare className="size-5 text-ink-soft" />
         Kommentare
-        <span className="text-sm font-normal text-ink-soft">({total})</span>
+        {comments.data && (
+          <span className="text-sm font-normal text-ink-soft">({total})</span>
+        )}
       </h2>
 
-      {comments.isLoading && (
+      {(!near || comments.isLoading) && (
         <div className="flex items-center gap-2 text-sm text-ink-soft">
           <Spinner className="size-4" />
           Kommentare werden geladen …
@@ -193,7 +219,7 @@ export function CommentsSection({
         </div>
       )}
 
-      {!comments.isLoading && !comments.isError && roots.length === 0 && (
+      {near && !comments.isLoading && !comments.isError && roots.length === 0 && (
         <p className="text-sm text-ink-soft">
           Noch keine Kommentare. Schreib den ersten.
         </p>

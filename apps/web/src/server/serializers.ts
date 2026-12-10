@@ -82,14 +82,16 @@ export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSum
   return {
     id: row.id,
     title: row.title,
-    description: row.description,
+    // A card never shows the description. The detail carries it.
+    description: null,
     servings: row.servings,
     servingsMax: row.servingsMax,
     owner: publicUser(row.owner),
     coverUrl: extras.coverUrl ?? extras.coverKey ?? null,
     tags: extras.tags ?? [],
-    tagWeights: extras.tagWeights ?? {},
-    tagGenera: extras.tagGenera ?? {},
+    // The tag fit and theme belong to the detail and the editor, never to a card.
+    tagWeights: {},
+    tagGenera: {},
     visibility: row.visibility,
     parentId: row.parentId,
     rootId: row.rootId ?? row.id,
@@ -191,6 +193,9 @@ export function toDetail(
 ): RecipeDetail {
   return {
     ...toSummary(row, parts.extras),
+    description: row.description,
+    tagWeights: parts.extras.tagWeights ?? {},
+    tagGenera: parts.extras.tagGenera ?? {},
     ingredients: parts.ingredients,
     steps: parts.steps,
     images: parts.images,
@@ -198,8 +203,8 @@ export function toDetail(
     bakingTime: row.bakingTime,
     sourceType: row.sourceType as RecipeDetail["sourceType"],
     sourceUrl: row.sourceUrl,
-    rawText: row.rawText,
-    transcript: row.transcript,
+    hasRawText: Boolean(row.rawText),
+    hasTranscript: Boolean(row.transcript),
     originalLang: row.originalLang,
     forkedAt: iso(row.forkedAt),
     predecessorChanged: parts.predecessorChanged,

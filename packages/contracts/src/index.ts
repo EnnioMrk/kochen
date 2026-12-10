@@ -277,8 +277,9 @@ export const RecipeDetail = RecipeSummary.extend({
   bakingTime: z.string().nullable(),
   sourceType: SourceType,
   sourceUrl: z.string().nullable(),
-  rawText: z.string().nullable(),
-  transcript: z.string().nullable(),
+  /** The long source text is not part of the detail. Read it on demand. */
+  hasRawText: z.boolean(),
+  hasTranscript: z.boolean(),
   originalLang: z.string().nullable(),
   forkedAt: z.string().nullable(),
   predecessorChanged: z.boolean().optional(),
@@ -299,6 +300,24 @@ export const RecipeDetail = RecipeSummary.extend({
   canShare: z.boolean(),
 });
 export type RecipeDetail = z.infer<typeof RecipeDetail>;
+
+/** The long source text of a recipe. It is loaded only when the reader opens it. */
+export const RecipeSourceText = z.object({
+  rawText: z.string().nullable(),
+  transcript: z.string().nullable(),
+});
+export type RecipeSourceText = z.infer<typeof RecipeSourceText>;
+
+/** A small recipe row for a picker. It carries no cover and no long text. */
+export const RecipePickerItem = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  ownerName: z.string(),
+  servings: z.number().int(),
+  servingsMax: z.number().int().nullable(),
+  tags: z.array(z.string()),
+});
+export type RecipePickerItem = z.infer<typeof RecipePickerItem>;
 
 export const RecipeListQuery = z.object({
   scope: z.enum(["mine", "friends", "all", "variations"]).default("mine"),

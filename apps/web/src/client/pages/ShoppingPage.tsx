@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { RecipeSummary, ShoppingList } from "@rezeptor/contracts";
+import type { RecipePickerItem, ShoppingList } from "@rezeptor/contracts";
 import { AlertTriangle, Check, Info, Plus, Search, ShoppingBasket, Trash2, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import {
@@ -82,8 +82,8 @@ export function ShoppingPage() {
   const [pickerScrollable, setPickerScrollable] = useState(false);
 
   const recipesQuery = useQuery({
-    queryKey: qk.recipes("all"),
-    queryFn: () => api<{ items: RecipeSummary[] }>("/api/recipes?scope=all&limit=100"),
+    queryKey: qk.recipePicker,
+    queryFn: () => api<{ items: RecipePickerItem[] }>("/api/recipes/picker"),
   });
 
   const build = useMutation({
@@ -126,15 +126,16 @@ export function ShoppingPage() {
     const items = recipesQuery.data?.items ?? [];
     if (!term) return items;
     return items.filter((recipe) => {
-      const haystack = [recipe.title, recipe.owner.name, ...recipe.tags].join(" ").toLowerCase();
+      const haystack = [recipe.title, recipe.ownerName, ...recipe.tags].join(" ").toLowerCase();
       return haystack.includes(term);
     });
   }, [recipesQuery.data, search]);
 
-  const add = (recipe: RecipeSummary) => {    if (chosenIds.has(recipe.id)) return;
+  const add = (recipe: RecipePickerItem) => {
+    if (chosenIds.has(recipe.id)) return;
     setSelection((current) => [
       ...current,
-      { recipeId: recipe.id, title: recipe.title, owner: recipe.owner.name, servings: recipe.servings },
+      { recipeId: recipe.id, title: recipe.title, owner: recipe.ownerName, servings: recipe.servings },
     ]);
   };
 
@@ -251,7 +252,7 @@ export function ShoppingPage() {
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-sm font-medium break-words text-ink">{recipe.title}</span>
                       <span className="block truncate text-xs text-ink-soft">
-                        {recipe.owner.name} · {servingsLabel(recipe.servings, recipe.servingsMax)}
+                        {recipe.ownerName} · {servingsLabel(recipe.servings, recipe.servingsMax)}
                       </span>
                     </span>
                     <Button

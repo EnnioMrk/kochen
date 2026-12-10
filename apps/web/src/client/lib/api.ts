@@ -108,6 +108,8 @@ export const qk = {
   me: ["me"] as const,
   recipes: (scope: string) => ["recipes", scope] as const,
   recipe: (id: string) => ["recipe", id] as const,
+  recipeSource: (id: string) => ["recipe-source", id] as const,
+  recipePicker: ["recipe-picker"] as const,
   comments: (id: string) => ["comments", id] as const,
   diff: (id: string) => ["diff", id] as const,
   tags: (q: string) => ["tags", q] as const,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { RecipeDetail, RecipeDiff } from "@rezeptor/contracts";
+import type { RecipeDetail, RecipeDiff, RecipeSourceText } from "@rezeptor/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -48,6 +48,39 @@ import {
 } from "../components/recipes/format";
 
 type ConfirmAction = "archive" | "delete";
+
+/** One long source text inside a disclosure. It loads only when opened. */
+function SourceText({
+  text,
+  state,
+  onRetry,
+}: {
+  text: string | null | undefined;
+  state: "loading" | "error" | "ready";
+  onRetry: () => void;
+}) {
+  if (state === "loading") {
+    return <p className="mt-2 text-xs leading-relaxed text-ink-soft">Text wird geladen …</p>;
+  }
+  if (state === "error") {
+    return (
+      <p className="mt-2 text-xs leading-relaxed text-ink-soft">
+        Der Text konnte nicht geladen werden.{" "}
+        <button type="button" className="underline underline-offset-4 hover:text-ink" onClick={onRetry}>
+          Erneut versuchen
+        </button>
+      </p>
+    );
+  }
+  if (!text) {
+    return <p className="mt-2 text-xs leading-relaxed text-ink-soft">Kein Text gespeichert.</p>;
+  }
+  return (
+    <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-soft">
+      {text}
+    </p>
+  );
+}
 
 /** One gallery tile. A broken file keeps a quiet placeholder instead of a dead link. */
 function GalleryTile({ url, index }: { url: string; index: number }) {
@@ -124,6 +157,16 @@ export function RecipeDetailPage() {
     queryKey: qk.diff(id),
     queryFn: () => api<RecipeDiff>(`/api/recipes/${id}/diff`),
     enabled: Boolean(recipe?.parentId),
+  });
+
+  /* The source text of a page or a photo can be very long. It stays on the
+     server until the reader opens the disclosure. */
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const sourceText = useQuery({
+    queryKey: qk.recipeSource(id),
+    queryFn: () => api<RecipeSourceText>(`/api/recipes/${id}/source`),
+    enabled: Boolean(id) && sourceOpen,
+    staleTime: 5 * 60_000,
   });
 
   useEffect(() => {
@@ -643,7 +686,7 @@ export function RecipeDetailPage() {
             </dl>
           </Card>
 
-          {(recipe.sourceUrl || recipe.rawText || recipe.transcript) && (
+          {(recipe.sourceUrl || recipe.hasRawText || recipe.hasTranscript) && (
             <Card className="p-4">
               <h2 className="text-base">Quelle</h2>
               {recipe.sourceUrl && (
@@ -657,24 +700,42 @@ export function RecipeDetailPage() {
                   {recipe.sourceUrl}
                 </a>
               )}
-              {recipe.rawText && (
-                <details className="mt-3 rounded-xl border border-line bg-surface/70 px-3 py-2">
+              {recipe.hasRawText && (
+                <details
+                  className="mt-3 rounded-xl border border-line bg-surface/70 px-3 py-2"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) setSourceOpen(true);
+                  }}
+                >
                   <summary className="cursor-pointer text-sm font-medium text-ink">
                     Originaltext
                   </summary>
-                  <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-soft">
-                    {recipe.rawText}
-                  </p>
+                  <SourceText
+                    text={sourceText.data?.rawText}
+                    state={
+                      sourceText.isError ? "error" : sourceText.data ? "ready" : "loading"
+                    }
+                    onRetry={() => void sourceText.refetch()}
+                  />
                 </details>
               )}
-              {recipe.transcript && (
-                <details className="mt-2 rounded-xl border border-line bg-surface/70 px-3 py-2">
+              {recipe.hasTranscript && (
+                <details
+                  className="mt-2 rounded-xl border border-line bg-surface/70 px-3 py-2"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) setSourceOpen(true);
+                  }}
+                >
                   <summary className="cursor-pointer text-sm font-medium text-ink">
                     Transkript
                   </summary>
-                  <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-soft">
-                    {recipe.transcript}
-                  </p>
+                  <SourceText
+                    text={sourceText.data?.transcript}
+                    state={
+                      sourceText.isError ? "error" : sourceText.data ? "ready" : "loading"
+                    }
+                    onRetry={() => void sourceText.refetch()}
+                  />
                 </details>
               )}
             </Card>
