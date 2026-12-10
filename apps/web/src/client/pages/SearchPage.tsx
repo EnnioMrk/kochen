@@ -16,6 +16,7 @@ import {
 import { RecipeRow } from "../components/social/RecipeRow";
 import { plural } from "../lib/utils";
 import { decodeFilter, encodeFilter, searchChips } from "../lib/searchFilter";
+import { addRecentSearch } from "../lib/recent-searches";
 
 const EXAMPLES = [
   "Schnelle vegetarische Gerichte unter 30 Minuten",
@@ -66,6 +67,11 @@ export function SearchPage() {
 
   useEffect(() => {
     setText(query);
+  }, [query]);
+
+  // Every search that runs becomes a shortcut in the list header.
+  useEffect(() => {
+    if (query) addRecentSearch(query);
   }, [query]);
 
   const search = useInfiniteQuery({

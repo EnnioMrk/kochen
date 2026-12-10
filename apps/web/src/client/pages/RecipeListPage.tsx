@@ -7,6 +7,7 @@ import { api, qk } from "../lib/api";
 import { cn, errorText, plural } from "../lib/utils";
 import { Button, EmptyState, IconButton, Input, Modal, PageHeader } from "../components/ui";
 import { RecipeCard, RecipeCardSkeleton } from "../components/recipes/RecipeCard";
+import { RecentSearchesMenu } from "../components/search/RecentSearchesMenu";
 
 /** A tag with the theme it belongs to. The theme is a plain word: "Küche", "Anlass". */
 type ListedTag = Tag & { theme?: string | null };
@@ -49,7 +50,7 @@ function TagChip({
 }
 
 const linkButton =
-  "tap inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30";
+  "tap tap-target inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-sm transition hover:border-ink/30 active:scale-[0.98]";
 
 export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
   const navigate = useNavigate();
@@ -143,15 +144,20 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
         }
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={() => navigate("/neu")}>
-              <Plus className="size-4" />
-              Neu
-            </Button>
-            <Link to="/suche" data-tour="search" className={linkButton}>
+            {/* A fixed width for Neu and the free rest for Suche: the two
+                controls keep one height, one icon size and one text size. */}
+            <div className="flex shrink-0 items-center">
+              <Button variant="secondary" size="sm" onClick={() => navigate("/neu")}>
+                <Plus className="size-4" />
+                Neu
+              </Button>
+            </div>
+            <Link to="/suche" data-tour="search" className={cn(linkButton, "min-w-0 flex-1")}>
               <Search className="size-4" />
               Suche
             </Link>
-            <div className="flex items-center max-sm:ml-auto">
+            <RecentSearchesMenu />
+            <div className="flex items-center">
               <IconButton
                 label={archived ? "Archiv schließen" : "Archiv öffnen"}
                 aria-pressed={archived}
