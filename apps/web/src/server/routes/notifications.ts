@@ -10,7 +10,11 @@ import type { AppEnv } from "../types";
 import { body, idParam } from "../validate";
 
 export const notifications = new Hono<AppEnv>();
-notifications.use("*", requireUser);
+/* Mounted at `/api`, so the guard lists its own paths and leaves the open
+   invite redeem route alone. */
+for (const path of ["/notifications", "/notifications/*", "/push/*", "/timers", "/timers/*"]) {
+  notifications.use(path, requireUser);
+}
 
 notifications.get("/notifications", async (c) => {
   const user = c.get("user");

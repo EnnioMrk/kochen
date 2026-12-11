@@ -14,6 +14,7 @@ import { tags } from "./routes/tags";
 import { social } from "./routes/social";
 import { shopping } from "./routes/shopping";
 import { notifications } from "./routes/notifications";
+import { accessInviteOpen, accessInvites } from "./routes/access-invites";
 import { settings } from "./routes/settings";
 import { admin } from "./routes/admin";
 import { mediaRoutes } from "./routes/media";
@@ -135,6 +136,10 @@ app.route("/api/ai", ai);
 app.route("/api/search", search);
 app.route("/api", mediaRoutes);
 app.route("/api", tags);
+/* Redeem answers for an account without a grant. The member routes carry
+   their own guard, so this pair can sit next to the other `/api` routers. */
+app.route("/api/access-invites", accessInviteOpen);
+app.route("/api/access-invites", accessInvites);
 app.route("/api", social);
 app.route("/api/shopping", shopping);
 app.route("/api", notifications);

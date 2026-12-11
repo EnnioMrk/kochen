@@ -763,6 +763,7 @@ export const NotificationKind = z.enum([
   "variation",
   "timer",
   "import_ready",
+  "access_invite",
 ]);
 export const Notification = z.object({
   id: z.string().uuid(),

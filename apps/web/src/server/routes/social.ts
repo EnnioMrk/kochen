@@ -25,7 +25,11 @@ import { forgetUser } from "../user-cache";
 import { body, idParam, linkToken } from "../validate";
 
 export const social = new Hono<AppEnv>();
-social.use("*", requireUser);
+/* This router mounts at `/api`, next to open routes such as an invite
+   redeem. A wildcard here would close them, so the guard names its paths. */
+for (const path of ["/me", "/friends", "/friends/*", "/profiles/*", "/links/*"]) {
+  social.use(path, requireUser);
+}
 
 /* --------------------------------------------------------------------- me */
 

@@ -79,6 +79,14 @@ function infoFor(notification: AppNotification): Info {
         to: jobId ? `/import/${jobId}` : "/erfassen",
       };
     }
+    case "access_invite":
+      return {
+        title: text(notification.payload, "title") ?? "Du kannst jetzt Zugang teilen",
+        detail:
+          text(notification.payload, "body") ??
+          "Lade Freunde mit einem Link oder Code ein. Wer ihn öffnet, ist sofort dabei.",
+        to: text(notification.payload, "path") ?? "/einladen",
+      };
     default:
       return { title: "Neues Ereignis", detail: null, to: null };
   }
@@ -100,6 +108,8 @@ function KindIcon({ kind }: { kind: AppNotification["kind"] }) {
       return <Clock className={className} />;
     case "import_ready":
       return <FileCheck className={className} />;
+    case "access_invite":
+      return <UserPlus className={className} />;
     default:
       return <Bell className={className} />;
   }
@@ -142,7 +152,7 @@ export function NotificationsPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Benachrichtigungen"
-        subtitle="Kommentare, Freundschaften, Varianten, Timer und fertige Importe. Push ist nur ein Hinweis, diese Liste ist der Verlauf."
+        subtitle="Kommentare, Freundschaften, Varianten, Timer, fertige Importe und Einladungen. Push ist nur ein Hinweis, diese Liste ist der Verlauf."
         actions={
           <Button
             variant="secondary"

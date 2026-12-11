@@ -10,7 +10,7 @@ The app has no public page. Only approved `ennio.vip` accounts reach it.
 
 | Area | Behaviour |
 | --- | --- |
-| Access | Platform session + 5-minute Ed25519 project JWT. Server verifies offline and checks the `kochen` grant. A German gate talks to the platform account API; the platform overlay is not used. |
+| Access | Platform session + 5-minute Ed25519 project JWT. Server verifies offline and checks the `kochen` grant. A German gate talks to the platform account API; the platform overlay is not used. A member can also open the door with a single-use invite link or code (`/einladen`, `/e/<code>`). The server records that grant in `access_grants`; the app admin can revoke it. |
 | Appearance | Five palettes plus a custom one. A member picks paper, ink, primary and secondary; the app derives every shade, infers light or dark from the paper, and checks WCAG contrast and colour harmony before saving. The choice follows the account. |
 | Recipes | Title, description, servings, ingredients, steps, tags, images, source, baking temperature and baking time (free text). Raw text and transcript stay readable. |
 | Capture | Photo, PDF, link, video, audio, text. Worker queue with visible position. JSON-LD first, Readability fallback. Audio and video speech go through Parakeet TDT 0.6B v3 (25 European languages, German included). German draft, member confirms before save. A unit stays only when the source states it; a bare count becomes `Stück`. Servings are estimated when the source names none, and the review marks the value as `geschätzt`. Ingredients follow their first mention in the steps. A duration in the step text fills the step timer. A link shared from another app starts a capture at once; the worker finishes it while the app is closed and push announces the draft. |
@@ -21,7 +21,7 @@ The app has no public page. Only approved `ennio.vip` accounts reach it.
 | Link previews | A shared recipe or invite link shows its title, description and cover in WhatsApp, Telegram and iMessage. The bare site link shows a 1200x630 brand card. |
 | Search | One natural-language field. The model emits a strict filter DSL. Code compiles it to parameterized SQL. No keyword fallback. |
 | Shopping | Several recipes and servings. The member's own latest variation supplies the amounts. Equal units merge; teaspoon and tablespoon stay apart. |
-| Notifications | Web Push + bell list. Comment, reply, friend request, accepted request, new variation, timer end, finished import. No email. |
+| Notifications | Web Push + bell list. Comment, reply, friend request, accepted request, new variation, timer end, finished import, invite announcement. No email. |
 | Print and export | A4 print route, Chromium PDF in the worker, Markdown export. |
 | Theme | Five palettes and a custom one from four colours. Runtime tokens, no raw colour in a component. Dark mode follows the paper. The choice follows the account. |
 | Hardening | `noindex` on every response, `robots.txt` disallow, one visibility policy, soft delete, German only. |

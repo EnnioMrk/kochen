@@ -128,4 +128,11 @@ export const qk = {
   search: (q: string) => ["search", q] as const,
   trash: ["trash"] as const,
   platformCredentials: ["admin", "platforms"] as const,
+  accessInvite: ["access-invite"] as const,
+  invitedAccess: ["admin", "invited-access"] as const,
 };
+
+/** A member opens the door for a new account. The code is single use. */
+export function redeemAccessInvite(code: string): Promise<{ granted: boolean; alreadyMember?: boolean }> {
+  return api("/api/access-invites/redeem", { method: "POST", body: { code } });
+}

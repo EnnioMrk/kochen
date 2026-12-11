@@ -8,7 +8,8 @@ import {
 } from "@rezeptor/contracts";
 import { sealSecret, cookieSessionProblem } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
-import { requireUser } from "../auth";
+import { forgetInviteGrant, requireUser } from "../auth";
+import { ACCESS_INVITE_ANNOUNCEMENT_KEY, announceAccessInvites } from "../announcement";
 import { forbidden, invalid, notFound, ok, ApiError } from "../errors";
 import { buildLogQuery, parseLogFilters, toLogEntry, type LogRow } from "../log-query";
 import { body, idParam } from "../validate";
@@ -201,4 +202,63 @@ admin.get("/tests/:jobId", async (c) => {
     result: parsed.success ? parsed.data : null,
     message: job.lastError,
   });
+});
+
+/* ---- access through an invite ------------------------------------------- */
+
+/**
+ * The platform admin cannot see this grant: the code lives in this app. The
+ * app admin gets the list and the one switch that closes the door again.
+ */
+admin.get("/invited-access", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const sql = db();
+  const rows = await sql<
+    {
+      platformSub: string;
+      email: string | null;
+      name: string | null;
+      grantedByName: string | null;
+      createdAt: Date;
+    }[]
+  >`
+    select g.platform_sub as "platformSub",
+           coalesce(g.email, u.email) as email,
+           u.name,
+           c.name as "grantedByName",
+           g.created_at as "createdAt"
+    from access_grants g
+    left join users u on u.platform_sub = g.platform_sub
+    left join users c on c.id = g.granted_by
+    where g.revoked_at is null
+    order by g.created_at desc
+    limit 200
+  `;
+  return ok(c, rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })));
+});
+
+/** Bell and push, once. Repeated calls reach only accounts that missed it. */
+admin.post("/announce-access-invites", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const sent = await announceAccessInvites(db());
+  return ok(c, { sent, key: ACCESS_INVITE_ANNOUNCEMENT_KEY });
+});
+
+admin.delete("/invited-access/:sub", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const sub = (c.req.param("sub") ?? "").trim();
+  if (!sub || sub.length > 200) throw invalid("platform_sub");
+  const sql = db();
+  const rows = await sql<{ platformSub: string }[]>`
+    update access_grants
+    set revoked_at = now()
+    where platform_sub = ${sub} and revoked_at is null
+    returning platform_sub as "platformSub"
+  `;
+  if (!rows[0]) throw notFound();
+  forgetInviteGrant(sub);
+  return ok(c, { revoked: true });
 });

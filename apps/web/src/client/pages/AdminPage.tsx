@@ -6,7 +6,7 @@ import type {
   PlatformName,
   PlatformTestStatus,
 } from "@rezeptor/contracts";
-import { KeyRound, RefreshCw, ScrollText, Search } from "lucide-react";
+import { KeyRound, RefreshCw, ScrollText, Search, UserPlus } from "lucide-react";
 import { api, qk } from "../lib/api";
 import { useMe } from "../lib/session";
 import { cn, errorText, formatDateTime } from "../lib/utils";
@@ -479,16 +479,39 @@ function LogsPanel() {
   );
 }
 
+type InvitedAccess = {
+  platformSub: string;
+  email: string | null;
+  name: string | null;
+  grantedByName: string | null;
+  createdAt: string;
+};
+
 export function AdminPage() {
   const me = useMe();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const [tab, setTab] = useState<"zugaenge" | "logs">("zugaenge");
+  const admin = me.data?.role === "admin" || me.data?.role === "owner";
   const credentials = useQuery({
     queryKey: qk.platformCredentials,
     queryFn: () => api<PlatformCredential[]>("/api/admin/platforms"),
-    enabled: me.data?.role === "admin" || me.data?.role === "owner",
+    enabled: admin,
   });
-
-  const admin = me.data?.role === "admin" || me.data?.role === "owner";
+  const invited = useQuery({
+    queryKey: qk.invitedAccess,
+    queryFn: () => api<InvitedAccess[]>("/api/admin/invited-access"),
+    enabled: admin,
+  });
+  const revokeInvited = useMutation({
+    mutationFn: (sub: string) =>
+      api(`/api/admin/invited-access/${encodeURIComponent(sub)}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.push("Zugang zurückgezogen.", "info");
+      void queryClient.invalidateQueries({ queryKey: qk.invitedAccess });
+    },
+    onError: (error) => toast.push(errorText(error), "error"),
+  });
   if (me.isPending) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
@@ -576,6 +599,63 @@ export function AdminPage() {
               Cookies sind der Teil, der wirklich zählt.
             </p>
           </details>
+        </Card>
+
+        <Card className="p-4">
+          <h2 className="flex items-center gap-2 text-lg">
+            <UserPlus className="size-5 text-sage" />
+            Zugänge über Einladung
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            Diese Konten sind über einen Einladungscode hereingekommen. Die Plattform zeigt sie nicht als Freigabe.
+            Hier kannst du den Zugang wieder schließen.
+          </p>
+
+          {invited.isPending && (
+            <div className="mt-3 space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-2/3" />
+            </div>
+          )}
+
+          {invited.isError && (
+            <div className="mt-3">
+              <p className="text-sm text-danger">Die Liste konnte nicht geladen werden.</p>
+              <Button variant="secondary" size="sm" className="mt-2" onClick={() => void invited.refetch()}>
+                Erneut versuchen
+              </Button>
+            </div>
+          )}
+
+          {invited.data && invited.data.length === 0 && (
+            <p className="mt-3 text-sm text-ink-soft">Noch niemand ist über eine Einladung hereingekommen.</p>
+          )}
+
+          {invited.data && invited.data.length > 0 && (
+            <ul className="mt-3 divide-y divide-line/60">
+              {invited.data.map((entry) => (
+                <li key={entry.platformSub} className="flex flex-wrap items-center gap-3 py-2.5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-ink">
+                      {entry.name?.trim() || entry.email || entry.platformSub}
+                    </span>
+                    <span className="block truncate text-xs text-ink-soft">
+                      {entry.email ?? "ohne E-Mail"} · seit {formatDateTime(entry.createdAt)}
+                      {entry.grantedByName ? ` · eingeladen von ${entry.grantedByName}` : ""}
+                    </span>
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={revokeInvited.isPending && revokeInvited.variables === entry.platformSub}
+                    onClick={() => revokeInvited.mutate(entry.platformSub)}
+                  >
+                    Zugang schließen
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         {credentials.isPending && (

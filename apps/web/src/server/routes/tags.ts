@@ -8,8 +8,8 @@ import { friendIdsOf, requireVisible } from "../repo";
 import type { AppEnv } from "../types";
 import { body, idParam } from "../validate";
 
+/** Mounted at `/api`, so each route carries its own guard. */
 export const tags = new Hono<AppEnv>();
-tags.use("*", requireUser);
 
 /**
  * Tags come back with the theme they belong to. The page shows that theme as a
@@ -29,7 +29,7 @@ function withTheme(rows: TagRow[]): TagWithTheme[] {
     });
 }
 
-tags.get("/tags", async (c) => {
+tags.get("/tags", requireUser, async (c) => {
   const q = (c.req.query("q") ?? "").trim().toLowerCase();
   const scope = c.req.query("scope");
   const sql = db();
@@ -73,7 +73,7 @@ tags.get("/tags", async (c) => {
   return ok(c, withTheme(rows));
 });
 
-tags.post("/tags", async (c) => {
+tags.post("/tags", requireUser, async (c) => {
   // A tag without a genus answers no question and would land in "Weitere".
   const input = await body(c, z.object({ name: z.string().min(1).max(60), genus: z.string().max(40) }));
   const genus = tagGenus(input.genus);
@@ -90,7 +90,7 @@ tags.post("/tags", async (c) => {
 });
 
 /* Set tags on a recipe. The member confirms every tag here. */
-tags.put("/recipes/:id/tags", async (c) => {
+tags.put("/recipes/:id/tags", requireUser, async (c) => {
   const user = c.get("user");
   const { row } = await requireVisible(user.id, idParam(c));
   if (row.ownerId !== user.id) {

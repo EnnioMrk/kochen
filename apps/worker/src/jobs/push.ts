@@ -84,6 +84,15 @@ export function pushText(kind: string, payload: Record<string, unknown>): PushTe
         tag: jobId ? `import:${jobId}` : "import",
       };
     }
+    case "access_invite": {
+      const path = asString(payload.path) ?? "/einladen";
+      return {
+        title: asString(payload.title) ?? "Zugang teilen ist da",
+        body: asString(payload.body) ?? "Lade Freunde mit einem Link oder Code ein. Wer ihn öffnet, ist sofort dabei.",
+        url: `${env.appOrigin}${path}`,
+        tag: "access_invite",
+      };
+    }
     default:
       return {
         title: "Rezeptor",

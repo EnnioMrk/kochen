@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "./ui";
 import { BrandMark, BrandWordmark } from "./Brand";
@@ -18,12 +18,20 @@ import {
   verifyCode,
   type AccessRequest,
 } from "../lib/platform";
-import { setDevToken } from "../lib/api";
+import { ApiError, redeemAccessInvite, setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
 import { clearImageCache } from "../lib/sw";
 import { saveSignupName } from "../lib/signup-name";
 
-type Mode = "checking" | "login" | "signup" | "verify" | "request" | "pending" | "stuck";
+type Mode =
+  | "checking"
+  | "login"
+  | "signup"
+  | "verify"
+  | "request"
+  | "pending"
+  | "invite"
+  | "stuck";
 
 /* One automatic retry per half minute. Without it, a token that still lacks
    the grant after a refresh would bounce the gate forever. */
@@ -54,7 +62,33 @@ function clearRetry(): void {
   }
 }
 
+function inviteError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "validation_failed") {
+      return error.detail === "self_invite"
+        ? "Das ist dein eigener Einladungscode. Teile ihn mit einer anderen Person."
+        : "Der Code hat nicht die richtige Form. Er sieht so aus: ABCD-2345.";
+    }
+    if (error.code === "not_found") {
+      return "Dieser Einladungscode ist ungültig, abgelaufen oder schon benutzt.";
+    }
+    if (error.code === "rate_limited") return "Zu viele Versuche. Bitte warte eine Minute.";
+    return error.message || "Der Code konnte nicht eingelöst werden.";
+  }
+  return "Der Code konnte nicht eingelöst werden.";
+}
+
 export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry: () => void }) {
+  const location = useLocation();
+  const inviteCode = (() => {
+    const match = location.pathname.match(/^\/e\/([^/]+)\/?$/);
+    if (!match?.[1]) return null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  })();
   const [mode, setMode] = useState<Mode>(code === "not_member" ? "checking" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,6 +102,9 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   const [verifyNote, setVerifyNote] = useState<string | null>(null);
   const [dev, setDev] = useState("");
   const [answer, setAnswer] = useState<AccessRequest | null>(null);
+  const [codeInput, setCodeInput] = useState("");
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [inviteNote, setInviteNote] = useState<string | null>(null);
 
   /* `onRetry` is a fresh closure on every render. Keep it in a ref so the
      gate check runs once per code, not once per render. */
@@ -87,6 +124,14 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       return;
     }
     let alive = true;
+    /* An invite link is the answer to the missing grant. Do not send the
+       person through the request form first. */
+    if (inviteCode) {
+      setMode("invite");
+      return () => {
+        alive = false;
+      };
+    }
     setMode("checking");
     Promise.all([accessState(), platformSession().catch(() => ({ user: null }))])
       .then(([state, { user }]) => {
@@ -129,7 +174,60 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     return () => {
       alive = false;
     };
-  }, [code]);
+  }, [code, inviteCode]);
+
+  /* One redeem per mount. The code is single use; a reload after the grant
+     finds the grant in `me` and never shows this gate again. */
+  useEffect(() => {
+    if (mode !== "invite" || !inviteCode) return;
+    let alive = true;
+    const doneKey = `rezeptor.inviteDone:${inviteCode}`;
+    try {
+      if (sessionStorage.getItem(doneKey)) {
+        setMode("stuck");
+        return;
+      }
+    } catch {
+      // Private mode may refuse storage. The grant still lands.
+    }
+    void (async () => {
+      try {
+        await redeemAccessInvite(inviteCode);
+        if (!alive) return;
+        try {
+          sessionStorage.setItem(doneKey, "1");
+        } catch {
+          // Storage is only a loop guard.
+        }
+        /* Stay on the invite URL: its page shows the welcome and the way in. */
+        window.location.replace(window.location.pathname);
+      } catch (caught) {
+        if (!alive) return;
+        setInviteNote(inviteError(caught));
+        setError(null);
+        setMode("request");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [mode, inviteCode]);
+
+  /** The code from a message, on the request or waiting screen. */
+  async function redeem() {
+    const value = codeInput.trim();
+    if (!value || redeemBusy) return;
+    setRedeemBusy(true);
+    setError(null);
+    try {
+      await redeemAccessInvite(value);
+      window.location.replace("/");
+    } catch (caught) {
+      setError(inviteError(caught));
+    } finally {
+      setRedeemBusy(false);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -228,9 +326,11 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
             ? "Zugang anfragen"
             : mode === "pending"
               ? "Anfrage ist unterwegs"
-              : mode === "stuck"
-                ? "Sitzung ist alt"
-                : "Einen Moment";
+              : mode === "invite"
+                ? "Einladung wird geprüft"
+                : mode === "stuck"
+                  ? "Sitzung ist alt"
+                  : "Einen Moment";
 
   const lede =
     mode === "login"
@@ -243,13 +343,52 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
             ? "Dein Konto ist bekannt, aber Rezeptor ist noch nicht freigegeben. Schreib eine kurze Nachricht – der Betreiber antwortet."
             : mode === "pending"
               ? "Der Betreiber sieht deine Anfrage. Du bekommst eine E-Mail, sobald sie beantwortet ist."
-              : mode === "stuck"
-                ? "Dein Zugang ist freigegeben, aber dieser Tab hält noch eine alte Anmeldung. Lade die Seite neu."
-                : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
+              : mode === "invite"
+                ? "Der Link öffnet Rezeptor für dieses Konto. Das dauert nur einen Moment."
+                : mode === "stuck"
+                  ? "Dein Zugang ist freigegeben, aber dieser Tab hält noch eine alte Anmeldung. Lade die Seite neu."
+                  : "Wir prüfen, ob für dieses Konto schon eine Anfrage offen ist.";
 
   /* One screen while the gate checks. The spinner inside the card made the
      page flash between two layouts on every check. */
   if (mode === "checking") return <LoadingScreen />;
+
+  const codeRedeem = (
+    <div className="rounded-xl border border-line/70 bg-paper/60 p-3">
+      <p className="text-sm font-medium text-ink">Einladungscode</p>
+      <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+        Hast du einen Code bekommen? Dann ist keine Anfrage nötig. Der Code schaltet den Zugang sofort frei.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Input
+          value={codeInput}
+          onChange={(event) => setCodeInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              void redeem();
+            }
+          }}
+          autoCapitalize="characters"
+          autoComplete="one-time-code"
+          spellCheck={false}
+          maxLength={20}
+          placeholder="ABCD-2345"
+          aria-label="Einladungscode"
+          className="min-w-0 flex-1"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          loading={redeemBusy}
+          disabled={!codeInput.trim()}
+          onClick={() => void redeem()}
+        >
+          Einlösen
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -277,10 +416,21 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
               <div className="rounded-xl bg-sage-soft px-4 py-3 text-sm text-sage-text">
                 Deine Anfrage liegt beim Betreiber. Nichts weiter zu tun.
               </div>
+              {codeRedeem}
+              {error && (
+                <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+                  {error}
+                </p>
+              )}
               <AccessNotify />
               <Button variant="secondary" className="w-full" onClick={() => void signOut()}>
                 Abmelden
               </Button>
+            </div>
+          ) : mode === "invite" ? (
+            <div className="mt-6 flex items-center gap-3 rounded-xl bg-ink/5 px-4 py-3 text-sm text-ink-soft">
+              <Loader2 className="size-4 shrink-0 animate-spin" />
+              Zugang wird freigeschaltet …
             </div>
           ) : mode === "stuck" ? (
             <div className="mt-6 space-y-3">
@@ -293,6 +443,16 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
             </div>
           ) : (
             <form className="mt-4 space-y-3" onSubmit={submit}>
+              {(mode === "login" || mode === "signup") && inviteCode && (
+                <p className="rounded-lg bg-sage-soft px-3 py-2 text-sm leading-relaxed text-sage-text">
+                  Du folgst einer Einladung. Nach der Anmeldung ist der Zugang sofort frei.
+                </p>
+              )}
+              {mode === "request" && inviteNote && (
+                <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+                  {inviteNote} Du kannst trotzdem eine Anfrage senden.
+                </p>
+              )}
               {mode === "request" && answer?.status === "denied" && (
                 <p className="rounded-lg bg-ink/5 px-3 py-2 text-sm leading-relaxed text-ink-soft">
                   Die letzte Anfrage wurde abgelehnt.{answer.note ? ` ${answer.note}` : ""} Du kannst es erneut
@@ -376,6 +536,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                   />
                 </Field>
               )}
+              {mode === "request" && codeRedeem}
 
               {verifyNote && mode === "verify" && (
                 <p className="rounded-lg bg-sage-soft px-3 py-2 text-sm leading-relaxed text-sage-text">

@@ -286,6 +286,22 @@ Cache JWKS for one hour; refetch on an unknown `kid`.
 not carry an avatar. Avatar comes from `/v1/auth/session` on the client, or is
 omitted.
 
+### Invite access
+
+A member can open the door without the platform admin. `/einladen` makes one
+eight-character code (`ABCD-2345`, no look-alike letters) and a link
+(`/e/<code>`). The code is single use, expires after seven days, and is stored
+as a SHA-256 hash; a sealed copy lets the member read it again. Redeem needs a
+platform session but no `kochen` grant: the server writes the platform subject
+into `access_grants` and the next request passes `requireUser`. The client gate
+sees `/e/<code>`, redeems, and reloads into the app. An account that already
+has the platform grant does not spend a code. The platform admin does not see
+this grant, so the app admin lists and revokes it at `/admin`.
+
+**Risk:** a code is a bearer capability. Treat it like a password: hash at
+rest, never log it, rate limit redeem. A revoked local grant disappears from
+the middleware cache within one minute.
+
 ## 7. Media and capture
 
 **Decision:** direct upload to Cloudflare R2 with presigned PUT; processing in
@@ -751,6 +767,9 @@ call for a chip edit.
 - Friend invite: 32 random bytes, stored as SHA-256, 7-day expiry, one use.
   QR encodes `https://rezeptor.ennio.vip/f/<token>`. Both sides confirm: scan
   creates `pending`, the target confirms in the app.
+- Access invite: a short code and `/e/<code>`, one use, seven days. It needs no
+  existing member and grants access at once. It is separate from a friend
+  invite: see §6.
 - QR render: `qrcode`. QR scan: `BarcodeDetector` where present, `zxing-wasm`
   fallback for iOS Safari.
 - Friendship row: canonical pair (`user_low < user_high`) with a unique index.

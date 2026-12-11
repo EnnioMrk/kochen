@@ -9,7 +9,8 @@ export type NotifyKind =
   | "friend_accepted"
   | "variation"
   | "timer"
-  | "import_ready";
+  | "import_ready"
+  | "access_invite";
 
 /**
  * One row per event and person. `dedupeKey` makes delivery idempotent.

@@ -43,18 +43,21 @@ function keySet(): ReturnType<typeof createRemoteJWKSet> {
   return jwks;
 }
 
-/** Dev only: `dev:<sub>:<email>:<name>`. Never enabled in production. */
+/**
+ * Dev only: `dev:<sub>:<email>:<name>`. Never enabled in production.
+ * A fifth part `none` leaves the grant out, so the invite path can be tested.
+ */
 function devClaims(token: string): TokenClaims | null {
   if (!env.devAuth || env.production) return null;
   if (!token.startsWith("dev:")) return null;
-  const [, sub, email, name] = token.split(":");
+  const [, sub, email, name, grant] = token.split(":");
   if (!sub) return null;
   return {
     sub,
     email: email || `${sub}@local`,
     name: name || sub,
     role: "member",
-    projects: [env.audience],
+    projects: grant === "none" ? [] : [env.audience],
   };
 }
 
@@ -87,6 +90,30 @@ export function hasGrant(claims: TokenClaims): boolean {
   const role = claims.role ?? "member";
   if (role === "owner" || role === "admin") return true;
   return (claims.projects ?? []).includes(env.audience);
+}
+
+/**
+ * An invite grant is a second door next to the platform grant. The code lives
+ * in this app, so the answer is a database row, not a token claim. A short
+ * cache keeps a granted member from paying one query per request.
+ */
+const INVITE_TTL_MS = 60_000;
+const inviteCache = new Map<string, { allowed: boolean; at: number }>();
+
+export async function hasInviteGrant(sub: string): Promise<boolean> {
+  const hit = inviteCache.get(sub);
+  if (hit && Date.now() - hit.at < INVITE_TTL_MS) return hit.allowed;
+  const rows = await db()`
+    select 1 from access_grants where platform_sub = ${sub} and revoked_at is null limit 1
+  `;
+  const allowed = rows.length > 0;
+  inviteCache.set(sub, { allowed, at: Date.now() });
+  return allowed;
+}
+
+/** Drop the cached answer after a grant or a revoke. */
+export function forgetInviteGrant(sub: string): void {
+  inviteCache.delete(sub);
 }
 
 export async function upsertUser(claims: TokenClaims): Promise<LocalUser> {
@@ -124,7 +151,7 @@ export const requireUser: MiddlewareHandler = async (c, next) => {
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   if (!token) throw unauthenticated();
   const claims = await verifyToken(token);
-  if (!hasGrant(claims)) throw notMember();
+  if (!hasGrant(claims) && !(await hasInviteGrant(claims.sub))) throw notMember();
   const cached = cachedUser(claims.sub);
   if (cached) {
     if (cached.deletedAt) throw notMember();

@@ -278,6 +278,20 @@ export function SettingsPage() {
         </Link>
       </Card>
 
+      <Card className="p-4 sm:p-4">
+        <h2 className="text-lg">Zugang teilen</h2>
+        <p className="text-sm leading-relaxed text-ink-soft">
+          Lade eine neue Person mit einem Link oder Code ein. Der Zugang ist sofort offen, ohne Anfrage. Jeder Code
+          gilt sieben Tage und für eine Person.
+        </p>
+        <Link
+          to="/einladen"
+          className="tap-target mt-2 inline-flex min-h-11 items-center text-sm text-brand underline-offset-4 hover:underline"
+        >
+          Einladung erstellen
+        </Link>
+      </Card>
+
       <PushControl />
 
       <Card className="p-4 sm:p-4">
@@ -293,7 +307,7 @@ export function SettingsPage() {
           </div>
           <div className="flex flex-wrap justify-between gap-2">
             <dt className="text-ink-soft">Zugang</dt>
-            <dd className="text-ink">Nur für freigegebene Konten</dd>
+            <dd className="text-ink">Freigegebene Konten und Einladungscodes</dd>
           </div>
         </dl>
         <p className="mt-3 rounded-xl bg-paper-2/70 px-3 py-2 text-xs leading-relaxed text-ink-soft">

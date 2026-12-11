@@ -52,6 +52,12 @@ const TrashPage = lazy(() =>
 const InvitePage = lazy(() =>
   import("./pages/InvitePage").then((m) => ({ default: m.InvitePage })),
 );
+const AccessInvitePage = lazy(() =>
+  import("./pages/AccessInvitePage").then((m) => ({ default: m.AccessInvitePage })),
+);
+const RedeemInvitePage = lazy(() =>
+  import("./pages/RedeemInvitePage").then((m) => ({ default: m.RedeemInvitePage })),
+);
 const InstallPage = lazy(() =>
   import("./pages/InstallPage").then((m) => ({ default: m.InstallPage })),
 );
@@ -93,6 +99,8 @@ export function App() {
                   <Route path="papierkorb" element={<TrashPage />} />
                   <Route path="einkauf" element={<ShoppingPage />} />
                   <Route path="freunde" element={<FriendsPage />} />
+                  <Route path="einladen" element={<AccessInvitePage />} />
+                  <Route path="e/:code" element={<RedeemInvitePage />} />
                   <Route path="profil/:id" element={<ProfilePage />} />
                   <Route path="benachrichtigungen" element={<NotificationsPage />} />
                   <Route path="einstellungen" element={<SettingsPage />} />
