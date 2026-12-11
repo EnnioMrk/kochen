@@ -625,7 +625,7 @@ export function RecipeDetailPage() {
             <div ref={diffRef}>
               <Card className="p-4">
                 <h2 className="text-xl">Vergleich mit dem Original</h2>
-              {diff.isLoading && (
+              {!diff.data && !diff.isError && (
                 <div className="mt-3 space-y-2">
                   <Skeleton className="h-10 w-full" />
                   <Skeleton className="h-10 w-full" />

@@ -138,10 +138,10 @@ export function PushControl({ compact = false }: { compact?: boolean }) {
 
       {!supported ? (
         <p className="text-sm text-ink-soft">Dieser Browser unterstützt keine Push-Nachrichten.</p>
-      ) : !me.data ? (
-        <p className="text-sm text-ink-soft">Push wird geladen …</p>
       ) : me.isError ? (
         <p className="text-sm text-danger">Der Push-Schlüssel konnte nicht geladen werden.</p>
+      ) : !me.data ? (
+        <p className="text-sm text-ink-soft">Push wird geladen …</p>
       ) : !push?.enabled ? (
         <p className="text-sm text-ink-soft">Push ist auf diesem Server nicht eingerichtet.</p>
       ) : subscribed ? (
