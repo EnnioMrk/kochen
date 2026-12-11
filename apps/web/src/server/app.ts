@@ -73,7 +73,8 @@ app.use("*", async (c, next) => {
     return;
   }
   // The worker script must be checked on every load. A four-hour cache would
-  // keep a new worker away for hours.
+  // keep a new worker away for hours. This runs after the static handler, so
+  // the file's default max-age does not win.
   if (path === "/sw.js") {
     c.header("cache-control", "no-cache");
     return;
