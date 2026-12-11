@@ -20,6 +20,7 @@ import {
 } from "../lib/platform";
 import { setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
+import { clearImageCache } from "../lib/sw";
 import { saveSignupName } from "../lib/signup-name";
 
 type Mode = "checking" | "login" | "signup" | "verify" | "request" | "pending" | "stuck";
@@ -205,6 +206,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
 
   async function signOut() {
     clearToken();
+    clearImageCache();
     clearRetry();
     await platformLogout().catch(() => undefined);
     setMode("login");

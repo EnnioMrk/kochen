@@ -1,5 +1,6 @@
 import { ApiError } from "./apiError";
 import { clearToken, logout as platformLogout, PlatformError, platformToken } from "./platform";
+import { clearImageCache } from "./sw";
 
 export { ApiError } from "./apiError";
 
@@ -31,6 +32,7 @@ export async function authToken(force = false): Promise<string> {
 
 export async function logout(): Promise<void> {
   clearToken();
+  clearImageCache();
   await platformLogout().catch(() => undefined);
 }
 
