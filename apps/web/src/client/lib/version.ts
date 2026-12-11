@@ -19,7 +19,14 @@ function names(values: Iterable<string>): string[] {
 
 /** The client script and style names in an HTML document. */
 export function assetsInHtml(html: string): string[] {
-  return names([...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1] ?? ""));
+  const values: string[] = [];
+  for (const match of html.matchAll(/<script[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/g)) {
+    values.push(match[1] ?? "");
+  }
+  for (const match of html.matchAll(/<link[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"/g)) {
+    values.push(match[1] ?? "");
+  }
+  return names(values);
 }
 
 /** The client script and style names the running page loaded. */

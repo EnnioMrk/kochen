@@ -4,9 +4,10 @@ import { assetsInHtml, isStale } from "./version";
 const running = ["/assets/index-AAA.js", "/assets/index-BBB.css"];
 
 describe("assetsInHtml", () => {
-  it("reads only client scripts and styles", () => {
+  it("reads only the entry module and the main stylesheet", () => {
     const html = `
       <link rel="preload" href="/fonts/inter-latin.woff2" />
+      <link rel="modulepreload" href="/assets/vendor-react-CCC.js" />
       <link rel="stylesheet" href="/assets/index-BBB.css" />
       <link rel="manifest" href="/manifest.webmanifest" />
       <script type="module" src="/assets/index-AAA.js"></script>
