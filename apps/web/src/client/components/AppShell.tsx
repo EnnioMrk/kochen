@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useEffect, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useMe } from "../lib/session";
+import { preloadMainRoutes } from "../lib/preload";
 import { logout } from "../lib/api";
 import { Avatar, Button, Skeleton } from "./ui";
 import { AuthGate, LoadingScreen } from "./AuthGate";
@@ -30,6 +31,20 @@ type NavItem = {
   end?: boolean;
   tour?: string;
 };
+
+/** Warm the main route chunks after the first authenticated paint. */
+function WarmRoutes() {
+  useEffect(() => {
+    const idle = (
+      window as Window & {
+        requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (idle) idle(() => preloadMainRoutes(), { timeout: 4000 });
+    else window.setTimeout(preloadMainRoutes, 2000);
+  }, []);
+  return null;
+}
 
 const NAV: NavItem[] = [
   { to: "/", label: "Rezepte", icon: BookOpen, end: true, tour: "recipes" },
@@ -93,6 +108,7 @@ export function AppShell() {
 
   return (
     <TutorialProvider autoStart={!me.tutorialDone}>
+      <WarmRoutes />
       <div className="min-h-dvh pb-24 md:pb-10">
         <header
           className="sticky top-0 z-40 border-b border-line/70 bg-paper/85 backdrop-blur-md"
