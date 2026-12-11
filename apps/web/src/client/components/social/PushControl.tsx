@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BellRing, Smartphone } from "lucide-react";
 import { api } from "../../lib/api";
 import { useMe } from "../../lib/session";
+import { serviceWorkerUrl } from "../../lib/sw";
 import { Button, Card, Spinner, useToast } from "../ui";
 
 function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
@@ -70,7 +71,7 @@ export function PushControl({ compact = false }: { compact?: boolean }) {
         setError("Benachrichtigungen sind blockiert. Erlaube sie in den Einstellungen des Browsers.");
         return;
       }
-      const registration = await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.register(serviceWorkerUrl());
       const existing = await registration.pushManager.getSubscription();
       const subscription =
         existing ??

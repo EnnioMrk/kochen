@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { Button } from "./ui";
 import { accessPushKey, subscribeAccessPush, unsubscribeAccessPush } from "../lib/platform";
+import { serviceWorkerUrl } from "../lib/sw";
 
 type State = "checking" | "off" | "on" | "unsupported" | "blocked" | "unavailable" | "busy";
 
@@ -72,7 +73,7 @@ export function AccessNotify() {
         setState("blocked");
         return;
       }
-      const registration = await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.register(serviceWorkerUrl());
       const existing = await registration.pushManager.getSubscription();
       const subscription =
         existing ??

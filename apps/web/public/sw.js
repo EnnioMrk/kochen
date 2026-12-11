@@ -2,6 +2,7 @@
 // the old shell cache held no JavaScript, so offline never rendered a page.
 // This file keeps push and drops the cache. A navigation-only fetch handler
 // keeps the PWA installable without putting assets or images behind the worker.
+// Bump SW_VERSION in src/client/lib/sw.ts when this file changes.
 const CACHE_PREFIXES = ["rezeptor-shell-", "kochen-"];
 
 self.addEventListener("install", () => {

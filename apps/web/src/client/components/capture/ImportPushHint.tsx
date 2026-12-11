@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { BellOff, BellRing } from "lucide-react";
 import { api } from "../../lib/api";
+import { useMe } from "../../lib/session";
+import { serviceWorkerUrl } from "../../lib/sw";
 
 type HintState = "checking" | "on" | "off" | "blocked" | "unsupported";
 
@@ -20,6 +22,7 @@ function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
  * sending them to the settings page.
  */
 export function ImportPushHint() {
+  const me = useMe();
   const [state, setState] = useState<HintState>("checking");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,20 +61,20 @@ export function ImportPushHint() {
     setBusy(true);
     setError(null);
     try {
-      const key = await api<{ publicKey: string }>("/api/push/key");
-      if (!key.publicKey) throw new Error("push_key_missing");
+      const publicKey = me.data?.push.publicKey;
+      if (!publicKey) throw new Error("push_key_missing");
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
         setState("blocked");
         return;
       }
-      const registration = await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.register(serviceWorkerUrl());
       const existing = await registration.pushManager.getSubscription();
       const subscription =
         existing ??
         (await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(key.publicKey),
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
         }));
       const json = subscription.toJSON();
       if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) {

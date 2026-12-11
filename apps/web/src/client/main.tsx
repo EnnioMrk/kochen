@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 // Loads the install-prompt listener before the browser fires the event.
 import "./lib/install";
+import { serviceWorkerUrl } from "./lib/sw";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -16,6 +17,6 @@ createRoot(root).render(
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js");
+    void navigator.serviceWorker.register(serviceWorkerUrl());
   });
 }
