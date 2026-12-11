@@ -76,6 +76,8 @@ export type SummaryExtras = {
   cookedByMe?: boolean;
   variedByFriends?: UserRow[];
   coverUrl?: string | null;
+  /** The full cover for the lightbox, when the detail carries a screen copy. */
+  coverFullUrl?: string | null;
 };
 
 export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSummary {
@@ -88,6 +90,7 @@ export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSum
     servingsMax: row.servingsMax,
     owner: publicUser(row.owner),
     coverUrl: extras.coverUrl ?? extras.coverKey ?? null,
+    ...(extras.coverFullUrl ? { coverFullUrl: extras.coverFullUrl } : {}),
     tags: extras.tags ?? [],
     // The tag fit and theme belong to the detail and the editor, never to a card.
     tagWeights: {},

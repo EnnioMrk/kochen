@@ -180,6 +180,8 @@ type Extras = {
   tagGenera: Map<string, Record<string, string>>;
   /** The full cover, signed only when the detail asks for it. */
   covers: Map<string, string>;
+  /** The screen-sized cover for the detail hero. */
+  displays: Map<string, string>;
   /** The card-sized cover, or the full cover while the backfill runs. */
   cards: Map<string, string>;
   ratings: Map<string, { avg: number | null; count: number }>;
@@ -199,6 +201,7 @@ async function extrasFor(
     tagWeights: new Map(),
     tagGenera: new Map(),
     covers: new Map(),
+    displays: new Map(),
     cards: new Map(),
     ratings: new Map(),
     mine: new Map(),
@@ -229,8 +232,14 @@ async function extrasFor(
   }
 
   // The marked cover wins; a recipe without one falls back to its first image.
-  const coverRows = await sql<{ recipeId: string; key: string; cardKey: string | null }[]>`
-    select distinct on (recipe_id) recipe_id as "recipeId", r2_key as key, card_key as "cardKey"
+  const coverRows = await sql<{
+    recipeId: string;
+    key: string;
+    cardKey: string | null;
+    displayKey: string | null;
+  }[]>`
+    select distinct on (recipe_id) recipe_id as "recipeId", r2_key as key,
+           card_key as "cardKey", display_key as "displayKey"
     from images
     where recipe_id = any(${ids}::uuid[]) and kind in ('cover', 'original')
     order by recipe_id, (kind = 'cover') desc, position
@@ -238,7 +247,10 @@ async function extrasFor(
   await Promise.all(
     coverRows.map(async (row) => {
       extras.cards.set(row.recipeId, await signedGet(row.cardKey ?? row.key));
-      if (options.fullCover) extras.covers.set(row.recipeId, await signedGet(row.key));
+      if (options.fullCover) {
+        extras.covers.set(row.recipeId, await signedGet(row.key));
+        extras.displays.set(row.recipeId, await signedGet(row.displayKey ?? row.key));
+      }
     }),
   );
 
@@ -356,7 +368,8 @@ export async function detailFor(
       tags: extra.tags.get(row.id) ?? [],
       tagWeights: extra.tagWeights.get(row.id) ?? {},
       tagGenera: extra.tagGenera.get(row.id) ?? {},
-      coverUrl: extra.covers.get(row.id) ?? null,
+      coverUrl: extra.displays.get(row.id) ?? extra.covers.get(row.id) ?? null,
+      coverFullUrl: extra.covers.get(row.id) ?? null,
       avgRating: extra.ratings.get(row.id)?.avg ?? null,
       ratingCount: extra.ratings.get(row.id)?.count ?? 0,
       myRating: extra.mine.get(row.id) ?? null,

@@ -829,7 +829,7 @@ export function RecipeDetailPage() {
 
       <ImageLightbox
         open={coverOpen}
-        src={recipe.coverUrl}
+        src={recipe.coverFullUrl ?? recipe.coverUrl}
         alt={`Titelbild von ${recipe.title}`}
         onClose={() => setCoverOpen(false)}
       />

@@ -341,12 +341,14 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   EXIF is stripped. A photo can arrive up to 50 MB. The server downscales the
   long edge to 1920 px and stores one lossless WebP variant; the model reads a
   1920 px JPEG copy, so the AI payload stays small. A background loop writes
-  a 640x480 lossy WebP card copy into `images.card_key`. List summaries sign
-  that copy, so a grid does not download full photos. The backfill is
-  additive: the source object is never removed. The sharp pixel guard is
-  250 MP, far above any phone sensor, and a limit hit reads as a user limit,
-  not as an internal error. A cover uploaded from the editor takes the same
-  path in the web server; the raw upload is removed after the WebP exists.
+  a 640x480 lossy WebP card copy into `images.card_key` and a 1280 px screen
+  copy into `images.display_key`. List summaries sign the card copy, the
+  detail hero signs the screen copy, and the lightbox keeps the full image.
+  The backfill is additive: the source object is never removed. The sharp
+  pixel guard is 250 MP, far above any phone sensor, and a limit hit reads as
+  a user limit, not as an internal error. A cover uploaded from the editor
+  takes the same path in the web server; the raw upload is removed after the
+  WebP exists.
 - A browser that cannot decode HEIC (Chrome) shows a file tile with the name
   in the photo list, not a broken image. The conversion happens on the worker,
   so the import is unaffected.

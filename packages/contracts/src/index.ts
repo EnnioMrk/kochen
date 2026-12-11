@@ -249,6 +249,8 @@ export const RecipeSummary = z.object({
   servingsMax: z.number().int().nullable().default(null),
   owner: PublicUser,
   coverUrl: z.string().nullable(),
+  /** The full cover for the lightbox. Absent on a summary. */
+  coverFullUrl: z.string().nullable().optional(),
   tags: z.array(z.string()),
   /** How well each tag fits, keyed by the tag slug. Missing means certain. */
   tagWeights: z.record(z.number()).default({}),

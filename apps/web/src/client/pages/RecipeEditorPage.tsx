@@ -301,6 +301,7 @@ type EditorImage = {
   key: string;
   id?: string;
   url?: string;
+  thumbUrl?: string;
   file?: File;
   previewUrl?: string;
   width?: number | null;
@@ -390,6 +391,7 @@ export function RecipeEditorPage() {
         key: image.id ?? crypto.randomUUID(),
         id: image.id,
         url: image.url,
+        thumbUrl: image.thumbUrl,
         width: image.width,
         height: image.height,
       }));
@@ -891,7 +893,7 @@ export function RecipeEditorPage() {
                   >
                     <div className="relative aspect-square">
                       <img
-                        src={image.previewUrl ?? image.url ?? ""}
+                        src={image.previewUrl ?? image.thumbUrl ?? image.url ?? ""}
                         alt=""
                         className="size-full object-cover"
                       />
