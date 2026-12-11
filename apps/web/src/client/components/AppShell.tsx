@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,7 +16,7 @@ import {
 import { cn } from "../lib/utils";
 import { useMe } from "../lib/session";
 import { logout } from "../lib/api";
-import { Avatar, Button } from "./ui";
+import { Avatar, Button, Skeleton } from "./ui";
 import { AuthGate, LoadingScreen } from "./AuthGate";
 import { BrandMark, BrandWordmark } from "./Brand";
 import { TutorialProvider } from "./tutorial/TutorialProvider";
@@ -178,7 +178,9 @@ export function AppShell() {
         <UpdateBanner />
 
         <main className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-          <Outlet context={{ me }} />
+          <Suspense fallback={<PageSkeleton />}>
+            <Outlet context={{ me }} />
+          </Suspense>
         </main>
 
         <nav
@@ -228,6 +230,21 @@ export function AppShell() {
         </Link>
       </div>
     </TutorialProvider>
+  );
+}
+
+/** A quiet page body while a route chunk arrives. The shell stays in place. */
+function PageSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-4 w-80 max-w-full" />
+      <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Skeleton className="h-40 w-full rounded-[var(--radius-card)]" />
+        <Skeleton className="h-40 w-full rounded-[var(--radius-card)]" />
+      </div>
+    </div>
   );
 }
 

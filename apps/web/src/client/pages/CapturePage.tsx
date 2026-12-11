@@ -152,6 +152,11 @@ export function CapturePage() {
   const me = useMe();
   const limits = me.data?.limits ?? DEFAULT_LIMITS;
 
+  // The import review is the next screen after a capture starts.
+  useEffect(() => {
+    void import("./ImportReviewPage").catch(() => undefined);
+  }, []);
+
   /* ------------------------------------------------------------- photos */
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);

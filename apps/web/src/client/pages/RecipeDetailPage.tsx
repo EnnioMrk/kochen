@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api, qk } from "../lib/api";
+import { preloadEditor } from "../lib/preload";
 import { useMe } from "../lib/session";
 import { errorText, formatDate, relativeTime } from "../lib/utils";
 import {
@@ -152,6 +153,12 @@ export function RecipeDetailPage() {
     enabled: Boolean(id) && linkReady,
   });
   const recipe = detail.data;
+
+  // The cook view is the next likely step from this page.
+  useEffect(() => {
+    void import("./CookingPage").catch(() => undefined);
+    void import("./PrintPage").catch(() => undefined);
+  }, []);
 
   /* The comparison sits below the steps. Read it when the reader comes near,
      not right after the recipe. That keeps one request off the first view. */
@@ -514,6 +521,9 @@ export function RecipeDetailPage() {
             <Button
               variant="secondary"
               onClick={() => navigate(`/rezept/${id}/bearbeiten`)}
+              onMouseEnter={preloadEditor}
+              onFocus={preloadEditor}
+              onTouchStart={preloadEditor}
             >
               <Pencil className="size-4" />
               Bearbeiten
@@ -779,6 +789,9 @@ export function RecipeDetailPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => navigate(`/rezept/${id}/bearbeiten`)}
+                    onMouseEnter={preloadEditor}
+                    onFocus={preloadEditor}
+                    onTouchStart={preloadEditor}
                   >
                     <Pencil className="size-3.5" />
                     Verwalten

@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Archive, BookOpen, ChevronDown, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, qk } from "../lib/api";
+import { preloadEditor } from "../lib/preload";
 import { cn, errorText, plural } from "../lib/utils";
 import { Button, EmptyState, IconButton, Input, Modal, PageHeader } from "../components/ui";
 import { RecipeCard, RecipeCardSkeleton } from "../components/recipes/RecipeCard";
@@ -147,7 +148,15 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
             {/* A fixed width for Neu and the free rest for Suche: the two
                 controls keep one height, one icon size and one text size. */}
             <div className="flex shrink-0 items-center">
-              <Button variant="secondary" size="sm" className="pr-4" onClick={() => navigate("/neu")}>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="pr-4"
+                onClick={() => navigate("/neu")}
+                onMouseEnter={preloadEditor}
+                onFocus={preloadEditor}
+                onTouchStart={preloadEditor}
+              >
                 <Plus className="size-4" />
                 Neu
               </Button>

@@ -21,6 +21,11 @@ export function ShareTargetPage() {
   const [link, setLink] = useState<string | null>(null);
   const started = useRef<string | null>(null);
 
+  // The import review is the next screen after this capture starts.
+  useEffect(() => {
+    void import("./ImportReviewPage").catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     // One capture per share. A reload or a second render must not repeat it.
     if (started.current === key) return;
