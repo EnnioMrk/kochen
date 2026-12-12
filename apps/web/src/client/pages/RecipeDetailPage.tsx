@@ -11,6 +11,7 @@ import {
   Pencil,
   Play,
   Printer,
+  RotateCcw,
   Share2,
   Trash2,
   UtensilsCrossed,
@@ -48,7 +49,7 @@ import {
   servingsLabel,
 } from "../components/recipes/format";
 
-type ConfirmAction = "archive" | "delete";
+type ConfirmAction = "archive" | "delete" | "uncook";
 
 /** One long source text inside a disclosure. It loads only when opened. */
 function SourceText({
@@ -226,6 +227,23 @@ export function RecipeDetailPage() {
       toast.push("Gekocht gespeichert.", "success");
     },
     onError: (error) => toast.push(errorText(error), "error"),
+  });
+
+  const uncook = useMutation({
+    mutationFn: () =>
+      api<{ state: string; count: number; lastCookedAt: string | null }>(
+        `/api/recipes/${id}/cook`,
+        { method: "DELETE" },
+      ),
+    onSuccess: () => {
+      setConfirm(null);
+      invalidateRecipe();
+      toast.push("Koch-Markierung entfernt.", "success");
+    },
+    onError: (error) => {
+      setConfirm(null);
+      toast.push(errorText(error), "error");
+    },
   });
 
   const rate = useMutation({
@@ -537,15 +555,26 @@ export function RecipeDetailPage() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-          <Button
-            variant="sage"
-            size="sm"
-            loading={cook.isPending}
-            onClick={() => cook.mutate()}
-          >
-            <UtensilsCrossed className="size-4" />
-            Gekocht
-          </Button>
+          {cookStatus?.state === "cooked" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirm("uncook")}
+            >
+              <RotateCcw className="size-4" />
+              Nicht gekocht
+            </Button>
+          ) : (
+            <Button
+              variant="sage"
+              size="sm"
+              loading={cook.isPending}
+              onClick={() => cook.mutate()}
+            >
+              <UtensilsCrossed className="size-4" />
+              Gekocht
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -902,21 +931,32 @@ export function RecipeDetailPage() {
       <Modal
         open={confirm !== null}
         onClose={() => setConfirm(null)}
-        title={confirm === "delete" ? "Rezept löschen" : "Rezept archivieren"}
+        title={
+          confirm === "delete"
+            ? "Rezept löschen"
+            : confirm === "uncook"
+              ? "Kochen zurücknehmen"
+              : "Rezept archivieren"
+        }
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirm(null)}>
               Abbrechen
             </Button>
             <Button
-              variant={confirm === "delete" ? "danger" : "primary"}
-              loading={archive.isPending || remove.isPending}
+              variant={confirm === "archive" ? "primary" : "danger"}
+              loading={archive.isPending || remove.isPending || uncook.isPending}
               onClick={() => {
                 if (confirm === "delete") remove.mutate();
+                else if (confirm === "uncook") uncook.mutate();
                 else archive.mutate();
               }}
             >
-              {confirm === "delete" ? "Löschen" : "Archivieren"}
+              {confirm === "delete"
+                ? "Löschen"
+                : confirm === "uncook"
+                  ? "Markierung entfernen"
+                  : "Archivieren"}
             </Button>
           </>
         }
@@ -924,7 +964,9 @@ export function RecipeDetailPage() {
         <p className="text-sm leading-relaxed text-ink-soft">
           {confirm === "delete"
             ? "Das Rezept landet für 7 Tage im Papierkorb. Danach wird es endgültig gelöscht. Varianten bleiben sichtbar."
-            : "Das Rezept verschwindet aus der Liste und landet im Archiv. Du kannst es dort wiederherstellen."}
+            : confirm === "uncook"
+              ? "Die Koch-Markierung wird entfernt. Eine Bewertung von dir wird dabei gelöscht, weil Bewerten ein Kochen voraussetzt."
+              : "Das Rezept verschwindet aus der Liste und landet im Archiv. Du kannst es dort wiederherstellen."}
         </p>
       </Modal>
     </div>

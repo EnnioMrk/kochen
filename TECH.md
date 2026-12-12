@@ -198,7 +198,9 @@ Rules that live in the database, not only in code:
 - Delete is `archived_at` or `deleted_at`. A deleted recipe stays in the trash
   for 7 days. Then a purge hard-deletes it with its rows.
 - `cook_events` is append-only for updates. `count` and `last_cooked` are a
-  view or a maintained summary. A recipe purge may delete its events.
+  view or a maintained summary. A recipe purge may delete its events. A member
+  may delete all own events for a recipe to take the mark back; the own rating
+  goes in the same transaction.
 - `recipes.root_id` and `depth` are set at fork; the chain is a recursive CTE
   on `parent_id`.
 - Delete is `archived_at` or `deleted_at`. A deleted recipe stays in the trash

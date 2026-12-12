@@ -405,6 +405,19 @@ recipes.post("/:id/cook", async (c) => {
   });
 });
 
+/* Take the mark back. A rating needs a cook, so the rating goes with it. */
+recipes.delete("/:id/cook", async (c) => {
+  const user = c.get("user");
+  const { row } = await requireVisible(user.id, idParam(c));
+  const sql = db();
+  await sql.begin(async (tx) => {
+    await tx`delete from ratings where user_id = ${user.id} and recipe_id = ${row.id}`;
+    await tx`delete from cook_events where user_id = ${user.id} and recipe_id = ${row.id}`;
+  });
+  bumpSearchCache();
+  return ok(c, { state: "untested" as const, count: 0, lastCookedAt: null });
+});
+
 recipes.post("/:id/rating", async (c) => {
   const user = c.get("user");
   const { row, access } = await requireVisible(user.id, idParam(c));
