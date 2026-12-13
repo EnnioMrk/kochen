@@ -14,6 +14,7 @@ import {
   relaxVariants,
   validateFilter,
   visibleRecipeSql,
+  widenWordTag,
   type FilterContext,
 } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
@@ -194,7 +195,7 @@ async function parseWish(world: ViewerWorld, wish: string, signal: AbortSignal):
     }
     const similarToId = await resolveSimilar(world, parsed.data.similarTo, memo);
     return {
-      filter: parsed.data,
+      filter: widenWordTag(parsed.data, wish),
       problems: validateFilter(parsed.data, filterContext(world, similarToId)),
       repairs: 0,
       parsed: true,

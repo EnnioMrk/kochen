@@ -10,13 +10,17 @@ import { Hono } from "hono";
 const state = vi.hoisted(() => ({
   providerCalls: 0,
   queries: [] as string[],
+  answer: {} as Record<string, unknown>,
   page: [{ id: "11111111-1111-4111-8111-111111111111", title: "Suppe", similarity: null, total: 30 }],
   user: { id: "22222222-2222-4222-8222-222222222222", name: "Ich" },
 }));
 
 vi.mock("@rezeptor/db", () => {
   const sql = Object.assign(
-    (_strings: TemplateStringsArray, ..._values: unknown[]) => Promise.resolve([]),
+    (_strings: TemplateStringsArray, ..._values: unknown[]) => {
+      if (_strings.join("?").includes("from tags")) return Promise.resolve([{ slug: "plaetzchen" }]);
+      return Promise.resolve([]);
+    },
     {
       unsafe: async (text: string) => {
         state.queries.push(text);
@@ -44,7 +48,7 @@ vi.mock("../ai", () => ({
     state.providerCalls += 1;
     return fn({
       name: "test",
-      parseFilter: async () => ({}),
+      parseFilter: async () => state.answer,
     });
   },
 }));
@@ -81,6 +85,7 @@ beforeEach(() => {
   resetSearchCache();
   state.providerCalls = 0;
   state.queries = [];
+  state.answer = {};
 });
 
 describe("search route", () => {
@@ -126,5 +131,20 @@ describe("search route", () => {
     const response = await post("/", { query: "" });
     expect(response.status).toBe(400);
     expect(state.providerCalls).toBe(0);
+  });
+
+  it("widens a one-word tag answer to a tag or title search", async () => {
+    state.answer = { tagsAll: ["plaetzchen"] };
+    const response = await post("/", { query: "Plätzchen" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { filter: { tagsAll: string[]; logic: unknown } };
+    };
+    expect(body.data.filter.tagsAll).toEqual([]);
+    expect(body.data.filter.logic).toEqual({ or: [{ tag: "plaetzchen" }, { text: "Plätzchen" }] });
+    // One query needs both the tag and the title word.
+    const query = state.queries.find((text) => text.includes("count(*) over()")) ?? "";
+    expect(query).toContain("recipe_tags");
+    expect(query).toContain("r.title ~*");
   });
 });

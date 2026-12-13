@@ -1,5 +1,6 @@
 import type { FilterDsl, FilterNode } from "@rezeptor/contracts";
 import { visibleRecipeSql } from "./visibility";
+import { slugifyTag } from "./tags";
 
 /** A tree deeper than this, or larger, is not a wish any more. */
 const MAX_DEPTH = 5;
@@ -384,6 +385,50 @@ export function pruneUnknown(dsl: FilterDsl, ctx: FilterContext, dropped?: strin
 }
 
 export type RelaxVariant = { id: string; label: string; filter: FilterDsl };
+
+/**
+ * A single word the user typed is a search, not a tag lookup. The model
+ * sometimes narrows it to the one tag of that name, and then a recipe that
+ * carries the word only in its title stays out. Widen that answer to the tag
+ * or the word, so a tagged recipe and a title-only recipe both come back.
+ * Only a filter with no other condition is touched.
+ */
+export function widenWordTag(dsl: FilterDsl, wish: string): FilterDsl {
+  const word = wish.trim();
+  // One word is a word search; a longer wish keeps the model's reading.
+  if (word.length < 3 || /\s/.test(word)) return dsl;
+  const slug = slugifyTag(word);
+  const matches = (value: string) => value.toLowerCase() === slug;
+  const flat = [...dsl.tagsAll, ...dsl.tagsAny];
+  const logicTag =
+    dsl.logic && "tag" in dsl.logic && typeof dsl.logic.tag === "string" && matches(dsl.logic.tag)
+      ? dsl.logic.tag
+      : null;
+  // The whole answer is one tag, either flat or as the only tree leaf.
+  const tag =
+    flat.length === 1 && matches(flat[0] ?? "") && dsl.logic === null
+      ? (flat[0] ?? null)
+      : flat.length === 0
+        ? logicTag
+        : null;
+  if (!tag) return dsl;
+  const onlyTheTag =
+    dsl.tagsNone.length === 0 &&
+    dsl.ratings.length === 0 &&
+    dsl.cookedBy.length === 0 &&
+    dsl.neverCookedBy.length === 0 &&
+    dsl.authors.length === 0 &&
+    dsl.ingredients.length === 0 &&
+    dsl.ingredientsExclude.length === 0 &&
+    dsl.text.length === 0 &&
+    dsl.maxMinutes === null &&
+    dsl.cookedBeforeDays === null &&
+    dsl.similarTo === null &&
+    (dsl.logic === null || logicTag !== null) &&
+    dsl.owner === "all";
+  if (!onlyTheTag) return dsl;
+  return { ...dsl, tagsAll: [], tagsAny: [], logic: { or: [{ tag }, { text: word }] } };
+}
 
 /**
  * The ways to widen a wish that found nothing: one condition less, each. The

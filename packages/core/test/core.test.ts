@@ -26,6 +26,7 @@ import {
   pruneUnknown,
   relaxVariants,
   validateFilter,
+  widenWordTag,
 } from "../src/filter";
 import { cleanTagEntries, normalizeDraft, normalizeUnit, parseAmount, parseServings, tagPlan } from "../src/normalize";
 import { TAG_GENERA, tagGenus, tagRulesText } from "../src/tags";
@@ -334,6 +335,41 @@ describe("filter", () => {
   it("keeps the words of a two-word phrase together", () => {
     const { params } = compileFilter({ ...base, text: ["im Ofen"] }, ctx);
     expect(params).toContain("im\\s+Ofen");
+  });
+
+  it("widens a one-word tag answer to tag or title word", () => {
+    const filter = widenWordTag({ ...base, tagsAll: ["plaetzchen"] }, "Plätzchen");
+    expect(filter.tagsAll).toEqual([]);
+    expect(filter.logic).toEqual({ or: [{ tag: "plaetzchen" }, { text: "Plätzchen" }] });
+  });
+
+  it("widens a tag from tagsAny the same way", () => {
+    const filter = widenWordTag({ ...base, tagsAny: ["plaetzchen"] }, "plätzchen");
+    expect(filter.tagsAny).toEqual([]);
+    expect(filter.logic).toEqual({ or: [{ tag: "plaetzchen" }, { text: "plätzchen" }] });
+  });
+
+  it("widens a tag given as the only tree leaf", () => {
+    const filter = widenWordTag({ ...base, logic: { tag: "plaetzchen" } }, "Plätzchen");
+    expect(filter.logic).toEqual({ or: [{ tag: "plaetzchen" }, { text: "Plätzchen" }] });
+  });
+
+  it("leaves a wish with more than one word alone", () => {
+    const filter = widenWordTag({ ...base, tagsAll: ["plaetzchen"] }, "Plätzchen backen");
+    expect(filter.logic).toBeNull();
+    expect(filter.tagsAll).toEqual(["plaetzchen"]);
+  });
+
+  it("leaves a tag answer alone when another condition is set", () => {
+    const filter = widenWordTag({ ...base, tagsAll: ["plaetzchen"], maxMinutes: 30 }, "Plätzchen");
+    expect(filter.logic).toBeNull();
+    expect(filter.tagsAll).toEqual(["plaetzchen"]);
+  });
+
+  it("leaves an unrelated tag alone", () => {
+    const filter = widenWordTag({ ...base, tagsAll: ["vegetarisch"] }, "Plätzchen");
+    expect(filter.logic).toBeNull();
+    expect(filter.tagsAll).toEqual(["vegetarisch"]);
   });
 
   it("filters by measured minutes and by the last cook", () => {
