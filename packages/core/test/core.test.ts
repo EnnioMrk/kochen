@@ -322,9 +322,15 @@ describe("filter", () => {
 
   it("finds a long word inside a compound title", () => {
     const { params } = compileFilter({ ...base, text: ["Plätzchen"] }, ctx);
-    // No word boundaries: "Schokoplätzchen" and "Plätzchenkugeln" both match.
-    expect(params).toContain("Plätzchen");
-    expect(params).not.toContain("(^|[^[:alnum:]])Plätzchen($|[^[:alnum:]])");
+    const pattern = params.find((value) => typeof value === "string" && value.includes("tzch"));
+    expect(pattern).toBeDefined();
+    const found = new RegExp(String(pattern), "i");
+    // "Schokoplätzchen" and "Plätzchenkugeln" both match, and so does the
+    // typed form without the umlaut.
+    expect(found.test("Schokoplätzchen")).toBe(true);
+    expect(found.test("Plätzchenkugeln")).toBe(true);
+    expect(found.test("Plaetzchen")).toBe(true);
+    expect(found.test("Weihnachtsgebäck")).toBe(false);
   });
 
   it("keeps a short search word whole, so Ei does not find Eis", () => {
@@ -334,7 +340,32 @@ describe("filter", () => {
 
   it("keeps the words of a two-word phrase together", () => {
     const { params } = compileFilter({ ...base, text: ["im Ofen"] }, ctx);
-    expect(params).toContain("im\\s+Ofen");
+    const pattern = params.find((value) => typeof value === "string" && value.includes("im"));
+    const found = new RegExp(String(pattern), "i");
+    expect(found.test("im Ofen backen")).toBe(true);
+    expect(found.test("im  Ofen")).toBe(true);
+  });
+
+  it("finds the singular form of a plural search word", () => {
+    const { params } = compileFilter({ ...base, text: ["Torten"] }, ctx);
+    const pattern = params.find((value) => typeof value === "string" && value.includes("tort"));
+    const found = new RegExp(String(pattern), "i");
+    expect(found.test("Torte")).toBe(true);
+    expect(found.test("Torten")).toBe(true);
+    expect(found.test("Tortellini")).toBe(true);
+  });
+
+  it("drops the word that only looks like a compound", () => {
+    const { sql, params } = compileFilter({ ...base, text: ["Torte"] }, ctx);
+    const lookalike = params.find((value) => typeof value === "string" && value.includes("tortellini"));
+    expect(lookalike).toBe("(tortellini|tortelloni)");
+    expect(sql).toContain("r.title !~*");
+    expect(sql).toContain("r.description !~*");
+    const { params: apfel } = compileFilter({ ...base, text: ["Äpfel"] }, ctx);
+    expect(apfel.some((value) => typeof value === "string" && value.includes("apfelsine"))).toBe(true);
+    // The plural meets the same guard through the shared stem.
+    const { params: plural } = compileFilter({ ...base, text: ["Torten"] }, ctx);
+    expect(plural.some((value) => typeof value === "string" && value.includes("tortellini"))).toBe(true);
   });
 
   it("widens a one-word tag answer to tag or title word", () => {

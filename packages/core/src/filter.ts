@@ -49,6 +49,83 @@ const COMPOUND_WITHOUT_THE_FOOD: Record<string, string[]> = {
 };
 
 /**
+ * Words that only look like a compound of the search stem. "Torte" must not
+ * show "Tortellini" and "Apfel" must not show "Apfelsine". Each entry is the
+ * whole field word to drop. The key is `lookalikeKey` of the stem, so "Torte"
+ * and "Torten" share the key "tort".
+ */
+const LOOKALIKE: Record<string, string[]> = {
+  apfel: ["apfelsine", "apfelsinen"],
+  butter: ["butterblume", "butterblumen", "butterfass"],
+  kuch: ["kuchengabel", "kuchengabeln"],
+  nudel: ["nudelholz"],
+  salat: ["salatbesteck", "salatgurke", "salatgurken"],
+  supp: ["suppengrun", "suppengrün", "suppenpulver", "suppenwurfel", "suppenwürfel"],
+  tort: ["tortellini", "tortelloni"],
+};
+
+/**
+ * The part of a single search word that carries its meaning: one plural
+ * ending goes, so "Torten" and "Torte" meet on "tort". A stem shorter than
+ * four letters keeps the whole word ("Ei" stays "Ei").
+ */
+function searchStem(word: string): string {
+  const lower = word.trim().toLowerCase();
+  if (/\s/.test(lower)) return lower;
+  const stem = lower.replace(/(en|es|e|n)$/, "");
+  return stem.length >= 4 ? stem : lower;
+}
+
+/** The lookalike key: the stem with case, umlaut spelling and ß/ss folded. */
+function lookalikeKey(word: string): string {
+  return searchStem(word)
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ß/g, "ss")
+    .replace(/ss/g, "s")
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+const UMLAUT_ALTERNATIVE: Record<string, string> = {
+  ä: "(ä|a|ae)",
+  ö: "(ö|o|oe)",
+  ü: "(ü|u|ue)",
+  ß: "(ß|ss)",
+};
+const UMLAUT_OF: Record<string, string> = { a: "ä", o: "ö", u: "ü" };
+
+/**
+ * One word as a case-insensitive pattern for the title and the description.
+ * The two spellings of an umlaut meet, so "Plätzchen" and "Plaetzchen" find
+ * the same recipes. One plural ending may be missing, so "Torten" also finds
+ * "Torte", "Nüsse" finds "Nuss" and "Kekse" finds "Keks".
+ */
+function searchPattern(word: string): string {
+  const lower = word.trim().toLowerCase();
+  const stem = searchStem(word);
+  const plural = stem !== lower;
+  const source = stem;
+  let body = "";
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index] ?? "";
+    const next = source[index + 1] ?? "";
+    // "ae", "oe" and "ue" may be the typed form of an umlaut.
+    if (next === "e" && UMLAUT_OF[char]) {
+      body += `(${UMLAUT_OF[char]}|${char}e|${char})`;
+      index += 1;
+      continue;
+    }
+    if (UMLAUT_ALTERNATIVE[char]) {
+      body += UMLAUT_ALTERNATIVE[char];
+      continue;
+    }
+    body += /\s/.test(char) ? "\\s+" : escapeRegex(char);
+  }
+  return plural ? `${body}(?:en|es|e|n)?` : body;
+}
+
+/**
  * Compile the AI filter DSL to parameterized SQL. The model never writes SQL.
  * Unknown persons and tags are validation errors, not empty lists.
  */
@@ -109,16 +186,20 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   // inside a compound word, so "Plätzchen" finds "Schokoplätzchen" and
   // "Plätzchenkugeln". A shorter word stands alone between non-alphanumerics,
   // so "Reis" finds neither "Preis" nor "Reise" and "Ei" does not find "Eis".
-  // The price of the long-word rule is a rare word that only starts alike
-  // ("Torte" in "Tortellini"). The ingredient search accepts the same trade.
+  // A lookalike word ("Tortellini" for "Torte") is dropped per field, so the
+  // long-word rule does not show a dish that only starts alike.
   const textCond = (word: string): string => {
-    const body = escapeRegex(word.trim()).replace(/\s+/g, "\\s+");
-    if (word.replace(/\s+/g, "").length >= 5) {
-      const pattern = p(body);
-      return `(r.title ~* ${pattern} or r.description ~* ${pattern})`;
-    }
-    const pattern = p(`(^|[^[:alnum:]])${body}($|[^[:alnum:]])`);
-    return `(r.title ~* ${pattern} or r.description ~* ${pattern})`;
+    const long = word.replace(/\s+/g, "").length >= 5;
+    const body = long
+      ? searchPattern(word)
+      : `(^|[^[:alnum:]])${escapeRegex(word.trim()).replace(/\s+/g, "\\s+")}($|[^[:alnum:]])`;
+    const blocks = long ? (LOOKALIKE[lookalikeKey(word)] ?? []) : [];
+    const field = (column: string): string => {
+      const hit = `${column} ~* ${p(body)}`;
+      if (blocks.length === 0) return hit;
+      return `(${hit} and ${column} !~* ${p(`(${blocks.map(escapeRegex).join("|")})`)})`;
+    };
+    return `(${field("r.title")} or ${field("r.description")})`;
   };
   const tagOverlap = (target: string): string =>
     `exists (select 1 from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(target)}::uuid)`;

@@ -770,12 +770,16 @@ indexes on the raw column, because ILIKE cannot use an index on `lower(title)`.
 
 **Title words.** The `text` leaf follows the same five-letter rule: "Plätzchen"
 finds "Schokoplätzchen" and "Plätzchenkugeln", while a shorter word stays whole,
-so "Ei" never finds "Eis". The price is a rare word that only starts alike
-("Torte" in "Tortellini"). A single word the user typed is not a tag lookup:
-the model puts it in an `or` of tag, text and ingredient, so a tagged recipe and
-a title-only recipe both come back. When the model still answers a one-word wish
-with only the tag of that name, `widenWordTag` adds the word as the second
-branch, so the two kinds of recipe cannot drift apart.
+so "Ei" never finds "Eis". The pattern accepts both spellings of an umlaut, so
+"Plaetzchen" finds "Plätzchen", and one plural ending may be missing, so
+"Torten" also finds "Torte" and "Nüsse" finds "Nuss". A curated `LOOKALIKE`
+table drops the word that only starts alike ("Tortellini" for "Torte",
+"Apfelsine" for "Apfel"), so the compound rule does not show a different dish.
+A single word the user typed is not a tag lookup: the model puts it in an `or`
+of tag, text and ingredient, so a tagged recipe and a title-only recipe both
+come back. When the model still answers a one-word wish with only the tag of
+that name, `widenWordTag` adds the word as the second branch, so the two kinds
+of recipe cannot drift apart.
 
 **Repairs.** The model gets the viewer's tags, persons and 150
 ingredient words from the library. When validation fails, the problem list
