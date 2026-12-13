@@ -282,14 +282,15 @@ Cache JWKS for one hour; refetch on an unknown `kid`.
 
 ### Password rules
 
-The platform refuses a password shorter than 10 characters. The gate does not
-send a request that its own rules already refuse.
+The gate asks for one thing: medium strength. It does not set a length of its
+own.
 
-- `apps/web/src/client/lib/password.ts` holds the rules. The shortest password
-  has 10 characters.
-- zxcvbn (`@zxcvbn-ts/core`, German dictionaries) scores the password from 0 to
-  4, 120 ms after the last keystroke. Score 2 is the lowest accepted. The
-  address and the name of the person count against the password.
+- `apps/web/src/client/lib/password.ts` holds the rule. zxcvbn
+  (`@zxcvbn-ts/core`, German dictionaries) scores the password from 0 to 4,
+  120 ms after the last keystroke. Score 2 is the lowest accepted.
+- The address and the name of the person count against the password.
+- The platform keeps its own length rule. When it refuses a password, its
+  German answer lands on the password field.
 - The dictionaries weigh about 400 kB gzip. They load only after the signup
   field appears. The Wikipedia list stays out of the bundle.
 - A field error sits under its field, in German. A refusal from the platform

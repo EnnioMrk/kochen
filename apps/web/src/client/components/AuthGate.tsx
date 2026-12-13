@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { AlertCircle, Eye, EyeOff, Loader2, X } from "lucide-react";
 import { Button, Field, Input, Textarea } from "./ui";
 import { PasswordStrength, usePasswordVerdict } from "./PasswordStrength";
-import { estimatePassword, loadPasswordChecker, PASSWORD_MIN_LENGTH } from "../lib/password";
+import { estimatePassword, loadPasswordChecker } from "../lib/password";
 import { BrandMark, BrandWordmark } from "./Brand";
 import { AccessNotify } from "./AccessNotify";
 import {
@@ -22,7 +22,7 @@ import {
 } from "../lib/platform";
 import { ApiError, redeemAccessInvite, setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
-import { clearImageCache } from "../lib/sw";
+import { clearOfflineCaches } from "../lib/sw";
 import { saveSignupName } from "../lib/signup-name";
 
 type Mode =
@@ -310,10 +310,9 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       } else if (mode === "signup") {
         const checker = await loadPasswordChecker();
         const measured = estimatePassword(password, checker, [address, first, last]);
-        if (!measured.longEnough) {
-          next.password = `Dein Passwort braucht mindestens ${PASSWORD_MIN_LENGTH} Zeichen. Es hat ${password.length}.`;
-        } else if (checker && !measured.strongEnough) {
-          next.password = "Dieses Passwort ist zu leicht zu erraten. Nimm mehr Zeichen oder eine Wortfolge, die niemand errät.";
+        if (checker && !measured.strongEnough) {
+          next.password =
+            "Dieses Passwort ist zu leicht zu erraten. Nimm mehr Zeichen oder eine Wortfolge, die niemand errät.";
         }
       }
     }
@@ -336,11 +335,10 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       if (caught.status === 429) {
         return { text: "Zu viele Versuche in kurzer Zeit. Warte eine Minute und versuche es erneut." };
       }
+      /* The platform owns its own password rule. Show what it said, in
+         German, next to the password field. */
       if (caught.status === 400 && mode === "signup") {
-        return {
-          field: "password",
-          text: `Das Passwort wurde abgelehnt. Es braucht mindestens ${PASSWORD_MIN_LENGTH} Zeichen und darf nicht leicht zu erraten sein.`,
-        };
+        return { field: "password", text: caught.message };
       }
       if (caught.status >= 500) {
         return { text: "Der Kontodienst hat gerade ein Problem. Das liegt nicht an dir. Versuche es in einer Minute erneut." };
@@ -437,7 +435,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
 
   async function signOut() {
     clearToken();
-    clearImageCache();
+    clearOfflineCaches();
     clearRetry();
     await platformLogout().catch(() => undefined);
     setMode("login");
