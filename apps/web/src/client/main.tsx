@@ -17,6 +17,8 @@ createRoot(root).render(
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register(serviceWorkerUrl());
+    // `updateViaCache: none` keeps a cached worker script from hiding a new
+    // build from an open page.
+    void navigator.serviceWorker.register(serviceWorkerUrl(), { updateViaCache: "none" });
   });
 }

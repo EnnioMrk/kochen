@@ -1,9 +1,31 @@
 import { defineConfig } from "vite";
+import type { Plugin } from "vite";
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { buildServiceWorker } from "../../scripts/sw-precache";
+
+/**
+ * The finished `dist/` names every hashed client file. This plugin lists
+ * them, hashes the shell, and writes that list into `dist/sw.js`, so the
+ * installed app can start without the network.
+ */
+function offlineShell(): Plugin {
+  return {
+    name: "rezeptor:offline-shell",
+    apply: "build",
+    async closeBundle() {
+      const build = await buildServiceWorker(
+        fileURLToPath(new URL("./dist", import.meta.url)),
+        fileURLToPath(new URL("./public/sw.js", import.meta.url)),
+      );
+      console.log(`offline shell: ${build.files.length} files, build ${build.version}`);
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), offlineShell()],
   server: {
     port: 5173,
     proxy: {

@@ -833,9 +833,27 @@ site card and not a teaser.
 - Push works on Android Chrome and on iOS 16.4+ **only when the PWA is
   installed on the home screen**. The UI asks for installation before it asks
   for notification permission.
-- One service worker handles `push` and `notificationclick`. It keeps no
-  cache. A navigation-only fetch handler keeps the PWA installable. The old
-  shell cache held no JavaScript, so offline never rendered a page.
+- One service worker handles `push` and `notificationclick`, and keeps the
+  installed app usable offline. `scripts/sw-precache.ts` lists every file of
+  the finished `dist/`, hashes the list, and writes both into `dist/sw.js`.
+  The cache name carries that hash, so a new build gets a new shell.
+- A navigation takes the network answer. After 2.5 s without one, or without
+  a network, it opens the stored `index.html`. The router then shows the
+  stored route. Hashed assets, fonts and icons come from the same shell cache.
+- Every GET answer of `/api` is stored under the URL and the `sub` of the
+  bearer token, so two accounts on one device stay apart. The worker serves
+  the stored answer when the network is away or the server answers 5xx. A
+  failed answer is never stored. A write needs the network and shows the
+  connection message.
+- The project token also lives in local storage. An installed app that starts
+  without a network has no session storage, so this copy keeps the identity
+  for the stored answers. Sign-out drops the token, the API cache and the
+  photo cache.
+- A new worker waits instead of taking over. The update strip asks it to
+  `skip-waiting` right before the reload, so an open page never loses the
+  files it still needs.
+- Photos keep `rezeptor-images-v1`: a signed R2 URL changes every hour, the
+  object path does not.
 - Bell list reads the same `notifications` rows. Push is a hint; the list is
   the record. A missed push loses nothing.
 - Events: comment, reply, friend request, new variation, timer end, finished

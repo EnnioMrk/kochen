@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "./ui";
 import { useMe } from "../lib/session";
 import { fetchLiveAssets, isStale, runningAssets } from "../lib/version";
+import { askWorkerToTakeOver } from "../lib/sw";
 
 const CHECK_MS = 5 * 60_000;
 
@@ -57,6 +58,8 @@ export function UpdateBanner() {
       // Fetch the service worker script too, then load the new shell.
       const registration = await navigator.serviceWorker?.getRegistration();
       await registration?.update();
+      // The new worker waits by default, so an open page keeps its files.
+      askWorkerToTakeOver(registration);
     } catch {
       // A failed update check must not block the reload.
     }

@@ -195,45 +195,93 @@ export function unsubscribeAccessPush(endpoint: string): Promise<unknown> {
 /* --------------------------------------------------------------- token ---- */
 
 const TOKEN_KEY = "rezeptor.platformToken";
+/** The last token also lives in local storage: an installed app that starts
+    without a network has no session storage and still needs an identity to
+    read its stored answers. Sign-out drops this copy. */
+const OFFLINE_TOKEN_KEY = "rezeptor.platformToken.offline";
 let memory: { token: string; at: number } | null = null;
 /** One exchange at a time. A burst of 401s must not send many token calls. */
 let exchange: Promise<string> | null = null;
 
-function stored(): { token: string; at: number } | null {
-  if (memory) return memory;
+function parse(raw: string | null): { token: string; at: number } | null {
+  if (!raw) return null;
   try {
-    const raw = sessionStorage.getItem(TOKEN_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as { token: string; at: number };
     if (typeof parsed.token !== "string" || typeof parsed.at !== "number") return null;
-    memory = parsed;
     return parsed;
   } catch {
     return null;
   }
 }
 
+function stored(): { token: string; at: number } | null {
+  if (memory) return memory;
+  let entry: { token: string; at: number } | null = null;
+  try {
+    entry = parse(sessionStorage.getItem(TOKEN_KEY));
+  } catch {
+    // Private mode may refuse session storage.
+  }
+  if (!entry) {
+    try {
+      entry = parse(localStorage.getItem(OFFLINE_TOKEN_KEY));
+    } catch {
+      // Private mode may refuse local storage.
+    }
+  }
+  memory = entry;
+  return entry;
+}
+
+function remember(entry: { token: string; at: number }): void {
+  memory = entry;
+  try {
+    sessionStorage.setItem(TOKEN_KEY, JSON.stringify(entry));
+  } catch {
+    // Private mode may refuse storage; memory still works for this tab.
+  }
+  try {
+    localStorage.setItem(OFFLINE_TOKEN_KEY, JSON.stringify(entry));
+  } catch {
+    // The local copy is only for an offline start.
+  }
+}
+
 export function clearToken(): void {
   memory = null;
-  sessionStorage.removeItem(TOKEN_KEY);
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Nothing to clear when storage is refused.
+  }
+  try {
+    localStorage.removeItem(OFFLINE_TOKEN_KEY);
+  } catch {
+    // Nothing to clear when storage is refused.
+  }
+}
+
+function offline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
 /** One project token, cached for four minutes. The platform token lives five. */
 export async function platformToken(force = false): Promise<string> {
   const cached = stored();
   if (!force && cached && Date.now() - cached.at < 4 * 60 * 1000) return cached.token;
+  /* Without a network there is no exchange. The stored token keeps the
+     identity for the cached answers; the server sees it again online. */
+  if (offline()) {
+    if (cached) return cached.token;
+    throw new PlatformError(0, "Der Kontodienst ist nicht erreichbar. Prüfe deine Verbindung.");
+  }
   if (exchange) return exchange;
   exchange = call<{ token: string; expiresIn: number }>(
     `/auth/token?aud=${encodeURIComponent(PROJECT)}`,
   )
     .then((data) => {
       const entry = { token: data.token, at: Date.now() };
-      memory = entry;
-      try {
-        sessionStorage.setItem(TOKEN_KEY, JSON.stringify(entry));
-      } catch {
-        // Private mode may refuse storage; memory still works for this tab.
-      }
+      remember(entry);
       return data.token;
     })
     .finally(() => {

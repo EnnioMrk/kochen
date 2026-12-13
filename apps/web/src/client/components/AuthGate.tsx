@@ -22,7 +22,7 @@ import {
 } from "../lib/platform";
 import { ApiError, redeemAccessInvite, setDevToken } from "../lib/api";
 import { clearToken } from "../lib/platform";
-import { clearImageCache } from "../lib/sw";
+import { clearOfflineCaches } from "../lib/sw";
 import { saveSignupName } from "../lib/signup-name";
 
 type Mode =
@@ -435,7 +435,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
 
   async function signOut() {
     clearToken();
-    clearImageCache();
+    clearOfflineCaches();
     clearRetry();
     await platformLogout().catch(() => undefined);
     setMode("login");

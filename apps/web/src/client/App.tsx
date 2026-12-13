@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect } from "react";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { ToastProvider } from "./components/ui";
@@ -78,9 +78,42 @@ const queryClient = new QueryClient({
   },
 });
 
+/**
+ * The first visit answers its queries before the worker controls the page, so
+ * those answers never reach the offline cache. Once the worker is ready, read
+ * the open screens again through it. Every later visit starts controlled.
+ */
+function WarmOfflineCache() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    if (!("serviceWorker" in navigator)) return;
+    if (navigator.serviceWorker.controller) return;
+    let alive = true;
+    navigator.serviceWorker.ready
+      .then(async () => {
+        // `ready` names an active worker. The page is controlled a moment
+        // later; a request before that would miss the worker cache.
+        const deadline = Date.now() + 5000;
+        while (!navigator.serviceWorker.controller && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        if (alive) await queryClient.refetchQueries({ type: "active" });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [queryClient]);
+
+  return null;
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <WarmOfflineCache />
       <ToastProvider>
         <ThemeProvider>
           <BrowserRouter>

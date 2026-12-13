@@ -26,6 +26,7 @@ The app has no public page. Only approved `ennio.vip` accounts reach it.
 | Theme | Five palettes and a custom one from four colours. Runtime tokens, no raw colour in a component. Dark mode follows the paper. The choice follows the account. |
 | Hardening | `noindex` on every response, `robots.txt` disallow, one visibility policy, soft delete, German only. |
 | Updates | A loaded page compares its script and style names with the live HTML. A reload strip shows only when a newer client bundle is live; server, worker, docs and manifest changes do not raise it. |
+| Offline | The installed app opens and reads without a network. The build stores the shell in the worker cache; the worker keeps the last answer of each GET route per account. Writes wait for a connection. |
 
 ## Stack
 

@@ -1,6 +1,7 @@
 import { ApiError } from "./apiError";
+import { CONNECTION } from "./errors";
 import { clearToken, logout as platformLogout, PlatformError, platformToken } from "./platform";
-import { clearImageCache } from "./sw";
+import { clearOfflineCaches } from "./sw";
 
 export { ApiError } from "./apiError";
 
@@ -23,7 +24,15 @@ export async function authToken(force = false): Promise<string> {
     return await platformToken(force);
   } catch (error) {
     if (error instanceof PlatformError) {
-      const code = error.status === 401 || error.status === 403 || error.status === 0 ? "unauthenticated" : "internal";
+      /* No answer and the browser says it is offline: the request never left.
+         A sign-in screen cannot help there, so name the connection. */
+      const reachable = typeof navigator === "undefined" || navigator.onLine !== false;
+      const code =
+        error.status === 401 || error.status === 403
+          ? "unauthenticated"
+          : error.status === 0 && !reachable
+            ? "network"
+            : "internal";
       throw new ApiError(code, error.message, error.status || 503);
     }
     throw error;
@@ -32,7 +41,7 @@ export async function authToken(force = false): Promise<string> {
 
 export async function logout(): Promise<void> {
   clearToken();
-  clearImageCache();
+  clearOfflineCaches();
   await platformLogout().catch(() => undefined);
 }
 
@@ -59,16 +68,23 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   const link = options.linkToken ?? linkTokenFor(path);
   if (link) headers.set("x-link-token", link);
 
-  const response = await fetch(path, {
-    ...options,
-    headers,
-    body:
-      options.body === undefined
-        ? undefined
-        : options.body instanceof FormData
-          ? options.body
-          : JSON.stringify(options.body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...options,
+      headers,
+      body:
+        options.body === undefined
+          ? undefined
+          : options.body instanceof FormData
+            ? options.body
+            : JSON.stringify(options.body),
+    });
+  } catch {
+    /* No answer arrived: the connection is away or the request timed out.
+       An English `TypeError` must not reach the screen. */
+    throw new ApiError("network", CONNECTION, 0);
+  }
 
   if (response.status === 401 && !options.retry) {
     clearToken();

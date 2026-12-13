@@ -10,7 +10,7 @@ import { ApiError } from "./apiError";
 
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 
-const CONNECTION =
+export const CONNECTION =
   "Die Anfrage hat den Server nicht erreicht. Prüfe deine Verbindung und versuche es erneut.";
 
 const SERVER_DOWN =
