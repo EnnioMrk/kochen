@@ -54,6 +54,7 @@ Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, ratings, cookedBy, neverCookedB
 - ingredients: ein klar genanntes Lebensmittel ("mit Pfirsichen", "mit Hackfleisch"). Grundwort in der Einzahl ("Pfirsich"). Nimm bevorzugt ein Wort aus der Zutatenliste.
 - ingredientsExclude: ein Lebensmittel, das nicht vorkommen darf ("ohne Nüsse").
 - text: Wörter, die im Titel oder in der Beschreibung stehen müssen. Nie im Rezepttext.
+- Ein bloßes Suchwort ("Plätzchen") ist keine Tag-Suche, auch wenn ein Tag genauso heißt. Setze es als logic: {"or":[{"text":"Plätzchen"},{"ingredient":"Plätzchen"},{"tag":"<Tag>"}]} und nimm den Tag nur auf, wenn die Tag-Liste ihn enthält. Sonst fehlen Rezepte, die das Wort nur im Titel tragen.
 - maxMinutes: eine Zahl in Minuten ("unter 30 Minuten" ist 30).
 - tagsNone: vorhandene Tags, die nicht gelten dürfen ("nicht vegetarisch").
 - similarTo: der Titel eines Rezepts, wenn der Wunsch "so wie X" oder "ähnlich wie X" lautet.

@@ -319,6 +319,23 @@ describe("filter", () => {
     expect(params).toContain("(^|[^[:alnum:]])Ofen($|[^[:alnum:]])");
   });
 
+  it("finds a long word inside a compound title", () => {
+    const { params } = compileFilter({ ...base, text: ["Plätzchen"] }, ctx);
+    // No word boundaries: "Schokoplätzchen" and "Plätzchenkugeln" both match.
+    expect(params).toContain("Plätzchen");
+    expect(params).not.toContain("(^|[^[:alnum:]])Plätzchen($|[^[:alnum:]])");
+  });
+
+  it("keeps a short search word whole, so Ei does not find Eis", () => {
+    const { params } = compileFilter({ ...base, text: ["Ei"] }, ctx);
+    expect(params).toContain("(^|[^[:alnum:]])Ei($|[^[:alnum:]])");
+  });
+
+  it("keeps the words of a two-word phrase together", () => {
+    const { params } = compileFilter({ ...base, text: ["im Ofen"] }, ctx);
+    expect(params).toContain("im\\s+Ofen");
+  });
+
   it("filters by measured minutes and by the last cook", () => {
     const { sql, params } = compileFilter({ ...base, maxMinutes: 30, cookedBeforeDays: 10 }, ctx);
     expect(sql).toContain("sum(rs.duration_s)");

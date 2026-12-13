@@ -104,11 +104,19 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   const ingredientExcludeCond = (food: string): string =>
     `not exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${foodMatch(food, true)})`;
   // Title and description only: the body of a long page must not match.
-  // The word stands alone between non-alphanumerics, so "Reis" finds neither
-  // "Preis" nor "Reise". A compound title ("Reispfanne") needs the ingredient
-  // leaf. The expression stays on the trigram indexes.
+  // Same rule as the ingredients: a word of five letters or more may sit
+  // inside a compound word, so "Plätzchen" finds "Schokoplätzchen" and
+  // "Plätzchenkugeln". A shorter word stands alone between non-alphanumerics,
+  // so "Reis" finds neither "Preis" nor "Reise" and "Ei" does not find "Eis".
+  // The price of the long-word rule is a rare word that only starts alike
+  // ("Torte" in "Tortellini"). The ingredient search accepts the same trade.
   const textCond = (word: string): string => {
-    const pattern = p(`(^|[^[:alnum:]])${escapeRegex(word)}($|[^[:alnum:]])`);
+    const body = escapeRegex(word.trim()).replace(/\s+/g, "\\s+");
+    if (word.replace(/\s+/g, "").length >= 5) {
+      const pattern = p(body);
+      return `(r.title ~* ${pattern} or r.description ~* ${pattern})`;
+    }
+    const pattern = p(`(^|[^[:alnum:]])${body}($|[^[:alnum:]])`);
     return `(r.title ~* ${pattern} or r.description ~* ${pattern})`;
   };
   const tagOverlap = (target: string): string =>

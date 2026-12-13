@@ -768,6 +768,13 @@ matches from four letters, so "ohne Nüsse" also drops Nussbutter. A short word
 stays exact, so "Ei" never finds "Eis". Title and description have trigram
 indexes on the raw column, because ILIKE cannot use an index on `lower(title)`.
 
+**Title words.** The `text` leaf follows the same five-letter rule: "Plätzchen"
+finds "Schokoplätzchen" and "Plätzchenkugeln", while a shorter word stays whole,
+so "Ei" never finds "Eis". The price is a rare word that only starts alike
+("Torte" in "Tortellini"). A single word the user typed is not a tag lookup:
+the model puts it in an `or` of tag, text and ingredient, so a tagged recipe and
+a title-only recipe both come back.
+
 **Repairs.** The model gets the viewer's tags, persons and 150
 ingredient words from the library. When validation fails, the problem list
 travels as its own block, not inside the 500-character wish. Two repairs, then
