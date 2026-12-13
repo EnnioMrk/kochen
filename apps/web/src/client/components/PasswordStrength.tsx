@@ -83,16 +83,8 @@ export function PasswordStrength({
   verdict: PasswordVerdict;
   showRules: boolean;
 }) {
-  if (!password) {
-    return showRules ? (
-      <div className="mt-2 space-y-1.5">
-        <p className="text-xs leading-relaxed text-ink-soft">
-          Drei Wörter, die nur du kennst, sind sicher und leicht zu merken.
-        </p>
-        <Rule ok={false} label={RULE} />
-      </div>
-    ) : null;
-  }
+  /* Nothing under the field until the person starts to type. */
+  if (!password) return null;
 
   const score = verdict.score;
   const filled = score === null ? 0 : score + 1;
