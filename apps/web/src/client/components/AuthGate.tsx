@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, X } from "lucide-react";
 import { Button, Field, Input, Textarea } from "./ui";
+import { PasswordStrength, usePasswordVerdict } from "./PasswordStrength";
+import { estimatePassword, loadPasswordChecker, PASSWORD_MIN_LENGTH } from "../lib/password";
 import { BrandMark, BrandWordmark } from "./Brand";
 import { AccessNotify } from "./AccessNotify";
 import {
@@ -62,6 +64,38 @@ function clearRetry(): void {
   }
 }
 
+type FieldKey = "firstName" | "lastName" | "email" | "password" | "code";
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+/* Good enough to catch a typo before the round trip. The platform has the
+   final word on whether the address exists. */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const FIELD_ORDER: FieldKey[] = ["firstName", "lastName", "email", "password", "code"];
+
+/** One problem with the whole form, not with a single field. */
+function FormAlert({ children, onDismiss }: { children: React.ReactNode; onDismiss?: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/[0.06] px-3 py-2.5 text-sm leading-relaxed text-danger"
+    >
+      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">{children}</span>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Hinweis schließen"
+          className="-mr-1 -mt-0.5 rounded-md p-1 text-danger/70 transition hover:bg-danger/10 hover:text-danger"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function inviteError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "validation_failed") {
@@ -99,12 +133,36 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [showPassword, setShowPassword] = useState(false);
   const [verifyNote, setVerifyNote] = useState<string | null>(null);
   const [dev, setDev] = useState("");
   const [answer, setAnswer] = useState<AccessRequest | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [inviteNote, setInviteNote] = useState<string | null>(null);
+
+  const fieldRefs = useRef<Partial<Record<FieldKey, HTMLInputElement | null>>>({});
+  const verdict = usePasswordVerdict(password, [email, firstName, lastName]);
+
+  function clearFieldError(key: FieldKey): void {
+    setFieldErrors((previous) => {
+      if (!previous[key]) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function clearErrors(): void {
+    setError(null);
+    setFieldErrors({});
+  }
+
+  function focusFirstInvalid(errors: FieldErrors): void {
+    const key = FIELD_ORDER.find((name) => errors[name]);
+    if (key) fieldRefs.current[key]?.focus();
+  }
 
   /* `onRetry` is a fresh closure on every render. Keep it in a ref so the
      gate check runs once per code, not once per render. */
@@ -229,25 +287,93 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     }
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  /**
+   * Every rule the form can decide on its own, in German and next to the
+   * field it belongs to. The platform request only runs when this list is
+   * empty, so a typo never costs a round trip.
+   */
+  async function validate(): Promise<FieldErrors> {
+    const next: FieldErrors = {};
+    const address = email.trim();
     const first = firstName.trim();
     const last = lastName.trim();
-    if (mode === "signup" && (!first || !last)) {
-      setError("Bitte trage deinen Vor- und Nachnamen ein.");
+
+    if (mode === "signup") {
+      if (!first) next.firstName = "Bitte trage deinen Vornamen ein.";
+      if (!last) next.lastName = "Bitte trage deinen Nachnamen ein.";
+    }
+    if (mode === "login" || mode === "signup") {
+      if (!address) next.email = "Bitte trage deine E-Mail-Adresse ein.";
+      else if (!EMAIL_SHAPE.test(address)) next.email = "Diese Adresse sieht unvollständig aus. Beispiel: name@beispiel.de";
+      if (!password) {
+        next.password = "Bitte trage dein Passwort ein.";
+      } else if (mode === "signup") {
+        const checker = await loadPasswordChecker();
+        const measured = estimatePassword(password, checker, [address, first, last]);
+        if (!measured.longEnough) {
+          next.password = `Dein Passwort braucht mindestens ${PASSWORD_MIN_LENGTH} Zeichen. Es hat ${password.length}.`;
+        } else if (checker && !measured.strongEnough) {
+          next.password = "Dieses Passwort ist zu leicht zu erraten. Nimm mehr Zeichen oder eine Wortfolge, die niemand errät.";
+        }
+      }
+    }
+    if (mode === "verify" && digits.length !== 4) next.code = "Der Code hat vier Ziffern.";
+    return next;
+  }
+
+  /** Where a refusal from the platform belongs, and what it means in German. */
+  function failureFor(caught: unknown): { field?: FieldKey; text: string } {
+    if (caught instanceof PlatformError) {
+      if (caught.status === 0) {
+        return { text: "Keine Verbindung zum Kontodienst. Prüfe dein Netz und versuche es erneut." };
+      }
+      if (caught.code === "conflict") {
+        return { field: "email", text: "Für diese Adresse gibt es schon ein Konto. Melde dich stattdessen an." };
+      }
+      if (caught.status === 401) {
+        return { text: "E-Mail oder Passwort stimmen nicht. Prüfe beides und versuche es erneut." };
+      }
+      if (caught.status === 429) {
+        return { text: "Zu viele Versuche in kurzer Zeit. Warte eine Minute und versuche es erneut." };
+      }
+      if (caught.status === 400 && mode === "signup") {
+        return {
+          field: "password",
+          text: `Das Passwort wurde abgelehnt. Es braucht mindestens ${PASSWORD_MIN_LENGTH} Zeichen und darf nicht leicht zu erraten sein.`,
+        };
+      }
+      if (caught.status >= 500) {
+        return { text: "Der Kontodienst hat gerade ein Problem. Das liegt nicht an dir. Versuche es in einer Minute erneut." };
+      }
+      return { text: caught.message };
+    }
+    return { text: "Das hat nicht geklappt. Versuche es erneut." };
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const address = email.trim();
+    const first = firstName.trim();
+    const last = lastName.trim();
+    const problems = await validate();
+    if (Object.keys(problems).length > 0) {
+      setFieldErrors(problems);
+      setError(null);
+      focusFirstInvalid(problems);
       return;
     }
     setBusy(true);
     setError(null);
+    setFieldErrors({});
     try {
       if (mode === "login" || mode === "signup") {
         const result =
           mode === "login"
-            ? await platformLogin(email.trim(), password)
-            : await platformSignup(email.trim(), password, first);
+            ? await platformLogin(address, password)
+            : await platformSignup(address, password, first);
         /* Only the first name goes to the platform. The last name waits in
            this browser until the account can save its rezeptor name. */
-        if (mode === "signup") saveSignupName(email.trim(), first, last);
+        if (mode === "signup") saveSignupName(address, first, last);
         /* The code screen owns the session now; a project token would only
            bounce back as a member without a grant. */
         if (result.user && result.user.emailVerified === false) {
@@ -275,7 +401,13 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
         setMode("verify");
         return;
       }
-      setError(caught instanceof Error ? caught.message : "Das hat nicht geklappt.");
+      const failure = failureFor(caught);
+      if (failure.field) {
+        setFieldErrors({ [failure.field]: failure.text });
+        fieldRefs.current[failure.field]?.focus();
+      } else {
+        setError(failure.text);
+      }
     } finally {
       setBusy(false);
     }
@@ -284,6 +416,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   async function resend() {
     setResending(true);
     setError(null);
+    setFieldErrors({});
     setVerifyNote(null);
     try {
       const result = await resendVerification();
@@ -311,6 +444,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     setPassword("");
     setDigits("");
     setVerifyNote(null);
+    setFieldErrors({});
     setError(null);
     onRetry();
   }
@@ -362,7 +496,10 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
       <div className="mt-2 flex gap-2">
         <Input
           value={codeInput}
-          onChange={(event) => setCodeInput(event.target.value)}
+          onChange={(event) => {
+            setCodeInput(event.target.value);
+            setError(null);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -417,11 +554,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                 Deine Anfrage liegt beim Betreiber. Nichts weiter zu tun.
               </div>
               {codeRedeem}
-              {error && (
-                <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-                  {error}
-                </p>
-              )}
+              {error && <FormAlert onDismiss={() => setError(null)}>{error}</FormAlert>}
               <AccessNotify />
               <Button variant="secondary" className="w-full" onClick={() => void signOut()}>
                 Abmelden
@@ -442,16 +575,16 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
               </Button>
             </div>
           ) : (
-            <form className="mt-4 space-y-3" onSubmit={submit}>
+            <form className="mt-4 space-y-3" onSubmit={submit} noValidate>
               {(mode === "login" || mode === "signup") && inviteCode && (
                 <p className="rounded-lg bg-sage-soft px-3 py-2 text-sm leading-relaxed text-sage-text">
                   Du folgst einer Einladung. Nach der Anmeldung ist der Zugang sofort frei.
                 </p>
               )}
               {mode === "request" && inviteNote && (
-                <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+                <FormAlert>
                   {inviteNote} Du kannst trotzdem eine Anfrage senden.
-                </p>
+                </FormAlert>
               )}
               {mode === "request" && answer?.status === "denied" && (
                 <p className="rounded-lg bg-ink/5 px-3 py-2 text-sm leading-relaxed text-ink-soft">
@@ -462,22 +595,38 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
               {mode === "signup" && (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Vorname">
+                    <Field label="Vorname" error={fieldErrors.firstName}>
                       <Input
+                        ref={(element) => {
+                          fieldRefs.current.firstName = element;
+                        }}
                         value={firstName}
-                        onChange={(event) => setFirstName(event.target.value)}
+                        onChange={(event) => {
+                          setFirstName(event.target.value);
+                          clearFieldError("firstName");
+                          setError(null);
+                        }}
                         autoComplete="given-name"
                         maxLength={60}
                         required
+                        aria-invalid={Boolean(fieldErrors.firstName)}
                       />
                     </Field>
-                    <Field label="Nachname">
+                    <Field label="Nachname" error={fieldErrors.lastName}>
                       <Input
+                        ref={(element) => {
+                          fieldRefs.current.lastName = element;
+                        }}
                         value={lastName}
-                        onChange={(event) => setLastName(event.target.value)}
+                        onChange={(event) => {
+                          setLastName(event.target.value);
+                          clearFieldError("lastName");
+                          setError(null);
+                        }}
                         autoComplete="family-name"
                         maxLength={60}
                         required
+                        aria-invalid={Boolean(fieldErrors.lastName)}
                       />
                     </Field>
                   </div>
@@ -488,30 +637,79 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
               )}
               {(mode === "login" || mode === "signup") && (
                 <>
-                  <Field label="E-Mail">
+                  <Field label="E-Mail" error={fieldErrors.email}>
                     <Input
+                      ref={(element) => {
+                        fieldRefs.current.email = element;
+                      }}
                       type="email"
+                      inputMode="email"
                       required
                       autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       value={email}
-                      onChange={(event) => setEmail(event.target.value)}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        clearFieldError("email");
+                        setError(null);
+                      }}
+                      aria-invalid={Boolean(fieldErrors.email)}
                     />
                   </Field>
-                  <Field label="Passwort">
-                    <Input
-                      type="password"
-                      required
-                      minLength={8}
-                      autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                    />
-                  </Field>
+                  <div>
+                    <label htmlFor="auth-password" className="mb-1.5 block text-sm font-medium text-ink">
+                      Passwort
+                    </label>
+                    <div className="relative">
+                      <Input
+                        id="auth-password"
+                        ref={(element) => {
+                          fieldRefs.current.password = element;
+                        }}
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                        value={password}
+                        onChange={(event) => {
+                          setPassword(event.target.value);
+                          clearFieldError("password");
+                          setError(null);
+                        }}
+                        aria-invalid={Boolean(fieldErrors.password)}
+                        aria-describedby={mode === "signup" ? "auth-password-strength" : undefined}
+                        className="pr-12"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((shown) => !shown)}
+                        aria-label={showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
+                        aria-pressed={showPassword}
+                        className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-lg text-ink-soft transition hover:text-ink"
+                      >
+                        {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                      </button>
+                    </div>
+                    {mode === "signup" && (
+                      <div id="auth-password-strength">
+                        <PasswordStrength password={password} verdict={verdict} showRules />
+                      </div>
+                    )}
+                    {fieldErrors.password && (
+                      <p role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-danger">
+                        <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                        <span>{fieldErrors.password}</span>
+                      </p>
+                    )}
+                  </div>
                 </>
               )}
               {mode === "verify" && (
-                <Field label="Code" hint="Vier Ziffern aus der E-Mail.">
+                <Field label="Code" hint="Vier Ziffern aus der E-Mail." error={fieldErrors.code}>
                   <Input
+                    ref={(element) => {
+                      fieldRefs.current.code = element;
+                    }}
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     pattern="[0-9]*"
@@ -521,7 +719,12 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                     placeholder="0000"
                     className="text-center text-lg tracking-[0.5em]"
                     value={digits}
-                    onChange={(event) => setDigits(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                    onChange={(event) => {
+                      setDigits(event.target.value.replace(/\D/g, "").slice(0, 4));
+                      clearFieldError("code");
+                      setError(null);
+                    }}
+                    aria-invalid={Boolean(fieldErrors.code)}
                   />
                 </Field>
               )}
@@ -529,7 +732,10 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                 <Field label="Nachricht" hint="Optional. Ein Satz reicht.">
                   <Textarea
                     value={message}
-                    onChange={(event) => setMessage(event.target.value)}
+                    onChange={(event) => {
+                      setMessage(event.target.value);
+                      setError(null);
+                    }}
                     maxLength={1000}
                     rows={3}
                     placeholder="Wer bist du?"
@@ -544,11 +750,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                 </p>
               )}
 
-              {error && (
-                <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-                  {error}
-                </p>
-              )}
+              {error && <FormAlert onDismiss={() => setError(null)}>{error}</FormAlert>}
 
               <Button type="submit" className="w-full" loading={busy}>
                 {mode === "login"
@@ -587,7 +789,8 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                     className="text-ink-soft underline-offset-4 hover:text-ink hover:underline"
                     onClick={() => {
                       setMode("signup");
-                      setError(null);
+                      setShowPassword(false);
+                      clearErrors();
                     }}
                   >
                     Konto erstellen
@@ -607,7 +810,8 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
                   className="w-full text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline"
                   onClick={() => {
                     setMode("login");
-                    setError(null);
+                    setShowPassword(false);
+                    clearErrors();
                   }}
                 >
                   Ich habe schon ein Konto

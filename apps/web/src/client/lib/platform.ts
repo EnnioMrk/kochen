@@ -93,11 +93,15 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 function germanFor(status: number, code?: string, message?: string): string {
   const known = codeMessage(code, message);
   if (known) return known;
+  /* The platform names its password rule in plain English. Use the number,
+     never the English sentence. */
+  const needed = (message ?? "").match(/at least (\d+) characters/i)?.[1];
+  if (needed) return `Das Passwort braucht mindestens ${needed} Zeichen.`;
   if (status === 401) return "E-Mail oder Passwort stimmen nicht. Bitte prüfe die Angaben.";
   if (status === 403) return "Dieses Konto hat noch keinen Zugang. Bitte stelle eine Zugangsanfrage.";
   if (status === 409) return "Für diese Adresse gibt es schon ein Konto. Melde dich an.";
   if (status === 429) return "Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute und versuche es erneut.";
-  if (status === 400) return "Die Eingabe ist nicht gültig. Bitte prüfe die Angaben.";
+  if (status === 400) return "Die Angaben wurden nicht angenommen. Bitte prüfe E-Mail-Adresse und Passwort.";
   if (status >= 500) {
     return "Der Kontodienst ist gerade nicht erreichbar. Das liegt nicht an dir. Bitte versuche es in einer Minute erneut.";
   }
@@ -106,6 +110,8 @@ function germanFor(status: number, code?: string, message?: string): string {
 
 /** German for the codes of the confirmation flow. The platform speaks English. */
 export function codeMessage(code?: string, message?: string): string | null {
+  if (code === "unauthorized") return "E-Mail oder Passwort stimmen nicht.";
+  if (code === "conflict") return "Für diese Adresse gibt es schon ein Konto. Melde dich an.";
   if (code === "email_unverified") return "Bestätige zuerst deine E-Mail-Adresse.";
   if (code === "cooldown") return "Warte eine Minute, bevor du eine neue E-Mail anforderst.";
   if (code === "no_code") return "Es liegt kein Code vor. Fordere eine neue E-Mail an.";

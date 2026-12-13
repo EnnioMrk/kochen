@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
-  type InputHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -209,15 +209,19 @@ export function Field({
       {label && <span className="mb-1.5 block text-sm font-medium text-ink">{label}</span>}
       {children}
       {hint && !error && <span className="mt-1 block text-xs text-ink-soft">{hint}</span>}
-      {error && <span className="mt-1 block text-xs text-danger">{error}</span>}
+      {error && (
+        <span role="alert" className="mt-1 block text-xs leading-relaxed text-danger">
+          {error}
+        </span>
+      )}
     </label>
   );
 }
 
 const control =
-  "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-ink placeholder:text-ink-soft/85 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:opacity-60";
+  "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-ink placeholder:text-ink-soft/85 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:opacity-60 aria-invalid:border-danger aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/15";
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: ComponentProps<"input">) {
   return <input {...rest} className={cn(control, className)} />;
 }
 

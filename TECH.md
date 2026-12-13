@@ -280,6 +280,22 @@ Cache JWKS for one hour; refetch on an unknown `kid`.
 **Rejected:** own auth (duplicate accounts, duplicate password rules); trusting
 `auth.hasAccess` in the client (it hides UI, it protects nothing).
 
+### Password rules
+
+The platform refuses a password shorter than 10 characters. The gate does not
+send a request that its own rules already refuse.
+
+- `apps/web/src/client/lib/password.ts` holds the rules. The shortest password
+  has 10 characters.
+- zxcvbn (`@zxcvbn-ts/core`, German dictionaries) scores the password from 0 to
+  4, 120 ms after the last keystroke. Score 2 is the lowest accepted. The
+  address and the name of the person count against the password.
+- The dictionaries weigh about 400 kB gzip. They load only after the signup
+  field appears. The Wikipedia list stays out of the bundle.
+- A field error sits under its field, in German. A refusal from the platform
+  lands on the field it names: `conflict` on the address, `400` at signup on
+  the password. Every other refusal shows in one alert above the submit button.
+
 **Setup task:** register the project with slug `kochen`,
 `requires_auth = true`, `gated = true`. Without this, `token("kochen")` has no
 `kochen` in `projects` and every request is 403.
