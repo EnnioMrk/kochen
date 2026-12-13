@@ -7,7 +7,7 @@
  * build asks for its own worker. Bump SW_VERSION whenever this worker file
  * changes on its own.
  */
-export const SW_VERSION = "9";
+export const SW_VERSION = "10";
 
 /** The hash in `/assets/index-BLQZfi02.js`, or the fallback version. */
 export function entryStamp(doc: Document | null): string {
