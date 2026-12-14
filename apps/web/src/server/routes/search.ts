@@ -558,11 +558,11 @@ search.post("/refine", async (c) => {
     const similarToId = await resolveSimilar(world, input.filter.similarTo);
     const problems = validateFilter(input.filter, filterContext(world, similarToId));
     let filter = input.filter;
-    let dropped: string[] = [];
+    const dropped: string[] = [];
     if (problems.length > 0) {
       // A chip may name a tag the viewer no longer sees. Drop it and say so,
-      // instead of failing a filter the user built by hand.
-      dropped = problems.map((problem) => problem.message);
+      // instead of failing a filter the user built by hand. The pruner writes
+      // one plain label per value, so the page does not say it twice.
       filter = pruneUnknown(filter, filterContext(world, similarToId), dropped);
     }
     const result = await build(
