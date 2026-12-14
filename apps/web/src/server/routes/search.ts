@@ -342,14 +342,11 @@ async function notesFor(
   dropped: string[],
 ): Promise<string[]> {
   const notes: string[] = [];
-  if (problems.length > 0) {
-    const words = [...new Set(problems.map((problem) => problem.message.replace(/\.$/, "")))].slice(0, 3);
-    notes.push(`Nicht übernommen: ${words.join("; ")}`);
-  }
-  if (dropped.length > 0) {
-    const words = [...new Set(dropped)].slice(0, 3);
-    notes.push(`Nicht übernommen: ${words.join("; ")}`);
-  }
+  // A value the model named and the pruner then dropped is one fact, not two.
+  const left = [
+    ...new Set([...problems.map((problem) => problem.message.replace(/\.$/, "")), ...dropped]),
+  ].slice(0, 3);
+  if (left.length > 0) notes.push(`Nicht übernommen: ${left.join("; ")}`);
   // A wish with a time limit hides every recipe without measured step times.
   // Count only the recipes the rest of the wish would have matched.
   if (filter.maxMinutes !== null) {
