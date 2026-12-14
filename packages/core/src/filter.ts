@@ -30,6 +30,8 @@ export type CompiledFilter = {
   orderBy: string;
   /** The similarity score, when the wish named a recipe to compare with. */
   scoreSql: string | null;
+  /** How well a row matches the wish, 0 to 1. Null when nothing can match. */
+  confidenceSql: string | null;
 };
 
 /**
@@ -86,6 +88,21 @@ function lookalikeKey(word: string): string {
     .replace(/ss/g, "s")
     .replace(/[^a-z0-9]+/g, "");
 }
+
+/**
+ * What one hit is worth when ranking. A title hit beats a description hit,
+ * an exact ingredient beats a compound, and a named recipe with a high share
+ * beats a loose one. The confidence of a row is its earned weight over the
+ * weight of a perfect match, so 1.0 means every condition hit at its best.
+ */
+const WEIGHT = {
+  title: 4,
+  description: 2,
+  ingredient: 3,
+  compound: 2,
+  tag: 1,
+  similar: 3,
+};
 
 const UMLAUT_ALTERNATIVE: Record<string, string> = {
   ä: "(ä|a|ae)",
@@ -175,20 +192,49 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     // A short word stays exact: "Ei" must not find "Eis".
     return `${foodKey("ri.name")} ~ ${p(ingredientPattern(key))}`;
   };
-  // A food is looked for in the ingredient lines. The tag list stays free of it.
-  const ingredientCond = (food: string): string =>
-    `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${foodMatch(food, false)})`;
+  /** A condition and what it earns: the WHERE clause and the rank share. */
+  type Scored = { sql: string; max: number };
+  type FoodParts = { cond: string; score: Scored };
+  const foodCache = new Map<string, FoodParts>();
+  /**
+   * A food is looked for in the ingredient lines. The tag list stays free of
+   * it. The same builder also says how strong the hit is: a line that is the
+   * food itself beats a line that only holds it in a compound ("Zwiebel" in
+   * "Frühlingszwiebel"). The cache keeps one copy of the parameters.
+   */
+  const foodParts = (food: string): FoodParts => {
+    const cached = foodCache.get(food);
+    if (cached) return cached;
+    const match = foodMatch(food, false);
+    const parts: FoodParts = {
+      cond: `exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${match})`,
+      score: {
+        sql: `coalesce((select max(case when ${foodKey("ri.name")} = ${p(ingredientKey(food))} then ${WEIGHT.ingredient} else ${WEIGHT.compound} end) from recipe_ingredients ri where ri.recipe_id = r.id and ${match}), 0)`,
+        max: WEIGHT.ingredient,
+      },
+    };
+    foodCache.set(food, parts);
+    return parts;
+  };
   // An avoidance may match a compound: "ohne Nüsse" must also drop Nussbutter.
   const ingredientExcludeCond = (food: string): string =>
     `not exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id and ${foodMatch(food, true)})`;
-  // Title and description only: the body of a long page must not match.
-  // Same rule as the ingredients: a word of five letters or more may sit
-  // inside a compound word, so "Plätzchen" finds "Schokoplätzchen" and
-  // "Plätzchenkugeln". A shorter word stands alone between non-alphanumerics,
-  // so "Reis" finds neither "Preis" nor "Reise" and "Ei" does not find "Eis".
-  // A lookalike word ("Tortellini" for "Torte") is dropped per field, so the
-  // long-word rule does not show a dish that only starts alike.
-  const textCond = (word: string): string => {
+  type TextParts = { cond: string; score: Scored };
+  const textCache = new Map<string, TextParts>();
+  /**
+   * Title and description only: the body of a long page must not match.
+   * Same rule as the ingredients: a word of five letters or more may sit
+   * inside a compound word, so "Plätzchen" finds "Schokoplätzchen" and
+   * "Plätzchenkugeln". A shorter word stands alone between non-alphanumerics,
+   * so "Reis" finds neither "Preis" nor "Reise" and "Ei" does not find "Eis".
+   * A lookalike word ("Tortellini" for "Torte") is dropped per field, so the
+   * long-word rule does not show a dish that only starts alike.
+   * A title hit earns more than a description hit, so the same word ranks a
+   * title match above a description match.
+   */
+  const textParts = (word: string): TextParts => {
+    const cached = textCache.get(word);
+    if (cached) return cached;
     const long = word.replace(/\s+/g, "").length >= 5;
     const body = long
       ? searchPattern(word)
@@ -199,7 +245,17 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
       if (blocks.length === 0) return hit;
       return `(${hit} and ${column} !~* ${p(`(${blocks.map(escapeRegex).join("|")})`)})`;
     };
-    return `(${field("r.title")} or ${field("r.description")})`;
+    const title = field("r.title");
+    const description = field("r.description");
+    const parts: TextParts = {
+      cond: `(${title} or ${description})`,
+      score: {
+        sql: `greatest(case when ${title} then ${WEIGHT.title} else 0 end, case when ${description} then ${WEIGHT.description} else 0 end)`,
+        max: WEIGHT.title,
+      },
+    };
+    textCache.set(word, parts);
+    return parts;
   };
   const tagOverlap = (target: string): string =>
     `exists (select 1 from recipe_tags rt join recipe_tags rt2 on rt2.tag_id = rt.tag_id where rt.recipe_id = r.id and rt2.recipe_id = ${p(target)}::uuid)`;
@@ -219,13 +275,22 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     where.push(`r.owner_id = any(${friends}::uuid[])`);
   }
 
+  // Every positive condition also earns a share of the confidence, so the
+  // page can put the most matching recipe first. A NOT earns nothing.
+  const scored: Scored[] = [];
+
   for (const tag of dsl.tagsAll) {
-    where.push(tagCond(tag));
+    const cond = tagCond(tag);
+    where.push(cond);
+    scored.push({ sql: `case when ${cond} then ${WEIGHT.tag} else 0 end`, max: WEIGHT.tag });
   }
-  if (dsl.tagsAny.length > 0) {
-    where.push(
-      `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = any(${p(dsl.tagsAny.map((t) => t.toLowerCase()))}::text[]))`,
-    );
+  const tagAnyCond =
+    dsl.tagsAny.length > 0
+      ? `exists (select 1 from recipe_tags rt join tags t on t.id = rt.tag_id where rt.recipe_id = r.id and lower(t.slug) = any(${p(dsl.tagsAny.map((t) => t.toLowerCase()))}::text[]))`
+      : null;
+  if (tagAnyCond) {
+    where.push(tagAnyCond);
+    scored.push({ sql: `case when ${tagAnyCond} then ${WEIGHT.tag} else 0 end`, max: WEIGHT.tag });
   }
 
   for (const rating of dsl.ratings) {
@@ -247,13 +312,17 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   }
 
   for (const ingredient of dsl.ingredients) {
-    where.push(ingredientCond(ingredient));
+    const parts = foodParts(ingredient);
+    where.push(parts.cond);
+    scored.push(parts.score);
   }
   for (const ingredient of dsl.ingredientsExclude) {
     where.push(ingredientExcludeCond(ingredient));
   }
   for (const word of dsl.text) {
-    where.push(textCond(word));
+    const parts = textParts(word);
+    where.push(parts.cond);
+    scored.push(parts.score);
   }
   for (const tag of dsl.tagsNone) {
     if (!knownTags.has(tag.toLowerCase())) throw new FilterValidationError(`unknown_tag:${tag}`);
@@ -284,23 +353,68 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   }
 
   // The model builds its own tree of and, or and not. Leaves name one place.
+  // A leaf also says what it earns. An AND adds what its children earn and
+  // what they could earn. An OR earns what its matched branches earn, but only
+  // the best branch counts as a full hit, so a tag match cannot compete with a
+  // title match. A NOT earns nothing.
   let nodes = 0;
-  const nodeSql = (node: FilterNode, depth: number): string => {
+  type NodeParts = { where: string; score: Scored | null };
+  const sumScores = (items: Scored[]): Scored | null => {
+    if (items.length === 0) return null;
+    return {
+      sql: `(${items.map((item) => `(${item.sql})`).join(" + ")})`,
+      max: items.reduce((total, item) => total + item.max, 0),
+    };
+  };
+  const nodeParts = (node: FilterNode, depth: number): NodeParts => {
     nodes += 1;
     if (nodes > MAX_NODES) throw new FilterValidationError("filter_too_complex");
     if (depth > MAX_DEPTH) throw new FilterValidationError("filter_too_deep");
-    if ("not" in node) return `not ${nodeSql(node.not, depth + 1)}`;
-    if ("and" in node) return `(${node.and.map((child) => nodeSql(child, depth + 1)).join(" and ")})`;
-    if ("or" in node) return `(${node.or.map((child) => nodeSql(child, depth + 1)).join(" or ")})`;
+    if ("not" in node) return { where: `not ${nodeParts(node.not, depth + 1).where}`, score: null };
+    if ("and" in node) {
+      const children = node.and.map((child) => nodeParts(child, depth + 1));
+      const live = children
+        .map((child) => child.score)
+        .filter((score): score is Scored => score !== null);
+      return {
+        where: `(${children.map((child) => child.where).join(" and ")})`,
+        score: sumScores(live),
+      };
+    }
+    if ("or" in node) {
+      const children = node.or.map((child) => nodeParts(child, depth + 1));
+      const live = children
+        .map((child) => child.score)
+        .filter((score): score is Scored => score !== null);
+      const sum = sumScores(live);
+      return {
+        where: `(${children.map((child) => child.where).join(" or ")})`,
+        score: sum ? { sql: sum.sql, max: Math.max(...live.map((item) => item.max)) } : null,
+      };
+    }
     if (node.tag) {
       if (!knownTags.has(node.tag.toLowerCase())) throw new FilterValidationError(`unknown_tag:${node.tag}`);
-      return tagCond(node.tag);
+      const cond = tagCond(node.tag);
+      return {
+        where: cond,
+        score: { sql: `case when ${cond} then ${WEIGHT.tag} else 0 end`, max: WEIGHT.tag },
+      };
     }
-    if (node.ingredient) return ingredientCond(node.ingredient);
-    if (node.text) return textCond(node.text);
+    if (node.ingredient) {
+      const parts = foodParts(node.ingredient);
+      return { where: parts.cond, score: parts.score };
+    }
+    if (node.text) {
+      const parts = textParts(node.text);
+      return { where: parts.cond, score: parts.score };
+    }
     throw new FilterValidationError("empty_leaf");
   };
-  if (dsl.logic) where.push(nodeSql(dsl.logic, 0));
+  if (dsl.logic) {
+    const parts = nodeParts(dsl.logic, 0);
+    where.push(parts.where);
+    if (parts.score) scored.push(parts.score);
+  }
 
   // A similar wish ranks by how much the recipe shares with the named one.
   // Tags count by their fit (recipe_tags.weight), ingredients once each, and
@@ -327,7 +441,19 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
       : dsl.sort === "title"
         ? "r.title asc, r.id asc"
         : `${ratingExpr} desc, r.created_at desc, r.id desc`;
-  const sort = similarScore ? `${similarScore} desc, ${plainSort}` : plainSort;
+
+  if (similarScore) scored.push({ sql: `${WEIGHT.similar} * ${similarScore}`, max: WEIGHT.similar });
+
+  // The confidence of one row: what it earned over what a perfect match could
+  // earn. 1.0 means every condition hit its strongest form. The wish sorts on
+  // it, so the most matching recipe is the top result. The chosen sort stays
+  // as the tie-break, and it is the only order when the wish has no word or
+  // tag to match, such as "meine Rezepte".
+  const scoredMax = scored.reduce((total, item) => total + item.max, 0);
+  const earned = scored.length === 0 ? null : `(${scored.map((item) => `(${item.sql})`).join(" + ")})`;
+  const confidenceSql =
+    earned && scoredMax > 0 ? `least(1.0, ${earned} / ${scoredMax}.0)` : null;
+  const sort = confidenceSql ? `${confidenceSql} desc, ${plainSort}` : plainSort;
 
   const whereSql = where.join(" and ");
   return {
@@ -336,6 +462,7 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     whereSql,
     orderBy: sort,
     scoreSql: similarScore,
+    confidenceSql,
   };
 }
 

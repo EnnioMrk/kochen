@@ -748,6 +748,19 @@ Code compiles it to SQL.
 - The rating rule (own rating first, then the chain, never a foreign rating)
   is a SQL function from §5. The model only says *whose* rating and *which*
   minimum. The rating sort uses the same function, so filter and order agree.
+
+**Ranking.** Every result meets the filter, so the filter alone does not say
+which result fits best. Each positive condition earns a share of a perfect
+match: a word in the title 4, the same word only in the description 2, an
+ingredient line that is the food itself 3, a line that only holds it in a
+compound 2, a tag 1, and a named similar recipe up to 3. An `and` adds its
+children. An `or` earns what its branches earn, but only its best branch counts
+as a full hit, so a title match beats a tag match. A `not` earns nothing. The
+share is clamped to 1 and sorts first, so the top result is the most matching
+one. The chosen sort and the rating chain follow as tie-breaks, and they are
+the only order when the wish has nothing to match, such as "meine Rezepte".
+The route returns the share as `confidence`, keyed by recipe id, and a result
+card shows it when the match is below 100 percent.
 - `person` resolves to the viewer or a friend. A person outside that set is a
   validation error, not a silent empty list. Two friends with one name get a
   numbered label, and the viewer keeps their own name.

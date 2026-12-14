@@ -211,7 +211,7 @@ async function parseWish(world: ViewerWorld, wish: string, signal: AbortSignal):
   return { ...answer, repairs };
 }
 
-type Row = FlatRecipe & { similarity?: number; total?: number };
+type Row = FlatRecipe & { similarity?: number; confidence?: number; total?: number };
 
 /**
  * Compile the filter, run it, and read the page back. The count comes from the
@@ -249,6 +249,7 @@ async function runFilter(
   // int8 arrives as a string from the driver. A page count is an int.
   const extra = [
     compiled.scoreSql ? `${compiled.scoreSql} as similarity` : "",
+    compiled.confidenceSql ? `${compiled.confidenceSql} as confidence` : "",
     "(count(*) over())::int as total",
   ]
     .filter(Boolean)
@@ -433,6 +434,13 @@ async function build(
       .filter((row) => row.similarity !== undefined && row.similarity !== null)
       .map((row) => [row.id, Number(row.similarity)]),
   );
+  // How well each row matches the wish, so the page can say it and a reader
+  // can see why a result sits where it does.
+  const confidence = Object.fromEntries(
+    rows
+      .filter((row) => row.confidence !== undefined && row.confidence !== null)
+      .map((row) => [row.id, Number(row.confidence)]),
+  );
   const shared =
     clean.similarTo && similarId ? await sharedFeatures(similarId, rows.map((row) => row.id)) : {};
   const notes = await notesFor(world, clean, similarId, problems, dropped);
@@ -441,6 +449,7 @@ async function build(
     filter: clean,
     recipes,
     similarity,
+    confidence,
     shared,
     notes,
     total,

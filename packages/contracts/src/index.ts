@@ -553,6 +553,8 @@ export const SearchResult = z.object({
   recipes: z.array(RecipeSummary),
   /** How close each recipe is to the named one, keyed by recipe id. */
   similarity: z.record(z.number()).default({}),
+  /** How well each result matches the wish, 0 to 1, keyed by recipe id. */
+  confidence: z.record(z.number()).default({}),
   /** The tags and ingredients a result shares with the named recipe. */
   shared: z.record(z.array(z.string())).default({}),
   /** Plain sentences about what the search had to leave out. */

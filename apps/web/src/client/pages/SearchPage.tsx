@@ -24,12 +24,25 @@ const EXAMPLES = [
   "Was ich noch nie gekocht habe",
 ];
 
-/** The score as a share of the named recipe's features: 0 to 100 percent. */
-function similarityNote(score: number | undefined, shared: string[] | undefined): string | undefined {
-  if (typeof score !== "number") return undefined;
-  const percent = `Ähnlichkeit ${Math.round(score * 100)} %`;
-  if (!shared || shared.length === 0) return percent;
-  return `${percent} · teilt ${shared.join(", ")}`;
+/**
+ * Why a result sits where it does. The confidence is the share of the wish it
+ * matches; it shows only when the match is not perfect, so a weaker hit does
+ * not look equal to a strong one. A named recipe adds its own similarity.
+ */
+function matchNote(
+  confidence: number | undefined,
+  similarity: number | undefined,
+  shared: string[] | undefined,
+): string | undefined {
+  const parts: string[] = [];
+  if (typeof confidence === "number" && confidence < 0.999) {
+    parts.push(`Passung ${Math.round(confidence * 100)} %`);
+  }
+  if (typeof similarity === "number") {
+    parts.push(`Ähnlichkeit ${Math.round(similarity * 100)} %`);
+  }
+  if (shared && shared.length > 0) parts.push(`teilt ${shared.join(", ")}`);
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 function searchErrorText(error: unknown): string {
@@ -322,7 +335,7 @@ export function SearchPage() {
                     <RecipeRow
                       key={recipe.id}
                       recipe={recipe}
-                      note={similarityNote(first.similarity[recipe.id], first.shared[recipe.id])}
+                      note={matchNote(first.confidence[recipe.id], first.similarity[recipe.id], first.shared[recipe.id])}
                     />
                   ))}
                 </div>

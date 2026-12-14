@@ -225,7 +225,9 @@ describe("filter", () => {
       ctx,
     );
     expect(sql).toContain("rating_chain");
-    expect(sql).toContain("order by r.created_at desc");
+    // A tag is a match, so confidence leads and the chosen sort follows.
+    expect(sql).toContain("order by least(1.0,");
+    expect(sql).toContain("r.created_at desc");
     expect(sql).not.toContain("vegetarisch");
     expect(params).toContain("friend-id");
   });
@@ -467,7 +469,8 @@ describe("filter", () => {
     );
     expect(sql).toContain("r.id <> ");
     expect(sql).toContain("recipe_ingredients");
-    expect(sql).toContain("order by least(1.0, (3 * (select coalesce(sum(rt.weight * rt2.weight)");
+    // The confidence weighs the similarity, so it leads and holds the score.
+    expect(sql).toContain("order by least(1.0, ((3 * least(1.0, (3 * (select coalesce(sum(rt.weight * rt2.weight)");
     expect(scoreSql).toContain("count(distinct ingredient_key(ri.name))");
   });
 
@@ -528,6 +531,30 @@ describe("filter", () => {
     expect(orderBy.endsWith("r.id desc")).toBe(true);
     expect(compileFilter({ ...base, sort: "newest" }, ctx).orderBy).toBe("r.created_at desc, r.id desc");
     expect(compileFilter({ ...base, sort: "title" }, ctx).orderBy).toBe("r.title asc, r.id asc");
+  });
+
+  it("ranks a title hit above a description hit", () => {
+    const { orderBy, confidenceSql } = compileFilter({ ...base, text: ["Ofen"] }, ctx);
+    expect(confidenceSql).toContain("greatest(case when r.title ~*");
+    expect(confidenceSql).toContain("then 4 else 0 end");
+    expect(confidenceSql).toContain("then 2 else 0 end");
+    expect(orderBy.startsWith("least(1.0,")).toBe(true);
+    expect(orderBy).toContain("/ 4.0) desc");
+  });
+
+  it("does not let an or-group rank by its weakest branch", () => {
+    const { confidenceSql } = compileFilter(
+      { ...base, logic: { or: [{ tag: "vegetarisch" }, { text: "Ofen" }] } },
+      ctx,
+    );
+    // A tag earns 1, the word earns up to 4, and only 4 is a full hit.
+    expect(confidenceSql).toContain("/ 4.0");
+  });
+
+  it("leaves the chosen sort alone when the wish has nothing to match", () => {
+    const { orderBy, confidenceSql } = compileFilter({ ...base, owner: "me" }, ctx);
+    expect(confidenceSql).toBeNull();
+    expect(orderBy).toBe("r.created_at desc, r.id desc");
   });
 
   it("treats a wildcard in a word as a letter", () => {
