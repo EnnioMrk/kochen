@@ -368,6 +368,14 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   there. A shared link often opens in the browser of a chat app, which has no
   install at all, so `inAppBrowser` names the app and the page offers the link
   to copy.
+- Install question: the shell asks once per visit, four seconds after it
+  opens. The card shows only where an answer leads somewhere: Chromium holds
+  its install window, Safari on iOS leads to the steps, and every other browser
+  stays quiet. "Später" hides the card for the visit (session storage);
+  "Nicht mehr anzeigen" hides it for good (local storage). The card waits until
+  the tour is done, and it stays off the install page, cooking, print, the share
+  target and a redeem link. See `client/components/InstallPrompt.tsx` and
+  `client/lib/install-prompt.ts`.
 - The worker owns the queue, so a capture continues after the app closes. On
   `needs_review` the worker writes an `import_ready` notification and a push
   job. The push opens `/import/<id>`.

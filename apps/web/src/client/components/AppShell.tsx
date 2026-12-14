@@ -24,6 +24,7 @@ import { TutorialProvider } from "./tutorial/TutorialProvider";
 import { UpdateBanner } from "./UpdateBanner";
 import { OfflineBanner } from "./OfflineBanner";
 import { NameOnboarding } from "./NameOnboarding";
+import { InstallPrompt } from "./InstallPrompt";
 
 type NavItem = {
   to: string;
@@ -246,6 +247,10 @@ export function AppShell() {
         >
           <Settings className="size-5" />
         </Link>
+
+        {/* The tour owns the screen while it runs, so the install question
+            waits until the account has seen it. */}
+        {me.tutorialDone ? <InstallPrompt /> : null}
       </div>
     </TutorialProvider>
   );
