@@ -133,6 +133,22 @@ describe("search route", () => {
     expect(state.providerCalls).toBe(0);
   });
 
+  it("refuses a wish that is only space", async () => {
+    const response = await post("/", { query: "   " });
+    expect(response.status).toBe(400);
+    expect(state.providerCalls).toBe(0);
+  });
+
+  it("does not hand one wish's notes to another wish on the same filter", async () => {
+    const first = await post("/refine", { filter: { tagsAll: ["gibt-es-nicht"] } });
+    const firstBody = (await first.json()) as { data: { notes: string[] } };
+    expect(firstBody.data.notes.some((note) => note.includes("Nicht übernommen"))).toBe(true);
+
+    const second = await post("/refine", { filter: {} });
+    const secondBody = (await second.json()) as { data: { notes: string[] } };
+    expect(secondBody.data.notes.some((note) => note.includes("gibt-es-nicht"))).toBe(false);
+  });
+
   it("widens a one-word tag answer to a tag or title search", async () => {
     state.answer = { tagsAll: ["plaetzchen"] };
     const response = await post("/", { query: "Plätzchen" });

@@ -530,7 +530,8 @@ export const FilterDsl = z
 export type FilterDsl = z.infer<typeof FilterDsl>;
 
 export const SearchInput = z.object({
-  query: z.string().min(1).max(500),
+  // A blank wish is no wish. Trim first, so " " is rejected before a model call.
+  query: z.string().trim().min(1).max(500),
   offset: z.number().int().min(0).max(600).default(0),
 });
 

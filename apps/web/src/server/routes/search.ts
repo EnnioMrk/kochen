@@ -420,8 +420,15 @@ async function build(
   offset: number,
   problems: Array<{ message: string }>,
 ): Promise<SearchResult> {
-  const cached = readResult<SearchResult>(world.viewer.id, filter, offset);
-  if (cached) return cached;
+  // The notes of a page say what this wish had to leave out, so they belong to
+  // the wish, not to the filter it pruned to. Two different wishes can prune
+  // to one filter. Skip the cache both ways for a request that carries
+  // problems, and never store a page that has notes.
+  const cacheable = problems.length === 0;
+  if (cacheable) {
+    const cached = readResult<SearchResult>(world.viewer.id, filter, offset);
+    if (cached) return cached;
+  }
 
   const { rows, total, filter: clean, dropped } = await runFilter(world, filter, similarToId, offset);
   // Pruning can drop the named recipe, so resolve the title again when the
@@ -457,7 +464,7 @@ async function build(
     hasMore: offset + recipes.length < total,
     relax,
   };
-  writeResult(world.viewer.id, clean, offset, result);
+  if (cacheable && notes.length === 0) writeResult(world.viewer.id, clean, offset, result);
   return result;
 }
 
