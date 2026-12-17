@@ -398,11 +398,13 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
 - A failed object read is a storage failure (`media_unavailable`), not an
   unreadable photo. The two messages stay apart, so the member knows what to
   do.
-- Voice note: the capture page records with `MediaRecorder`. The browser picks
-  `audio/webm`, `audio/mp4` or `audio/ogg`, the blob becomes a file named
-  `sprachnotiz-<timestamp>.<ext>`, and the upload uses the `audio` import kind.
-  The recorder stops at `maxAudioMinutes` and plays the blob locally. Codec
-  parameters stay off the signed content type, so `audio/webm;codecs=opus`
+- Audio: the capture page records a voice note with `MediaRecorder` or takes an
+  audio file (MP3, M4A, WAV, OGG, WebM). A recording picks `audio/webm`,
+  `audio/mp4` or `audio/ogg`, becomes a file named
+  `sprachnotiz-<timestamp>.<ext>`, and both paths use the `audio` import kind.
+  The recorder stops at `maxAudioMinutes`, and an uploaded file over the limit
+  is rejected before upload and in the worker. The page plays the audio locally.
+  Codec parameters stay off the signed content type, so `audio/webm;codecs=opus`
   signs as `audio/webm`. The server allows `audio/ogg` for Firefox. CSP
   `media-src` allows `blob:` and `Permissions-Policy` allows the microphone for
   self.

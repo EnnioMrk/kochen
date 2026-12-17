@@ -183,6 +183,21 @@ export function readVideoDuration(file: File): Promise<number | null> {
   });
 }
 
+export function readAudioDuration(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const audio = document.createElement("audio");
+    audio.preload = "metadata";
+    const finish = (seconds: number | null) => {
+      URL.revokeObjectURL(url);
+      resolve(seconds);
+    };
+    audio.onloadedmetadata = () => finish(Number.isFinite(audio.duration) ? audio.duration : null);
+    audio.onerror = () => finish(null);
+    audio.src = url;
+  });
+}
+
 type PresignedFile = { key: string; uploadUrl: string; headers: Record<string, string> };
 
 /** A large photo over a slow phone connection still has a chance. */

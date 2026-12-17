@@ -37,7 +37,7 @@ import {
   uploadFiles,
 } from "../components/capture/upload";
 import { PhotoEditorDialog } from "../components/capture/PhotoEditor";
-import { VoiceRecorder } from "../components/capture/VoiceRecorder";
+import { AudioCapture } from "../components/capture/AudioCapture";
 
 type Kind = "photo" | "link" | "video" | "audio" | "text" | "pdf";
 
@@ -45,7 +45,7 @@ const TABS: Array<{ value: Kind; label: string }> = [
   { value: "link", label: "Link" },
   { value: "photo", label: "Fotos" },
   { value: "video", label: "Video" },
-  { value: "audio", label: "Sprachnotiz" },
+  { value: "audio", label: "Audio" },
   { value: "text", label: "Text" },
   { value: "pdf", label: "PDF" },
 ];
@@ -319,7 +319,7 @@ export function CapturePage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Rezept erfassen"
-        subtitle="Am schnellsten per Link. Fotos und Sprachnotizen gehen auch. Die KI macht daraus einen Entwurf, den du danach prüfst."
+        subtitle="Am schnellsten per Link. Fotos und Audio gehen auch. Die KI macht daraus einen Entwurf, den du danach prüfst."
       />
 
       <div className="mb-5 -mx-1 px-1">
@@ -546,7 +546,7 @@ export function CapturePage() {
         )}
 
         {kind === "audio" && (
-          <VoiceRecorder
+          <AudioCapture
             limits={limits}
             busy={busy}
             onImport={(voiceFile) => void run({ kind: "audio", files: [voiceFile] })}

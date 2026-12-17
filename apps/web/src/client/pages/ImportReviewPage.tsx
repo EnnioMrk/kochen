@@ -57,7 +57,7 @@ function failedMessage(job: ImportJob): string {
   switch (job.errorCode) {
     case "extraction_failed":
       return job.kind === "audio"
-        ? "Das Rezept konnte nicht erkannt werden. Versuche es mit einer neuen Aufnahme."
+        ? "Das Rezept konnte nicht erkannt werden. Versuche es mit einer neuen Aufnahme oder einer anderen Audiodatei."
         : "Das Rezept konnte nicht erkannt werden. Versuche es mit einem Foto oder einem Screenshot.";
     case "limit_exceeded":
       return "Die Grenze wurde überschritten. Bitte prüfe Anzahl, Größe und Länge der Dateien.";
