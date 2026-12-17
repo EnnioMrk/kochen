@@ -820,6 +820,10 @@ call for a chip edit.
 - Friend invite: 32 random bytes, stored as SHA-256, 7-day expiry, one use.
   QR encodes `https://rezeptor.ennio.vip/f/<token>`. Both sides confirm: scan
   creates `pending`, the target confirms in the app.
+- Direct friend request: the profile page sends `POST /api/friends/requests`
+  with the target id. It creates `pending` with the sender as `requested_by`
+  and notifies the target. The target accepts or denies it in the profile page
+  or on the friends page. An accepted friendship stays accepted.
 - Access invite: a short code and `/e/<code>`, one use, seven days. It needs no
   existing member and grants access at once. It is separate from a friend
   invite: see §6.

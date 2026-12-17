@@ -403,7 +403,7 @@ export function FriendsPage() {
       >
         <p className="text-sm leading-relaxed text-ink-soft">
           {removing ? `„${removing.deletedAt ? "gelöschtes Konto" : removing.name}“ wird aus deiner Freundesliste entfernt.` : ""}
-          {" "}Ihr könnt euch danach nur über einen neuen Einladungslink wieder verbinden.
+          {" "}Ihr könnt danach eine neue Anfrage senden.
         </p>
       </Modal>
     </div>

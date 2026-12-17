@@ -1,8 +1,8 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { Profile } from "@rezeptor/contracts";
-import { BookOpen, ChevronLeft, Settings, UserPlus, Users } from "lucide-react";
+import { BookOpen, Check, ChevronLeft, Settings, UserPlus, Users, X } from "lucide-react";
 import { api, qk } from "../lib/api";
 import { useMe } from "../lib/session";
 import {
@@ -13,6 +13,7 @@ import {
   EmptyState,
   PageHeader,
   Skeleton,
+  useToast,
 } from "../components/ui";
 import { RecipeCard } from "../components/social/RecipeRow";
 
@@ -46,12 +47,38 @@ export function ProfilePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const me = useMe();
+  const toast = useToast();
+  const queryClient = useQueryClient();
 
   const profileQuery = useQuery({
     queryKey: qk.profile(id ?? ""),
     queryFn: () => api<Profile>(`/api/profiles/${id}`),
     enabled: Boolean(id),
     retry: false,
+  });
+
+  const requestFriend = useMutation({
+    mutationFn: () =>
+      api("/api/friends/requests", { method: "POST", body: { userId: id } }),
+    onSuccess: () => {
+      toast.push("Anfrage gesendet.", "success");
+      void queryClient.invalidateQueries({ queryKey: qk.profile(id ?? "") });
+      void queryClient.invalidateQueries({ queryKey: qk.friendsOverview });
+      void queryClient.invalidateQueries({ queryKey: qk.me });
+    },
+    onError: () => toast.push("Die Anfrage konnte nicht gesendet werden.", "error"),
+  });
+
+  const respond = useMutation({
+    mutationFn: ({ requestId, action }: { requestId: string; action: "accept" | "deny" }) =>
+      api(`/api/friends/requests/${requestId}/${action}`, { method: "POST" }),
+    onSuccess: (_data, variables) => {
+      toast.push(variables.action === "accept" ? "Freundschaft bestätigt." : "Anfrage abgelehnt.", "success");
+      void queryClient.invalidateQueries({ queryKey: qk.profile(id ?? "") });
+      void queryClient.invalidateQueries({ queryKey: qk.friendsOverview });
+      void queryClient.invalidateQueries({ queryKey: qk.me });
+    },
+    onError: () => toast.push("Die Anfrage konnte nicht bearbeitet werden.", "error"),
   });
 
   if (!id || profileQuery.isError) {
@@ -93,6 +120,7 @@ export function ProfilePage() {
   const profile = profileQuery.data;
   const isSelf = me.data?.id === profile.user.id;
   const deleted = Boolean(profile.user.deletedAt);
+  const friendRequest = profile.friendRequest ?? null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
@@ -114,7 +142,15 @@ export function ProfilePage() {
               {isSelf && <Badge tone="brand">Dein Profil</Badge>}
               {deleted && <Badge tone="danger">gelöschtes Konto</Badge>}
               {!deleted && profile.isFriend && <Badge tone="sage">befreundet</Badge>}
-              {!deleted && !isSelf && !profile.isFriend && <Badge tone="neutral">kein Kontakt</Badge>}
+              {!deleted && !isSelf && !profile.isFriend && friendRequest?.direction === "outgoing" && (
+                <Badge tone="gold">Anfrage gesendet</Badge>
+              )}
+              {!deleted && !isSelf && !profile.isFriend && friendRequest?.direction === "incoming" && (
+                <Badge tone="gold">Anfrage offen</Badge>
+              )}
+              {!deleted && !isSelf && !profile.isFriend && !friendRequest && (
+                <Badge tone="neutral">kein Kontakt</Badge>
+              )}
             </div>
           </div>
           {isSelf ? (
@@ -122,18 +158,52 @@ export function ProfilePage() {
               <Settings className="size-4" />
               Einstellungen
             </Button>
-          ) : deleted ? null : (
-            <Button variant="secondary" size="sm" className="max-sm:w-full" onClick={() => navigate("/freunde")}>
+          ) : deleted || profile.isFriend ? null : friendRequest?.direction === "outgoing" ? (
+            <Button variant="secondary" size="sm" className="max-sm:w-full" disabled>
               <UserPlus className="size-4" />
-              Einladung
+              Anfrage gesendet
+            </Button>
+          ) : friendRequest?.direction === "incoming" ? (
+            <span className="flex gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+              <Button
+                size="sm"
+                loading={respond.isPending && respond.variables?.requestId === friendRequest.id}
+                onClick={() => respond.mutate({ requestId: friendRequest.id, action: "accept" })}
+              >
+                <Check className="size-4" />
+                Annehmen
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={respond.isPending}
+                onClick={() => respond.mutate({ requestId: friendRequest.id, action: "deny" })}
+              >
+                <X className="size-4" />
+                Ablehnen
+              </Button>
+            </span>
+          ) : (
+            <Button
+              size="sm"
+              className="max-sm:w-full"
+              loading={requestFriend.isPending}
+              onClick={() => requestFriend.mutate()}
+            >
+              <UserPlus className="size-4" />
+              Freundschaft anfragen
             </Button>
           )}
         </div>
 
-        {!isSelf && !profile.isFriend && !deleted && (
+        {!isSelf && !profile.isFriend && !deleted && friendRequest?.direction === "outgoing" && (
           <p className="mt-4 rounded-xl bg-paper-2/70 px-4 py-3 text-sm leading-relaxed text-ink-soft">
-            Freundschaften entstehen nur über einen Einladungslink. Öffne „Freunde“ und teile deinen Link mit dieser
-            Person. Danach bestätigt sie die Anfrage.
+            Deine Anfrage wartet auf Bestätigung.
+          </p>
+        )}
+        {!isSelf && !profile.isFriend && !deleted && friendRequest?.direction === "incoming" && (
+          <p className="mt-4 rounded-xl bg-paper-2/70 px-4 py-3 text-sm leading-relaxed text-ink-soft">
+            Diese Person möchte mit dir befreundet sein.
           </p>
         )}
       </Card>

@@ -424,6 +424,13 @@ export const Profile = z.object({
   user: PublicUser,
   isFriend: z.boolean(),
   friendListVisible: z.boolean(),
+  friendRequest: z
+    .object({
+      id: z.string(),
+      direction: z.enum(["incoming", "outgoing"]),
+    })
+    .nullable()
+    .optional(),
   friends: z.array(PublicUser).optional(),
   recipes: z.array(RecipeSummary),
   variations: z.array(RecipeSummary),

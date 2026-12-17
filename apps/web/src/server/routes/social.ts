@@ -278,6 +278,41 @@ social.get("/friends/overview", async (c) => {
 });
 
 
+social.post("/friends/requests", async (c) => {
+  const user = c.get("user");
+  const input = await body(c, z.object({ userId: z.string().uuid() }));
+  if (input.userId === user.id) throw invalid("self_request");
+  const sql = db();
+  const targets = await sql<{ id: string }[]>`
+    select id from users where id = ${input.userId} and deleted_at is null
+  `;
+  if (!targets[0]) throw notFound();
+  const low = user.id < input.userId ? user.id : input.userId;
+  const high = user.id < input.userId ? input.userId : user.id;
+  const rows = await sql<{ status: string; requestedBy: string }[]>`
+    insert into friendships (user_low, user_high, status, requested_by)
+    values (${low}, ${high}, 'pending', ${user.id})
+    on conflict (user_low, user_high) do update
+      set status = case when friendships.status = 'denied' then 'pending' else friendships.status end,
+          requested_by = case when friendships.status = 'denied' then excluded.requested_by else friendships.requested_by end,
+          created_at = case when friendships.status = 'denied' then now() else friendships.created_at end
+    returning status, requested_by as "requestedBy"
+  `;
+  const row = rows[0];
+  if (row?.status === "pending" && row.requestedBy === user.id) {
+    await sql.begin(async (tx) => {
+      await notify(
+        tx as never,
+        input.userId,
+        "friend_request",
+        { from: user.name, userId: user.id },
+        `friend-request:${user.id}:${input.userId}`,
+      );
+    });
+  }
+  return ok(c, { status: row?.status ?? "pending" }, 201);
+});
+
 social.post("/friends/requests/:id/accept", async (c) => {
   const user = c.get("user");
   const [low, high] = (c.req.param("id") ?? "").split(":");
@@ -345,6 +380,16 @@ social.get("/profiles/:id", async (c) => {
   if (!target) throw notFound();
   const isFriend = (await friendIdsOf(user.id)).includes(targetId);
   const isSelf = targetId === user.id;
+  const low = user.id < targetId ? user.id : targetId;
+  const high = user.id < targetId ? targetId : user.id;
+  const pendingRows =
+    isFriend || isSelf
+      ? []
+      : await sql<{ status: string; requestedBy: string }[]>`
+          select status, requested_by as "requestedBy" from friendships
+          where user_low = ${low} and user_high = ${high} and status = 'pending'
+        `;
+  const pending = pendingRows[0];
 
   const recipeRows = await sql.unsafe<FlatRecipe[]>(
     `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
@@ -373,6 +418,9 @@ social.get("/profiles/:id", async (c) => {
     user: publicUser(target as UserRow),
     isFriend,
     friendListVisible: target.friendListVisible,
+    friendRequest: pending
+      ? { id: `${low}:${high}`, direction: pending.requestedBy === user.id ? "outgoing" : "incoming" }
+      : null,
     friends:
       target.friendListVisible && (isFriend || isSelf)
         ? friends.map((friend) => publicUser(friend as UserRow))
