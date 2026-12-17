@@ -56,7 +56,9 @@ const SIGNAL_LABELS: Record<string, string> = {
 function failedMessage(job: ImportJob): string {
   switch (job.errorCode) {
     case "extraction_failed":
-      return "Das Rezept konnte nicht erkannt werden. Versuche es mit einem Foto oder einem Screenshot.";
+      return job.kind === "audio"
+        ? "Das Rezept konnte nicht erkannt werden. Versuche es mit einer neuen Aufnahme."
+        : "Das Rezept konnte nicht erkannt werden. Versuche es mit einem Foto oder einem Screenshot.";
     case "limit_exceeded":
       return "Die Grenze wurde überschritten. Bitte prüfe Anzahl, Größe und Länge der Dateien.";
     case "ai_unavailable":
@@ -443,7 +445,7 @@ export function ImportReviewPage() {
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button onClick={() => navigate("/erfassen")}>
+            <Button onClick={() => navigate(job.kind === "audio" ? "/erfassen?art=audio" : "/erfassen")}>
               <RefreshCw className="size-4" />
               Erneut versuchen
             </Button>
@@ -458,7 +460,7 @@ export function ImportReviewPage() {
         </Card>
       )}
 
-      {job.state === "failed" && SCREENSHOT_HELPS.has(job.errorCode ?? "") && (
+      {job.state === "failed" && job.kind !== "audio" && SCREENSHOT_HELPS.has(job.errorCode ?? "") && (
         <div className="mt-4">
           <ScreenshotPanel reason={failedMessage(job)} onStarted={(newId) => navigate(`/import/${newId}`)} />
         </div>

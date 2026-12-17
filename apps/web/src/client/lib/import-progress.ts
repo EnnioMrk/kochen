@@ -41,7 +41,7 @@ export const SOURCE_LABELS: Record<ImportSource, string> = {
   "video-file": "Video",
   photo: "Fotos",
   pdf: "PDF",
-  audio: "Audio",
+  audio: "Sprachnotiz",
   text: "Text",
 };
 

@@ -33,6 +33,7 @@ app.use("*", secureHeaders({
     scriptSrc: ["'self'", "https://api.ennio.vip"],
     styleSrc: ["'self'", "'unsafe-inline'"],
     imgSrc: ["'self'", "data:", "blob:", "https:"],
+    mediaSrc: ["'self'", "blob:"],
     connectSrc: ["'self'", "https://api.ennio.vip", "https://rezeptor.ennio.vip", env.r2.endpoint || "https://*.r2.cloudflarestorage.com"],
     fontSrc: ["'self'", "data:"],
     frameSrc: ["https://api.ennio.vip"],
@@ -43,7 +44,7 @@ app.use("*", secureHeaders({
   },
   xFrameOptions: "DENY",
   referrerPolicy: "no-referrer",
-  permissionsPolicy: { camera: ["self"], microphone: [], geolocation: [] },
+  permissionsPolicy: { camera: ["self"], microphone: ["self"], geolocation: [] },
 }));
 
 app.use("*", async (c, next) => {

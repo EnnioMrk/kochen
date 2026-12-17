@@ -28,7 +28,7 @@ imports.use("*", requireUser);
 const MB = 1024 * 1024;
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif"];
-const AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/wav", "audio/webm", "video/mp4", "video/quicktime", "video/webm"];
+const AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/wav", "audio/webm", "audio/ogg", "video/mp4", "video/quicktime", "video/webm"];
 
 /** Types a browser reports when it does not know the real type. */
 const GENERIC_TYPES = ["", "application/octet-stream", "binary/octet-stream", "application/x-unknown"];
@@ -38,15 +38,16 @@ const EXTENSION_TYPES: Record<string, string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
   heic: "image/heic", heif: "image/heif", gif: "image/gif", pdf: "application/pdf",
   mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
-  m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav",
+  m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac",
 };
 
 /**
- * The type the browser declares is often "image/jpg" or generic. Sign and
- * check the same type the file really has.
+ * The type the browser declares is often "image/jpg", generic, or carries
+ * codec parameters ("audio/webm;codecs=opus"). Sign and check the same type
+ * the file really has.
  */
-function normalizeContentType(contentType: string, filename: string): string {
-  const declared = contentType.trim().toLowerCase();
+export function normalizeContentType(contentType: string, filename: string): string {
+  const declared = (contentType.trim().toLowerCase().split(";")[0] ?? "").trim();
   const normalized = declared === "image/jpg" || declared === "image/pjpeg" ? "image/jpeg" : declared;
   if (!GENERIC_TYPES.includes(normalized)) return normalized;
   const extension = /\.([a-zA-Z0-9]{1,8})$/.exec(filename.trim())?.[1]?.toLowerCase() ?? "";

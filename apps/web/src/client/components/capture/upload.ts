@@ -66,6 +66,10 @@ function typeFromExtension(name: string): string {
       return "audio/mpeg";
     case "wav":
       return "audio/wav";
+    case "ogg":
+      return "audio/ogg";
+    case "flac":
+      return "audio/flac";
     default:
       return "";
   }
@@ -74,9 +78,10 @@ function typeFromExtension(name: string): string {
 /**
  * The contentType the server will sign. Browsers report "image/jpg" or nothing
  * at all for real photos; both must become the type the server allows.
+ * Codec parameters stay off the signed type.
  */
 export function contentTypeFor(file: File): string {
-  const declared = file.type.trim().toLowerCase();
+  const declared = (file.type.trim().toLowerCase().split(";")[0] ?? "").trim();
   const normalized = declared === "image/jpg" || declared === "image/pjpeg" ? "image/jpeg" : declared;
   if (!GENERIC_CONTENT_TYPES.has(normalized)) return normalized;
   const fromName = typeFromExtension(file.name);
@@ -110,7 +115,7 @@ export function formatAmount(value: number): string {
  * Checks the browser-side limits before anything is uploaded.
  * It never trims the selection: it returns one German sentence or null.
  */
-export function checkFiles(files: File[], kind: "photo" | "pdf" | "video", limits: Limits): string | null {
+export function checkFiles(files: File[], kind: "photo" | "pdf" | "video" | "audio", limits: Limits): string | null {
   const total = files.reduce((sum, file) => sum + file.size, 0);
 
   if (kind === "photo") {
@@ -147,6 +152,14 @@ export function checkFiles(files: File[], kind: "photo" | "pdf" | "video", limit
         return `„${file.name}“ ist keine Video- oder Audiodatei.`;
       }
     }
+  }
+
+  if (kind === "audio") {
+    if (files.length === 0) return "Bitte nimm eine Sprachnotiz auf.";
+    if (files.length > 1) return "Bitte wähle nur eine Audiodatei.";
+    const file = files[0];
+    if (!file) return "Bitte nimm eine Sprachnotiz auf.";
+    if (!contentTypeFor(file).startsWith("audio/")) return "Die Datei ist keine Audiodatei.";
   }
 
   if (total > limits.maxTotalMb * MB) {
