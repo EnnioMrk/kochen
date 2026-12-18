@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 /**
- * A profile recipe list must match the recipe detail rule. A stranger sees
- * only member recipes, so a friends-only row cannot show and then fail to open.
+ * A profile recipe list must match the recipe detail rule. Every member sees
+ * each non-private recipe, and only the owner sees a private recipe.
  */
 
 const state = vi.hoisted(() => ({
@@ -78,13 +78,12 @@ beforeEach(() => {
 });
 
 describe("profile recipe visibility", () => {
-  it("lists only member recipes for a non-friend", async () => {
+  it("lists every non-private recipe for a non-friend", async () => {
     const response = await profile();
     expect(response.status).toBe(200);
     expect(state.recipeSql).toHaveLength(2);
     for (const text of state.recipeSql) {
-      expect(text).toContain("r.visibility = 'members'");
-      expect(text).not.toContain("visibility <> 'private'");
+      expect(text).toContain("r.visibility <> 'private'");
     }
   });
 

@@ -25,18 +25,17 @@ export type Access = {
 };
 
 /**
- * Table from TECH §5:
+ * Every non-private recipe is visible to every member. A friend or a private
+ * link does not unlock more recipes; it only allows comments.
  * - owner: read and write, private or not.
- * - friend: reads and comments a non-private recipe.
- * - member via profile: reads a non-private recipe only.
- * - friend of a friend in a list: nothing.
- * - member with a private link: reads and comments a non-private recipe.
+ * - member: reads every non-private recipe.
+ * - friend or link holder: reads and comments a non-private recipe.
  * A private recipe never opens for a non-owner, not even by link.
  */
 export function accessFor(viewer: Viewer, recipe: RecipeAccess): Access {
   const isOwner = viewer.userId !== null && viewer.userId === recipe.ownerId;
   const notPrivate = recipe.visibility !== "private";
-  const canRead = isOwner || (notPrivate && viewer.isMember && (viewer.isFriend || viewer.hasPrivateLink || recipe.visibility === "members"));
+  const canRead = isOwner || (notPrivate && viewer.isMember);
   const canComment = isOwner || (notPrivate && viewer.isMember && (viewer.isFriend || viewer.hasPrivateLink));
   const canEdit =
     isOwner && !recipe.archivedAt && !recipe.deletedAt;
@@ -54,8 +53,8 @@ export function accessFor(viewer: Viewer, recipe: RecipeAccess): Access {
  * invent a weaker rule. Placeholders are given by the caller: the compiler
  * passes its own parameter numbers, a route passes $1 and $2.
  */
-export function visibleRecipeSql(alias: string, viewerParam: string, friendsParam: string): string {
-  return `(${alias}.owner_id = ${viewerParam} or ${alias}.visibility = 'members' or (${alias}.visibility = 'friends' and ${alias}.owner_id = any(${friendsParam}::uuid[])))`;
+export function visibleRecipeSql(alias: string, viewerParam: string): string {
+  return `(${alias}.owner_id = ${viewerParam} or ${alias}.visibility <> 'private')`;
 }
 
 /** A private link is scoped to one recipe and never grants writes. */

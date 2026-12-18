@@ -245,12 +245,11 @@ The filter uses the same function. The AI never computes this rule.
 | --- | --- | --- |
 | Owner | read, write | read, write |
 | Friend | no | read, comment |
-| Member via profile | no | read |
-| Friend of a friend in a list | no | no |
+| Member | no | read |
 | Member with a private link | no (link cannot open it) | read, comment |
 
-Rezeptor never returns a private recipe to a non-owner. Not by link, not by
-search, not by count.
+Every non-private recipe is visible to every member. Rezeptor never returns a
+private recipe to a non-owner. Not by link, not by search, not by count.
 
 ## 6. Auth and access
 
@@ -775,7 +774,7 @@ card shows it when the match is below 100 percent.
   validation error, not a silent empty list. Two friends with one name get a
   numbered label, and the viewer keeps their own name.
 - One visibility predicate, `visibleRecipeSql`, serves the compiler, the
-  "similar to" lookup and every count. A stranger's friends-only recipe never
+  "similar to" lookup and every count. Another owner's private recipe never
   resolves, not even by title.
 - No keyword field. No fallback list. On failure: `503 ai_unavailable` and the
   German message. An empty valid result is a result, not an error.

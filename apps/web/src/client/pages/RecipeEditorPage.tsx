@@ -223,7 +223,7 @@ const EMPTY_VALUES: FormValues = {
   servingsMax: "",
   bakingTemperature: "",
   bakingTime: "",
-  visibility: "friends",
+  visibility: "members",
   tagNames: [],
   tagGenera: {},
   ingredients: [{ amount: "", unit: "", name: "", note: "" }],
@@ -238,7 +238,7 @@ function fromDetail(recipe: RecipeDetail): FormValues {
     servingsMax: recipe.servingsMax ? String(recipe.servingsMax) : "",
     bakingTemperature: recipe.bakingTemperature ?? "",
     bakingTime: recipe.bakingTime ?? "",
-    visibility: recipe.visibility,
+    visibility: recipe.visibility === "friends" ? "members" : recipe.visibility,
     tagNames: recipe.tags,
     // A saved tag keeps the theme the server holds for it.
     tagGenera: { ...(recipe.tagGenera ?? {}) },
@@ -830,7 +830,6 @@ export function RecipeEditorPage() {
             <Field label="Sichtbarkeit">
               <Select {...register("visibility")}>
                 <option value="private">Privat – nur ich</option>
-                <option value="friends">Freunde</option>
                 <option value="members">Alle Mitglieder</option>
               </Select>
             </Field>

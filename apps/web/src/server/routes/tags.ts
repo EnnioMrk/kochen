@@ -4,7 +4,7 @@ import { TAG_GENERA, slugifyTag, tagGenus, tagGenusLabel } from "@rezeptor/core"
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { conflict, forbidden, ok } from "../errors";
-import { friendIdsOf, requireVisible } from "../repo";
+import { requireVisible } from "../repo";
 import type { AppEnv } from "../types";
 import { body, idParam } from "../validate";
 
@@ -38,10 +38,9 @@ tags.get("/tags", requireUser, async (c) => {
   // recipe or an archived recipe gives no tag.
   if (scope === "mine" || scope === "all") {
     const user = c.get("user");
-    const friends = scope === "all" ? await friendIdsOf(user.id) : [];
     const visible = scope === "mine"
       ? sql`r.owner_id = ${user.id}`
-      : sql`(r.owner_id = ${user.id} or (r.visibility <> 'private' and (r.owner_id = any(${friends}::uuid[]) or r.visibility = 'members')))`;
+      : sql`(r.owner_id = ${user.id} or r.visibility <> 'private')`;
     const match = q
       ? sql`and (t.slug like ${`%${q}%`} or t.label ilike ${`%${q}%`} or similarity(t.label, ${q}) > 0.35)`
       : sql``;

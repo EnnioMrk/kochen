@@ -338,7 +338,7 @@ export function RecipeDetailPage() {
           notFound
             ? "Das Rezept gibt es nicht mehr, der Link ist falsch, oder der Link gilt für ein anderes Rezept."
             : forbidden
-              ? "Dieses Rezept ist privat oder nur für Freunde sichtbar. Ein privater Link öffnet nur sein eigenes Rezept."
+              ? "Dieses Rezept ist privat. Ein privater Link öffnet nur sein eigenes Rezept."
               : errorText(detail.error)
         }
         icon={<ChefHat className="size-8" />}

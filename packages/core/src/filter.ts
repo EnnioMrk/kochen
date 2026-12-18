@@ -263,16 +263,15 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
     `exists (select 1 from recipe_ingredients ri join recipe_ingredients ri2 on ${foodKey("ri2.name")} = ${foodKey("ri.name")} where ri.recipe_id = r.id and ri2.recipe_id = ${p(target)}::uuid)`;
 
   const where: string[] = ["r.deleted_at is null", "r.archived_at is null"];
-  // One visibility rule for the whole app. A stranger's friends-only recipe
+  // One visibility rule for the whole app. Another owner's private recipe
   // stays out, even when the wish names its title.
   const viewer = p(ctx.viewerId);
-  const friends = p(ctx.friendIds);
-  where.push(visibleRecipeSql("r", viewer, friends));
+  where.push(visibleRecipeSql("r", viewer));
 
   if (dsl.owner === "me") {
     where.push(`r.owner_id = ${viewer}`);
   } else if (dsl.owner === "friends") {
-    where.push(`r.owner_id = any(${friends}::uuid[])`);
+    where.push(`r.owner_id = any(${p(ctx.friendIds)}::uuid[])`);
   }
 
   // Every positive condition also earns a share of the confidence, so the

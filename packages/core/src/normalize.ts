@@ -700,7 +700,7 @@ export function normalizeDraft(
     rawText,
     transcript,
     originalLang: sourceLang,
-    visibility: options?.visibility ?? ("friends" as Visibility),
+    visibility: options?.visibility ?? ("members" as Visibility),
     tagNames: tags,
     tagWeights,
     tagGenera,

@@ -153,10 +153,12 @@ describe("visibility", () => {
     expect(access.edit).toBe(false);
   });
 
-  it("lets a member read but not comment", () => {
-    const access = accessFor(member, { ...base, visibility: "members" });
-    expect(access.view).toBe(true);
-    expect(access.comment).toBe(false);
+  it("lets any member read a non-private recipe, but not comment", () => {
+    for (const visibility of ["friends", "members"] as const) {
+      const access = accessFor(member, { ...base, visibility });
+      expect(access.view).toBe(true);
+      expect(access.comment).toBe(false);
+    }
   });
 
   it("lets a link holder read and comment a non-private recipe", () => {
@@ -244,11 +246,10 @@ describe("filter", () => {
       { ...base, sort: "title" },
       ctx,
     );
-    // Own recipes, members-only recipes, and a friend's non-private recipe.
-    // A stranger's friends-only recipe stays out.
+    // Own recipes and every other member's non-private recipe.
     expect(sql).toContain("r.owner_id = $1");
-    expect(sql).toContain("r.visibility = 'members'");
-    expect(sql).toContain("(r.visibility = 'friends' and r.owner_id = any($2::uuid[]))");
+    expect(sql).toContain("r.visibility <> 'private'");
+    expect(sql).not.toContain("r.visibility = 'friends'");
   });
 
   it("reads a recipe from a person as their own recipe, not one they cooked", () => {

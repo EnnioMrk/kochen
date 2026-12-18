@@ -99,12 +99,7 @@ recipes.get("/", async (c) => {
       `r.parent_id is not null and (r.owner_id = ${p(user.id)}::uuid or (r.owner_id = any(${p(friends)}::uuid[]) and r.visibility <> 'private'))`,
     );
   } else {
-    const visibleFriends = friends.length > 0
-      ? `r.owner_id = any(${p(friends)}::uuid[])`
-      : "false";
-    where.push(
-      `(r.owner_id = ${p(user.id)}::uuid or (r.visibility <> 'private' and (${visibleFriends} or r.visibility = 'members')))`,
-    );
+    where.push(`(r.owner_id = ${p(user.id)}::uuid or r.visibility <> 'private')`);
   }
 
   const tags = (q.tags ?? "").split(",").map((tag) => tag.trim()).filter(Boolean);
@@ -147,7 +142,6 @@ recipes.get("/trash", async (c) => {
 /** A small list for a picker: title, owner, servings and tags. No cover, no text. */
 recipes.get("/picker", async (c) => {
   const user = c.get("user");
-  const friends = await friendIdsOf(user.id);
   const sql = db();
   const rows = await sql<
     {
@@ -166,9 +160,7 @@ recipes.get("/picker", async (c) => {
                      where rt.recipe_id = r.id), '{}') as tags
     from recipes r join users u on u.id = r.owner_id
     where r.deleted_at is null and r.archived_at is null
-      and (r.owner_id = ${user.id}
-           or (r.visibility <> 'private'
-               and (r.owner_id = any(${friends}::uuid[]) or r.visibility = 'members')))
+      and (r.owner_id = ${user.id} or r.visibility <> 'private')
     order by r.updated_at desc
     limit 100
   `;

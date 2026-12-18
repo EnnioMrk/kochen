@@ -391,13 +391,9 @@ social.get("/profiles/:id", async (c) => {
         `;
   const pending = pendingRows[0];
 
-  // The profile list must use the same rule as the recipe detail. A stranger
-  // sees only public recipes. A friends-only row would fail to open for them.
-  const visibleSql = isSelf
-    ? "true"
-    : isFriend
-      ? "r.visibility <> 'private'"
-      : "r.visibility = 'members'";
+  // The profile list must use the same rule as the recipe detail. Every
+  // member sees each non-private recipe; only the owner sees a private one.
+  const visibleSql = isSelf ? "true" : "r.visibility <> 'private'";
   const recipeRows = await sql.unsafe<FlatRecipe[]>(
     `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
        and ${visibleSql} and r.parent_id is null

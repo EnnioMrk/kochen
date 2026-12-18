@@ -219,7 +219,7 @@ export const RecipeInput = z.object({
   rawText: z.string().max(200_000).nullable().optional(),
   transcript: z.string().max(200_000).nullable().optional(),
   originalLang: z.string().max(16).nullable().optional(),
-  visibility: Visibility.default("friends"),
+  visibility: Visibility.default("members"),
   tagNames: z.array(z.string().max(60)).max(30).default([]),
   /** How well each tag fits this recipe, keyed by the name in tagNames. */
   tagWeights: z.record(z.number().min(0).max(1)).default({}),

@@ -80,11 +80,11 @@ async function loadWorld(user: { id: string; name: string }): Promise<ViewerWorl
       `select min(ri.name) as name
          from recipe_ingredients ri join recipes r on r.id = ri.recipe_id
         where r.deleted_at is null and r.archived_at is null
-          and ${visibleRecipeSql("r", "$1", "$2")}
+          and ${visibleRecipeSql("r", "$1")}
         group by ingredient_key(ri.name)
         order by count(*) desc, name
         limit 150`,
-      [user.id, friends],
+      [user.id],
     ),
   ]);
 
@@ -113,8 +113,8 @@ function filterContext(world: ViewerWorld, similarToId: string | null): FilterCo
 
 /**
  * "so wie Omas Kuchen" names a title, not an id. Resolve it to a recipe the
- * viewer may see, with the same visibility rule as the compiler. A stranger's
- * friends-only recipe must not open here, or its title and features leak.
+ * viewer may see, with the same visibility rule as the compiler. Another
+ * owner's private recipe must not open here, or its title and features leak.
  */
 async function resolveSimilar(
   world: ViewerWorld,
@@ -130,11 +130,11 @@ async function resolveSimilar(
     `select r.id
        from recipes r
       where r.deleted_at is null and r.archived_at is null
-        and ${visibleRecipeSql("r", "$1", "$2")}
-        and r.title ilike $3
-      order by (lower(r.title) = lower($4)) desc, similarity(r.title, $4) desc, length(r.title)
+        and ${visibleRecipeSql("r", "$1")}
+        and r.title ilike $2
+      order by (lower(r.title) = lower($3)) desc, similarity(r.title, $3) desc, length(r.title)
       limit 1`,
-    [world.viewer.id, world.friends, pattern, title],
+    [world.viewer.id, pattern, title],
   );
   const id = rows[0]?.id ?? null;
   memo?.set(key, id);
