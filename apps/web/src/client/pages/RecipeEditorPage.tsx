@@ -29,6 +29,7 @@ import {
   uploadFiles,
 } from "../components/capture/upload";
 import { PhotoEditorDialog } from "../components/capture/PhotoEditor";
+import { CropPhotoButton } from "../components/recipes/CropPhotoButton";
 import {
   Button,
   Card,
@@ -942,6 +943,32 @@ export function RecipeEditorPage() {
                         <Star className="size-4" />
                         Titel
                       </button>
+                      {id && image.id && image.url && (
+                        <CropPhotoButton
+                          recipeId={id}
+                          imageId={image.id}
+                          imageUrl={image.url}
+                          label="Zuschneiden"
+                          variant="ghost"
+                          size="sm"
+                          ariaLabel={`Bild ${index + 1} zuschneiden`}
+                          onReplaced={(updated) => {
+                            setImages((current) =>
+                              current.map((item) =>
+                                item.id === updated.id
+                                  ? {
+                                      ...item,
+                                      url: updated.url,
+                                      thumbUrl: updated.thumbUrl,
+                                      width: updated.width,
+                                      height: updated.height,
+                                    }
+                                  : item,
+                              ),
+                            );
+                          }}
+                        />
+                      )}
                       <button
                         type="button"
                         aria-label={`Bild ${index + 1} entfernen`}

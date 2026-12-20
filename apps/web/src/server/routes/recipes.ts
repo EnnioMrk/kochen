@@ -23,6 +23,7 @@ import {
 import { attachTags } from "../tags-lib";
 import { createRecipe, bakingText, writeLines } from "../recipe-write";
 import { normalizeUploadedPhoto } from "../photo-normalize";
+import { ensureVariants } from "../media-cards";
 import { deleteObject, signedGet } from "../media";
 import { toImage } from "../serializers";
 import { purgeExpiredRecipes, TRASH_RETENTION_DAYS } from "../trash";
@@ -307,6 +308,70 @@ recipes.post("/:id/images", async (c) => {
     { image: toImage({ ...inserted, url: await signedGet(inserted.key) }) },
     201,
   );
+});
+
+const ImageReplaceInput = z.object({
+  key: z.string().min(1).max(500),
+  width: z.number().int().positive().nullable().optional(),
+  height: z.number().int().positive().nullable().optional(),
+});
+
+/**
+ * Replace the file of one stored photo after a new crop. The row keeps its id,
+ * kind and position. The old source and its card and screen copies go away
+ * after the row points at the new key.
+ */
+recipes.put("/:id/images/:imageId", async (c) => {
+  const user = c.get("user");
+  const { row, access } = await requireVisible(user.id, idParam(c));
+  if (!access.edit) throw forbidden();
+  const imageId = idParam(c, "imageId");
+  const input = await body(c, ImageReplaceInput);
+  const sql = db();
+  const rows = await sql<{ key: string; cardKey: string | null; displayKey: string | null }[]>`
+    select r2_key as key, card_key as "cardKey", display_key as "displayKey"
+    from images where id = ${imageId} and recipe_id = ${row.id}
+  `;
+  const previous = rows[0];
+  if (!previous) throw notFound();
+
+  const photo = await normalizeUploadedPhoto(input.key);
+  let cardKey: string | null = null;
+  let displayKey: string | null = null;
+  try {
+    const made = await ensureVariants(photo.key, {});
+    cardKey = made.cardKey ?? null;
+    displayKey = made.displayKey ?? null;
+  } catch {
+    // The full photo still serves. The background backfill builds the copies later.
+  }
+
+  const updated = await sql<
+    { id: string; key: string; width: number | null; height: number | null; kind: string; position: number }[]
+  >`
+    update images
+    set r2_key = ${photo.key}, card_key = ${cardKey}, display_key = ${displayKey},
+        width = ${photo.width ?? input.width ?? null}, height = ${photo.height ?? input.height ?? null}
+    where id = ${imageId} and recipe_id = ${row.id}
+    returning id, r2_key as key, width, height, kind, position
+  `;
+  const image = updated[0];
+  if (!image) throw notFound();
+
+  const stale = new Set([previous.key, previous.cardKey, previous.displayKey]);
+  for (const key of stale) {
+    if (key && key !== photo.key && key !== cardKey && key !== displayKey) {
+      await deleteObject(key).catch(() => {});
+    }
+  }
+
+  return ok(c, {
+    image: toImage({
+      ...image,
+      url: await signedGet(image.key),
+      ...(cardKey ? { thumbUrl: await signedGet(cardKey) } : {}),
+    }),
+  });
 });
 
 /** Reorder every image and choose the title picture in one call. */

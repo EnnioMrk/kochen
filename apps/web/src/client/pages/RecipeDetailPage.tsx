@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { RecipeDetail, RecipeDiff, RecipeSourceText } from "@rezeptor/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -36,6 +36,7 @@ import {
 } from "../components/ui";
 import { CommentsSection } from "../components/recipes/CommentsSection";
 import { CoverUpload } from "../components/recipes/CoverUpload";
+import { CropPhotoButton } from "../components/recipes/CropPhotoButton";
 import { DiffView } from "../components/recipes/DiffView";
 import { ExportControls } from "../components/recipes/ExportControls";
 import { IngredientRows, ServingsStepper } from "../components/recipes/IngredientList";
@@ -85,31 +86,43 @@ function SourceText({
 }
 
 /** One gallery tile. A broken file keeps a quiet placeholder instead of a dead link. */
-function GalleryTile({ url, thumb, index }: { url: string; thumb?: string; index: number }) {
+function GalleryTile({
+  url,
+  thumb,
+  index,
+  action,
+}: {
+  url: string;
+  thumb?: string;
+  index: number;
+  action?: ReactNode;
+}) {
   const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <span className="flex aspect-square w-full items-center justify-center rounded-xl border border-line bg-paper-2 text-ink-soft/70">
-        <Camera className="size-6" strokeWidth={1.4} aria-hidden />
-        <span className="sr-only">Bild {index + 1} ist nicht verfügbar.</span>
-      </span>
-    );
-  }
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="block overflow-hidden rounded-xl border border-line transition hover:border-ink/25"
-    >
-      <img
-        src={thumb ?? url}
-        alt={`Bild ${index + 1}`}
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className="aspect-square w-full object-cover"
-      />
-    </a>
+    <div className="relative">
+      {failed ? (
+        <span className="flex aspect-square w-full items-center justify-center rounded-xl border border-line bg-paper-2 text-ink-soft/70">
+          <Camera className="size-6" strokeWidth={1.4} aria-hidden />
+          <span className="sr-only">Bild {index + 1} ist nicht verfügbar.</span>
+        </span>
+      ) : (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="block overflow-hidden rounded-xl border border-line transition hover:border-ink/25"
+        >
+          <img
+            src={thumb ?? url}
+            alt={`Bild ${index + 1}`}
+            loading="lazy"
+            onError={() => setFailed(true)}
+            className="aspect-square w-full object-cover"
+          />
+        </a>
+      )}
+      {action && <div className="absolute top-2 right-2 z-10">{action}</div>}
+    </div>
   );
 }
 
@@ -365,8 +378,8 @@ export function RecipeDetailPage() {
           cookStatus.lastCookedAt ? ` · zuletzt ${relativeTime(cookStatus.lastCookedAt)}` : ""
         }`
       : "noch ungetestet";
-  const coverImageId =
-    recipe.images.find((image) => image.kind === "cover")?.id ?? recipe.images[0]?.id;
+  const coverImage = recipe.images.find((image) => image.kind === "cover") ?? recipe.images[0];
+  const coverImageId = coverImage?.id;
   const gallery = coverImageId
     ? recipe.images.filter((image) => image.id !== coverImageId)
     : recipe.images.filter((image) => image.url !== recipe.coverUrl);
@@ -417,6 +430,17 @@ export function RecipeDetailPage() {
                 {recipe.canEdit && (
                   <CoverUpload recipeId={id} label="Foto hinzufügen" />
                 )}
+              </div>
+            )}
+            {recipe.canEdit && coverImage?.id && (
+              <div className="absolute top-3 right-3 z-10">
+                <CropPhotoButton
+                  recipeId={id}
+                  imageId={coverImage.id}
+                  imageUrl={coverImage.url}
+                  label="Foto zuschneiden"
+                  className="bg-surface/95 shadow-sm backdrop-blur-sm"
+                />
               </div>
             )}
           </div>
@@ -834,6 +858,17 @@ export function RecipeDetailPage() {
                     url={image.url}
                     thumb={image.thumbUrl}
                     index={index}
+                    action={
+                      recipe.canEdit && image.id ? (
+                        <CropPhotoButton
+                          recipeId={id}
+                          imageId={image.id}
+                          imageUrl={image.url}
+                          iconOnly
+                          ariaLabel={`Bild ${index + 1} zuschneiden`}
+                        />
+                      ) : undefined
+                    }
                   />
                 ))}
               </div>
