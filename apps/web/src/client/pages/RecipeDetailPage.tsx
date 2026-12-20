@@ -421,20 +421,7 @@ export function RecipeDetailPage() {
           </div>
 
           <div className="min-w-0 p-4 sm:p-7">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone="sage">{VISIBILITY_LABEL[recipe.visibility]}</Badge>
-              <Badge>{SOURCE_LABEL[recipe.sourceType]}</Badge>
-              {recipe.archivedAt && <Badge tone="gold">Archiviert</Badge>}
-              {recipe.cookedByMe && (
-                <Badge tone="sage">
-                  <UtensilsCrossed className="size-3" />
-                  Gekocht
-                </Badge>
-              )}
-              {recipe.parentId && <Badge tone="brand">Variante</Badge>}
-            </div>
-
-            <h1 className="mt-3 text-3xl leading-tight break-words sm:text-4xl">{recipe.title}</h1>
+            <h1 className="text-3xl leading-tight break-words sm:text-4xl">{recipe.title}</h1>
 
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
               <Avatar name={recipe.owner.name} url={recipe.owner.avatarUrl} size={24} />
