@@ -585,14 +585,8 @@ export function RecipeDetailPage() {
               Bearbeiten
             </Button>
           )}
-          {recipe.canShare && recipe.visibility !== "private" && (
-            <Button variant="secondary" onClick={() => setShareOpen(true)}>
-              <Share2 className="size-4" />
-              Teilen
-            </Button>
-          )}
         </div>
-        <div className="flex w-full items-center justify-between gap-2 border-t border-line pt-2 max-sm:gap-1 max-sm:[&>button]:px-2">
+        <div className="flex w-full items-center justify-between gap-2 border-t border-line pt-2 max-sm:gap-1 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs">
           {cookStatus?.state === "cooked" ? (
             <Button
               variant="secondary"
@@ -624,6 +618,16 @@ export function RecipeDetailPage() {
             Drucken
           </Button>
           <ExportControls recipeId={id} title={recipe.title} />
+          {recipe.canShare && recipe.visibility !== "private" && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 className="size-4" />
+              Teilen
+            </Button>
+          )}
         </div>
       </div>
 
