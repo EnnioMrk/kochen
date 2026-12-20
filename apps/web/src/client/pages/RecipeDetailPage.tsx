@@ -549,7 +549,7 @@ export function RecipeDetailPage() {
             </Button>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+        <div className="flex items-center justify-between gap-2 border-t border-line pt-2 max-sm:gap-1 max-sm:[&>button]:px-2">
           {cookStatus?.state === "cooked" ? (
             <Button
               variant="secondary"
