@@ -166,7 +166,7 @@ export function ThemePicker() {
 
   return (
     <section aria-labelledby="theme-heading" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h2 id="theme-heading" className="flex items-center gap-2 text-lg">
             <Palette className="size-5 text-sage" />
