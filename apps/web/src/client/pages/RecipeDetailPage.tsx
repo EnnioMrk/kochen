@@ -26,6 +26,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ImageLightbox,
   MediaImage,
   Modal,
   Skeleton,
@@ -138,6 +139,7 @@ export function RecipeDetailPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [showAllTags, setShowAllTags] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
 
   /* The private link token lives in the URL once, then only in sessionStorage.
      api() reads `rezeptor.link:<id>` and sends it as x-link-token. */
@@ -400,16 +402,23 @@ export function RecipeDetailPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
           <div className="relative aspect-[16/10] overflow-hidden bg-paper-2 sm:aspect-[16/9] md:aspect-auto md:min-h-80">
             {recipe.coverUrl ? (
-              <MediaImage
-                src={recipe.coverUrl}
-                alt={`Titelbild von ${recipe.title}`}
-                className="absolute inset-0 size-full object-cover"
-                fallback={
-                  <div className="paper-grain flex size-full min-h-48 items-center justify-center bg-paper-2">
-                    <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
-                  </div>
-                }
-              />
+              <button
+                type="button"
+                className="absolute inset-0 size-full cursor-zoom-in"
+                aria-label={`Titelbild von ${recipe.title} in voller Größe öffnen`}
+                onClick={() => setCoverOpen(true)}
+              >
+                <MediaImage
+                  src={recipe.coverUrl}
+                  alt={`Titelbild von ${recipe.title}`}
+                  className="absolute inset-0 size-full object-cover"
+                  fallback={
+                    <div className="paper-grain flex size-full min-h-48 items-center justify-center bg-paper-2">
+                      <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
+                    </div>
+                  }
+                />
+              </button>
             ) : (
               <div className="paper-grain flex size-full min-h-48 flex-col items-center justify-center gap-3 bg-[linear-gradient(135deg,var(--color-paper-2),var(--color-sage-soft))]">
                 <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
@@ -864,6 +873,13 @@ export function RecipeDetailPage() {
           )}
         </aside>
       </div>
+
+      <ImageLightbox
+        open={coverOpen}
+        src={recipe.coverFullUrl ?? recipe.coverUrl}
+        alt={`Titelbild von ${recipe.title}`}
+        onClose={() => setCoverOpen(false)}
+      />
 
       <Modal
         open={forkOpen}
