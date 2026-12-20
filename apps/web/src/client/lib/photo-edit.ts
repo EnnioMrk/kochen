@@ -14,6 +14,15 @@ export const MIN_CROP_PX = 16;
 /** The browser never sends more pixels than this to the editor. */
 export const MAX_EDIT_EDGE = 2560;
 
+/** Visible size of a crop corner dot in CSS pixels. */
+export const CROP_HANDLE_VISIBLE_SIZE = 16;
+
+/** Transparent touch and mouse target around each corner dot, in CSS pixels. */
+export const CROP_HANDLE_HIT_SIZE = 48;
+
+/** Radius of the corner hit area in CSS pixels. */
+export const CROP_CORNER_HIT_RADIUS = CROP_HANDLE_HIT_SIZE / 2;
+
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
 }
@@ -33,6 +42,30 @@ export function rectFromPoints(a: PhotoPoint, b: PhotoPoint): CropRect {
 /** The whole image as a crop rectangle. */
 export function fullCrop(width: number, height: number): CropRect {
   return { x: 0, y: 0, width: Math.max(0, width), height: Math.max(0, height) };
+}
+
+/** Corner points of a crop in image order: top-left, top-right, bottom-left, bottom-right. */
+export function cropCorners(rect: CropRect): PhotoPoint[] {
+  return [
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y },
+    { x: rect.x, y: rect.y + rect.height },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+  ];
+}
+
+/** The fixed corner opposite one drag handle. */
+export function oppositeCorner(rect: CropRect, index: number): PhotoPoint {
+  const corners = cropCorners(rect);
+  const opposite = corners[[3, 2, 1, 0][index] ?? 0] ?? corners[0]!;
+  return { x: opposite.x, y: opposite.y };
+}
+
+/** Index of the corner within reach of a point, or -1 for none. */
+export function cornerAt(point: PhotoPoint, rect: CropRect, reach: number): number {
+  return cropCorners(rect).findIndex(
+    (corner) => Math.hypot(corner.x - point.x, corner.y - point.y) <= reach,
+  );
 }
 
 /**

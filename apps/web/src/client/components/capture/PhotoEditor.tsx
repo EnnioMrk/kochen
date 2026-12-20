@@ -19,9 +19,15 @@ import { Button, Modal } from "../ui";
 import { contentTypeFor } from "./upload";
 import {
   clampCrop,
+  cornerAt,
+  CROP_CORNER_HIT_RADIUS,
+  CROP_HANDLE_HIT_SIZE,
+  CROP_HANDLE_VISIBLE_SIZE,
+  cropCorners,
   fitInside,
   fullCrop,
   MAX_EDIT_EDGE,
+  oppositeCorner,
   outputMime,
   outputName,
   rectFromPoints,
@@ -247,11 +253,21 @@ export function PhotoEditorDialog({
     context?.drawImage(rendered, 0, 0);
   }, [rendered]);
 
-  /* The stage height is fixed by CSS, so only its width needs watching. */
+  /* The stage reserves padding for the corner hit targets; the image fits inside it. */
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const measure = () => setBox({ width: stage.clientWidth, height: stage.clientHeight });
+    const measure = () => {
+      const style = getComputedStyle(stage);
+      const horizontal =
+        (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const vertical =
+        (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      setBox({
+        width: Math.max(0, stage.clientWidth - horizontal),
+        height: Math.max(0, stage.clientHeight - vertical),
+      });
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
@@ -287,22 +303,8 @@ export function PhotoEditorDialog({
 
     const bounds = canvasRef.current?.getBoundingClientRect();
     const displayScale = bounds && rendered.width > 0 ? bounds.width / rendered.width : 1;
-    const reach = 24 / displayScale;
-    const corners: PhotoPoint[] = [
-      { x: selection.x, y: selection.y },
-      { x: selection.x + selection.width, y: selection.y },
-      { x: selection.x, y: selection.y + selection.height },
-      { x: selection.x + selection.width, y: selection.y + selection.height },
-    ];
-    const anchors: PhotoPoint[] = [
-      { x: corners[3]!.x, y: corners[3]!.y },
-      { x: corners[2]!.x, y: corners[2]!.y },
-      { x: corners[1]!.x, y: corners[1]!.y },
-      { x: corners[0]!.x, y: corners[0]!.y },
-    ];
-    const handle = corners.findIndex(
-      (corner) => Math.hypot(corner.x - point.x, corner.y - point.y) <= reach,
-    );
+    const reach = CROP_CORNER_HIT_RADIUS / displayScale;
+    const handle = cornerAt(point, selection, reach);
     const frameIsFull =
       selection.x <= 0 &&
       selection.y <= 0 &&
@@ -310,7 +312,7 @@ export function PhotoEditorDialog({
       selection.height >= rendered.height;
 
     if (handle >= 0) {
-      dragRef.current = { mode: "resize", anchor: anchors[handle]!, previous: selection };
+      dragRef.current = { mode: "resize", anchor: oppositeCorner(selection, handle), previous: selection };
     } else if (
       !frameIsFull &&
       point.x >= selection.x &&
@@ -326,6 +328,18 @@ export function PhotoEditorDialog({
       setSelectionBoth({ x: point.x, y: point.y, width: 0, height: 0 });
     }
     event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+
+  const onCornerPointerDown = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
+    if (!rendered || !selection || saving) return;
+    event.stopPropagation();
+    dragRef.current = {
+      mode: "resize",
+      anchor: oppositeCorner(selection, index),
+      previous: selection,
+    };
+    stageRef.current?.setPointerCapture(event.pointerId);
     event.preventDefault();
   };
 
@@ -414,14 +428,7 @@ export function PhotoEditorDialog({
     }
   };
 
-  const corners: PhotoPoint[] = selection
-    ? [
-        { x: selection.x, y: selection.y },
-        { x: selection.x + selection.width, y: selection.y },
-        { x: selection.x, y: selection.y + selection.height },
-        { x: selection.x + selection.width, y: selection.y + selection.height },
-      ]
-    : [];
+  const corners = selection ? cropCorners(selection) : [];
 
   const footer = failed ? (
     <>
@@ -452,7 +459,7 @@ export function PhotoEditorDialog({
 
       <div
         ref={stageRef}
-        className="relative flex min-h-0 w-full flex-1 touch-none select-none items-center justify-center overflow-hidden rounded-xl bg-paper-2/70"
+        className="relative flex min-h-0 w-full flex-1 touch-none select-none items-center justify-center overflow-hidden rounded-xl bg-paper-2/70 p-7"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -477,30 +484,52 @@ export function PhotoEditorDialog({
               className="block size-full rounded-lg"
             />
             {selection && (
-              <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
-                <div
-                  className="absolute border-2 border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.45)]"
-                  style={{
-                    left: selection.x * scale,
-                    top: selection.y * scale,
-                    width: selection.width * scale,
-                    height: selection.height * scale,
-                  }}
-                >
-                  <span className="absolute left-1/3 top-0 h-full w-px bg-white/40" aria-hidden />
-                  <span className="absolute left-2/3 top-0 h-full w-px bg-white/40" aria-hidden />
-                  <span className="absolute left-0 top-1/3 h-px w-full bg-white/40" aria-hidden />
-                  <span className="absolute left-0 top-2/3 h-px w-full bg-white/40" aria-hidden />
+              <>
+                <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
+                  <div
+                    className="absolute border-2 border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.45)]"
+                    style={{
+                      left: selection.x * scale,
+                      top: selection.y * scale,
+                      width: selection.width * scale,
+                      height: selection.height * scale,
+                    }}
+                  >
+                    <span className="absolute left-1/3 top-0 h-full w-px bg-white/40" aria-hidden />
+                    <span className="absolute left-2/3 top-0 h-full w-px bg-white/40" aria-hidden />
+                    <span className="absolute left-0 top-1/3 h-px w-full bg-white/40" aria-hidden />
+                    <span className="absolute left-0 top-2/3 h-px w-full bg-white/40" aria-hidden />
+                  </div>
                 </div>
                 {corners.map((corner, index) => (
                   <span
-                    key={index}
+                    key={`dot-${index}`}
                     aria-hidden
-                    className="absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand shadow"
-                    style={{ left: corner.x * scale, top: corner.y * scale }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand shadow"
+                    style={{
+                      left: corner.x * scale,
+                      top: corner.y * scale,
+                      width: CROP_HANDLE_VISIBLE_SIZE,
+                      height: CROP_HANDLE_VISIBLE_SIZE,
+                    }}
                   />
                 ))}
-              </div>
+                {corners.map((corner, index) => (
+                  <div
+                    key={`hit-${index}`}
+                    aria-hidden
+                    className="absolute z-10 -translate-x-1/2 -translate-y-1/2 touch-none select-none"
+                    style={{
+                      left: corner.x * scale,
+                      top: corner.y * scale,
+                      width: CROP_HANDLE_HIT_SIZE,
+                      height: CROP_HANDLE_HIT_SIZE,
+                      cursor: index === 0 || index === 3 ? "nwse-resize" : "nesw-resize",
+                    }}
+                    onPointerDown={(event) => onCornerPointerDown(event, index)}
+                  />
+                ))}
+              </>
             )}
           </div>
         )}

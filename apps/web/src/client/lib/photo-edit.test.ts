@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   clampCrop,
+  cornerAt,
+  CROP_HANDLE_HIT_SIZE,
+  CROP_HANDLE_VISIBLE_SIZE,
+  cropCorners,
   fitInside,
   fullCrop,
+  oppositeCorner,
   outputMime,
   outputName,
   rectFromPoints,
@@ -73,6 +78,37 @@ describe("fitInside", () => {
 
   it("returns zero for an empty box", () => {
     expect(fitInside(1920, 1080, 0, 360)).toEqual({ width: 0, height: 0 });
+  });
+});
+
+describe("crop corners", () => {
+  const rect = { x: 10, y: 20, width: 100, height: 60 };
+
+  it("lists corners clockwise from top-left", () => {
+    expect(cropCorners(rect)).toEqual([
+      { x: 10, y: 20 },
+      { x: 110, y: 20 },
+      { x: 10, y: 80 },
+      { x: 110, y: 80 },
+    ]);
+  });
+
+  it("uses the opposite corner as the resize anchor", () => {
+    expect(oppositeCorner(rect, 0)).toEqual({ x: 110, y: 80 });
+    expect(oppositeCorner(rect, 1)).toEqual({ x: 10, y: 80 });
+    expect(oppositeCorner(rect, 2)).toEqual({ x: 110, y: 20 });
+    expect(oppositeCorner(rect, 3)).toEqual({ x: 10, y: 20 });
+  });
+
+  it("finds a corner within reach and ignores points outside it", () => {
+    expect(cornerAt({ x: 10, y: 20 }, rect, 24)).toBe(0);
+    expect(cornerAt({ x: 33, y: 20 }, rect, 24)).toBe(0);
+    expect(cornerAt({ x: 35, y: 20 }, rect, 24)).toBe(-1);
+    expect(cornerAt({ x: 110, y: 80 }, rect, 24)).toBe(3);
+  });
+
+  it("keeps the invisible hit target larger than the visible dot", () => {
+    expect(CROP_HANDLE_HIT_SIZE).toBeGreaterThan(CROP_HANDLE_VISIBLE_SIZE);
   });
 });
 

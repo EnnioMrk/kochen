@@ -367,7 +367,9 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   content scrolls while the crop is open. Every modal mounts on `document.body`
   through a portal, because a Card's `backdrop-filter` traps a fixed child in
   its own box. The stage keeps `touch-none`, so dragging the crop frame does
-  not move the page.
+  not move the page. Each crop corner keeps its 16 px dot, with a 48 px
+  transparent hit target centered on it; stage padding keeps the targets
+  unclipped at the image edges.
 - Worker steps: `queued → fetching → normalizing → understanding →
   needs_review → done | failed`. Each step writes state, so the UI can show
   progress.
