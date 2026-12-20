@@ -4,7 +4,8 @@ A private German recipe PWA for a family and their friends. Members capture
 recipes from photos, links, video or text, cook them with timers, keep
 variations, rate what they cooked, and build a shopping list.
 
-The app has no public page. Only approved `ennio.vip` accounts reach it.
+The app has no public page. Only approved `ennio.vip` accounts reach it. A
+recipe share link opens that one recipe read-only, with no account.
 
 ## What is inside
 
@@ -17,7 +18,7 @@ The app has no public page. Only approved `ennio.vip` accounts reach it.
 | Cooking | Step-by-step or full page. Screen wake lock. One timer per step, running after reload. On a phone a check-off moves to the next step. A step with a duration starts its timer at that duration; a step without one asks for minutes. Servings scale with practical rounding (`4 ½` eggs, never `1 ⅓`). |
 | Cook state | Per person: untested, count, last cooked. A rating needs a cook event. Half stars. One rating per person and recipe. A member can take the mark back; the own rating goes with it. |
 | Variations | Fork keeps `lineage_key` per line. Unlimited chain. Side-by-side diff. Predecessor drift banner. |
-| Social | QR friend invite with two-sided confirmation. Profiles, friend list visibility, comments with one reply level, private links (login required, read and comment only). |
+| Social | QR friend invite with two-sided confirmation. Profiles, friend list visibility, comments with one reply level, recipe share links (token URL, opens read-only without login, revocable). |
 | Link previews | A shared recipe or invite link shows its title, description and cover in WhatsApp, Telegram and iMessage. The bare site link shows a 1200x630 brand card. |
 | Search | One natural-language field. The model emits a strict filter DSL. Code compiles it to parameterized SQL. No keyword fallback. |
 | Shopping | Several recipes and servings. The member's own latest variation supplies the amounts. Equal units merge; teaspoon and tablespoon stay apart. |
@@ -194,7 +195,8 @@ Dokploy (Ennio, `84.247.128.111`):
 
 - One `accessFor` policy decides visibility. Routes never filter on their own.
 - A private recipe never opens for a non-owner, not by link, search or count.
-- Private links store only a SHA-256 hash, never expire, and are revocable.
+- Share links store only a SHA-256 hash, never expire, are revocable, and
+  return only their own read-only recipe to a visitor without a session.
 - Comments and imported text render as plain text. No HTML.
 - Link import has an SSRF guard: scheme allowlist, DNS check against private
   ranges, redirect and size caps.

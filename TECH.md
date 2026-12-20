@@ -850,10 +850,13 @@ call for a chip edit.
   No duplicate requests.
 - Friend list can be hidden: `users.friend_list_visible`. The API omits the
   list, but the friend relation still grants recipe access.
-- Private link: 32 random bytes in the URL, hash in the database, no expiry,
-  revocable. Scope is one recipe. Login is required. The recipient gets read
-  and comment, never write. `Cache-Control: private, no-store` on every
-  response that depends on the token.
+- Share link: 32 random bytes in the URL, hash in the database, no expiry,
+  revocable. Scope is one recipe. `/r/:id?link=<token>` opens a read-only page
+  without a member session; `GET /api/recipes/:id` with `x-link-token` (or
+  `?link=`) answers only that active shared recipe, never write, comments,
+  source text or another recipe. A signed-in member with the same token still
+  gets the normal detail and may comment. `Cache-Control: private, no-store`
+  on every response that depends on the token.
 - Comments: plain text, no HTML, line breaks kept. One reply level in V1
   (`parent_id`). Delete is a tombstone, so replies stay readable.
 - Deleted account: `users.deleted_at`; the API renders `deleted account` and
@@ -864,8 +867,9 @@ call for a chip edit.
   `robots.txt` with `Disallow: /`, no sitemap. The auth guard is the real
   protection; the headers are the second layer.
 
-**Risk:** a private link is a bearer capability. Treat it like a password:
-hash at rest, no logging of the token, rate limit lookups.
+**Risk:** a share link is a bearer capability. Treat it like a password:
+hash at rest, no logging of the token, rate limit lookups. Revoke it when a
+recipient should lose access.
 
 ### Link previews
 
@@ -1028,7 +1032,7 @@ restore cost).
 | --- | --- |
 | Stolen or forged token | Ed25519 verify, `aud` check, 5-min life, HTTPS only |
 | IDOR on recipes, links, comments | One `canView` policy, tests per route, no client-side filtering |
-| Private link leak | 32-byte token, hash at rest, no logs, revocable, login required |
+| Share link leak | 32-byte token, hash at rest, no logs, revocable, read-only one recipe without a session |
 | Preview leak | A recipe card is built only for a live link token; every other crawler gets the site card |
 | SSRF on link import | Scheme allowlist, private-IP DNS check, redirect and size caps |
 | Malicious upload | Magic-byte check, size cap, `sharp` pixel limit, worker sandbox, no execution |

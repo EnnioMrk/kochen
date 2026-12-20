@@ -958,6 +958,7 @@ export function RecipeDetailPage() {
 
       <ShareModal
         recipeId={id}
+        title={recipe.title}
         visibility={recipe.visibility}
         open={shareOpen}
         onClose={() => setShareOpen(false)}

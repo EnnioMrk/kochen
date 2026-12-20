@@ -50,6 +50,8 @@ type ApiOptions = Omit<RequestInit, "body"> & {
   linkToken?: string | null;
   raw?: boolean;
   retry?: boolean;
+  /** A public share link has no member session. Send no bearer token. */
+  anonymous?: boolean;
 };
 
 function linkTokenFor(path: string): string | null {
@@ -59,9 +61,11 @@ function linkTokenFor(path: string): string | null {
 }
 
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
-  const token = await authToken();
   const headers = new Headers(options.headers);
-  headers.set("authorization", `Bearer ${token}`);
+  if (!options.anonymous) {
+    const token = await authToken();
+    headers.set("authorization", `Bearer ${token}`);
+  }
   if (options.body !== undefined && !(options.body instanceof FormData)) {
     headers.set("content-type", "application/json");
   }
@@ -86,7 +90,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
     throw new ApiError("network", CONNECTION, 0);
   }
 
-  if (response.status === 401 && !options.retry) {
+  if (response.status === 401 && !options.retry && !options.anonymous) {
     clearToken();
     return api<T>(path, { ...options, retry: true });
   }
@@ -94,7 +98,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   /* A grant can land while this tab holds a token that was minted before it.
      The old token answers `not_member`. Drop it and ask once for a new one,
      or the gate retries the same stale token without end. */
-  if (response.status === 403 && !options.retry) {
+  if (response.status === 403 && !options.retry && !options.anonymous) {
     const refused = (await response.clone().json().catch(() => null)) as
       | { ok?: boolean; code?: string }
       | null;
@@ -126,6 +130,7 @@ export const qk = {
   me: ["me"] as const,
   recipes: (scope: string) => ["recipes", scope] as const,
   recipe: (id: string) => ["recipe", id] as const,
+  sharedRecipe: (id: string) => ["shared-recipe", id] as const,
   recipeSource: (id: string) => ["recipe-source", id] as const,
   recipePicker: ["recipe-picker"] as const,
   comments: (id: string) => ["comments", id] as const,

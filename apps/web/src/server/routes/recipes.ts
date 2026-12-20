@@ -3,7 +3,7 @@ import { z } from "zod";
 import { RecipeInput, ForkInput, CommentInput, Visibility, type Stars } from "@rezeptor/contracts";
 import { assertRating, canRate, diffLines, INGREDIENT_DIFF_FIELDS, STEP_DIFF_FIELDS, scaleAmount } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
-import { requireUser } from "../auth";
+import { requireUser, type LocalUser } from "../auth";
 import { env } from "../env";
 import { ApiError, conflict, forbidden, invalid, notFound, ok } from "../errors";
 import { randomToken, sha256hex } from "../crypto";
@@ -16,6 +16,7 @@ import {
   mapFlat,
   requireRecipeRow,
   requireVisible,
+  sharedDetail,
   toSummaries,
   type FlatRecipe,
 } from "../repo";
@@ -32,7 +33,23 @@ import { body, idParam, linkToken, query } from "../validate";
 import { bumpSearchCache } from "../search-cache";
 
 export const recipes = new Hono<AppEnv>();
-recipes.use("*", requireUser);
+
+/* A share link can be opened after the link session is gone. That one read
+   skips the member guard and lets GET /:id resolve the token itself. Every
+   other route, and every request without a link token, still needs a member. */
+recipes.use("*", async (c, next) => {
+  const hasShareToken = Boolean(c.req.header("x-link-token") || c.req.query("link"));
+  const isSharedRead =
+    c.req.method === "GET" &&
+    !c.req.header("authorization") &&
+    hasShareToken &&
+    /^\/api\/recipes\/[0-9a-f-]{36}\/?$/i.test(c.req.path);
+  if (isSharedRead) {
+    await next();
+    return;
+  }
+  return requireUser(c, next);
+});
 
 const ListQuery = z.object({
   scope: z.enum(["mine", "friends", "all", "variations"]).default("mine"),
@@ -171,8 +188,12 @@ recipes.get("/picker", async (c) => {
 });
 
 recipes.get("/:id", async (c) => {
-  const user = c.get("user");
-  const { row, access } = await requireVisible(user.id, idParam(c), linkToken(c));
+  const user = c.get("user") as LocalUser | undefined;
+  const id = idParam(c);
+  if (!user) {
+    return ok(c, await sharedDetail(id, linkToken(c) || c.req.query("link") || null));
+  }
+  const { row, access } = await requireVisible(user.id, id, linkToken(c));
   return ok(c, await detailFor(row, access, user.id));
 });
 

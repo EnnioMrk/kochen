@@ -10,6 +10,9 @@ import { RecipeListPage } from "./pages/RecipeListPage";
 const RecipeDetailPage = lazy(() =>
   import("./pages/RecipeDetailPage").then((m) => ({ default: m.RecipeDetailPage })),
 );
+const SharedRecipePage = lazy(() =>
+  import("./pages/SharedRecipePage").then((m) => ({ default: m.SharedRecipePage })),
+);
 const RecipeEditorPage = lazy(() =>
   import("./pages/RecipeEditorPage").then((m) => ({ default: m.RecipeEditorPage })),
 );
@@ -123,7 +126,6 @@ export function App() {
                   <Route index element={<RecipeListPage scope="mine" />} />
                   <Route path="entdecken" element={<RecipeListPage scope="all" />} />
                   <Route path="rezept/:id" element={<RecipeDetailPage />} />
-                  <Route path="r/:id" element={<RecipeDetailPage />} />
                   <Route path="rezept/:id/bearbeiten" element={<RecipeEditorPage />} />
                   <Route path="neu" element={<RecipeEditorPage />} />
                   <Route path="erfassen" element={<CapturePage />} />
@@ -146,6 +148,10 @@ export function App() {
                 </Route>
                 <Route path="/rezept/:id/kochen" element={<CookingPage />} />
                 <Route path="/rezept/:id/drucken" element={<PrintPage />} />
+                {/* A shared recipe opens without an account. The page holds no
+                    app shell, so a visitor without a session never sees the
+                    member gate or private navigation. */}
+                <Route path="/r/:id" element={<SharedRecipePage />} />
                 {/* Outside AppShell on purpose: the install page needs no account,
                     so a visitor without one can add the app first and sign in later. */}
                 <Route path="/installieren" element={<InstallPage />} />

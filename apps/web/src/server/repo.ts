@@ -174,6 +174,57 @@ export async function requireVisible(
   return { row, access };
 }
 
+/** Nobody is signed in on a shared link. No user id matches this viewer. */
+const ANONYMOUS_VIEWER = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * True while one active private link for this recipe carries this token.
+ * The token is compared by its hash; a revoked or foreign token fails.
+ */
+export async function linkOpensRecipe(
+  recipeId: string,
+  token: string | null | undefined,
+): Promise<boolean> {
+  if (!token || token.length < 10) return false;
+  const hash = await sha256hex(token);
+  const sql = db();
+  const rows = await sql<{ ok: boolean }[]>`
+    select true as ok from private_links
+    where token_hash = ${hash} and recipe_id = ${recipeId} and revoked_at is null
+  `;
+  return rows.length > 0;
+}
+
+/**
+ * Read one recipe through its share link without a member session.
+ * Only the shared recipe is returned, and only while the link is active.
+ * Nothing can be edited, commented, cooked, rated, forked or shared.
+ */
+export async function sharedDetail(
+  recipeId: string,
+  token: string | null | undefined,
+): Promise<RecipeDetail> {
+  const row = await getRecipeRow(recipeId);
+  if (!row || row.deletedAt || row.visibility === "private") throw notFound();
+  if (!(await linkOpensRecipe(row.id, token))) throw notFound();
+  const detail = await detailFor(
+    row,
+    { view: true, comment: false, edit: false, share: false },
+    ANONYMOUS_VIEWER,
+  );
+  const { myCookStatus: _myCookStatus, ...rest } = detail;
+  return {
+    ...rest,
+    canEdit: false,
+    canComment: false,
+    canCook: false,
+    canRate: false,
+    canFork: false,
+    canShare: false,
+    variedByFriends: [],
+  };
+}
+
 type Extras = {
   tags: Map<string, string[]>;
   tagWeights: Map<string, Record<string, number>>;

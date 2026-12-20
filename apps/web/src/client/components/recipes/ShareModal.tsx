@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Visibility } from "@rezeptor/contracts";
-import { Copy, Link2, QrCode, Trash2 } from "lucide-react";
+import { Copy, Link2, QrCode, Share2, Trash2 } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { cssVar } from "../../lib/theme";
@@ -17,11 +17,13 @@ type ShareLink = {
 
 export function ShareModal({
   recipeId,
+  title,
   visibility,
   open,
   onClose,
 }: {
   recipeId: string;
+  title?: string;
   visibility: Visibility;
   open: boolean;
   onClose: () => void;
@@ -29,6 +31,11 @@ export function ShareModal({
   const toast = useToast();
   const [link, setLink] = useState<ShareLink | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const [canNativeShare, setCanNativeShare] = useState(false);
+
+  useEffect(() => {
+    setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
+  }, []);
 
   const create = useMutation({
     mutationFn: async () => {
@@ -88,6 +95,21 @@ export function ShareModal({
     }
   };
 
+  const nativeShare = async () => {
+    if (!link) return;
+    try {
+      await navigator.share({
+        title: title ?? "Rezept",
+        text: title ? `${title} auf Rezeptor` : "Ein Rezept auf Rezeptor",
+        url: link.url,
+      });
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name !== "AbortError") {
+        toast.push("Teilen ging nicht. Kopiere den Link stattdessen.", "error");
+      }
+    }
+  };
+
   const isPrivate = visibility === "private";
 
   return (
@@ -103,8 +125,8 @@ export function ShareModal({
     >
       <div className="space-y-4">
         <p className="text-sm leading-relaxed text-ink-soft">
-          Wer den Link hat und angemeldet ist, kann das Rezept lesen und
-          kommentieren. Bearbeiten kann es niemand.
+          Wer den Link öffnet, kann das Rezept lesen – auch ohne Konto und ohne
+          Anmeldung. Bearbeiten kann es niemand.
         </p>
 
         {isPrivate && (
@@ -147,14 +169,26 @@ export function ShareModal({
                 onFocus={(event) => event.currentTarget.select()}
                 className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink"
               />
-              <Button
-                variant="secondary"
-                className="shrink-0"
-                onClick={() => void copy(link.url)}
-              >
-                <Copy className="size-4" />
-                Kopieren
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1 sm:flex-none"
+                  onClick={() => void copy(link.url)}
+                >
+                  <Copy className="size-4" />
+                  Kopieren
+                </Button>
+                {canNativeShare && (
+                  <Button
+                    variant="secondary"
+                    className="flex-1 sm:flex-none"
+                    onClick={() => void nativeShare()}
+                  >
+                    <Share2 className="size-4" />
+                    Teilen
+                  </Button>
+                )}
+              </div>
             </div>
             <Button
               variant="ghost"
