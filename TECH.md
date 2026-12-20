@@ -352,13 +352,16 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   the browser cannot decode untouched. An edit is written as JPEG, PNG or WebP
   to match the input; a JPEG source is re-encoded once.
 - A stored recipe photo can be cropped again from the editor and the recipe
-  view. The browser loads the full signed image into the same editor, uploads
-  the result through the normal presign path, and `PUT
-  /api/recipes/:id/images/:imageId` swaps the row to the new key in place. The
-  row keeps its id, kind and position. The route writes the new card and
-  display copies, then removes the old source and both old copies. A failed
-  variant write still keeps the new full photo; the backfill builds the copies
-  later.
+  view. The browser reads the full photo from `GET
+  /api/recipes/:id/images/:imageId/source` on the app origin, so the editor
+  never depends on R2 CORS. It uploads the result through the normal presign
+  path, and `PUT /api/recipes/:id/images/:imageId` swaps the row to the new key
+  in place. The row keeps its id, kind and position. The route writes the new
+  card and display copies, then removes the old source and both old copies. A
+  failed variant write still keeps the new full photo; the backfill builds the
+  copies later. The service worker stores R2 image loads from `img` tags only;
+  a CORS fetch passes through to the network, because an opaque cache entry
+  would fail the fetch.
 - Worker steps: `queued → fetching → normalizing → understanding →
   needs_review → done | failed`. Each step writes state, so the UI can show
   progress.

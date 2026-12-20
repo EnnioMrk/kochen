@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { env } from "../env";
 import { requireUser } from "../auth";
 import { invalid, limitExceeded, notFound, ok } from "../errors";
-import { localPut, safeKey, verifyMediaSignature } from "../media-local";
+import { localPut, mediaContentType, safeKey, verifyMediaSignature } from "../media-local";
 import { readFile } from "node:fs/promises";
 import { localPath } from "../media-local";
 import type { AppEnv } from "../types";
@@ -41,19 +41,8 @@ mediaRoutes.get("/media/file/:key{.+}", async (c) => {
   if (!(await verifyMediaSignature(clean, c.req.query("e"), c.req.query("s")))) throw notFound();
   try {
     const bytes = await readFile(localPath(clean));
-    return c.body(bytes, 200, { "content-type": contentType(clean), "cache-control": "private, max-age=3600" });
+    return c.body(bytes, 200, { "content-type": mediaContentType(clean), "cache-control": "private, max-age=3600" });
   } catch {
     throw notFound();
   }
 });
-
-function contentType(key: string): string {
-  const extension = key.split(".").pop()?.toLowerCase();
-  const types: Record<string, string> = {
-    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
-    heic: "image/heic", heif: "image/heic", gif: "image/gif",
-    pdf: "application/pdf", mp4: "video/mp4", webm: "video/webm",
-    m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav",
-  };
-  return types[extension ?? ""] ?? "application/octet-stream";
-}

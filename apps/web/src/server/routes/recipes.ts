@@ -34,7 +34,8 @@ import { attachTags } from "../tags-lib";
 import { createRecipe, bakingText, writeLines } from "../recipe-write";
 import { normalizeUploadedPhoto } from "../photo-normalize";
 import { ensureVariants } from "../media-cards";
-import { deleteObject, signedGet } from "../media";
+import { deleteObject, getObject, signedGet } from "../media";
+import { mediaContentType } from "../media-local";
 import { toImage } from "../serializers";
 import { purgeExpiredRecipes, TRASH_RETENTION_DAYS } from "../trash";
 import type { AppEnv } from "../types";
@@ -338,6 +339,32 @@ recipes.post("/:id/images", async (c) => {
     { image: toImage({ ...inserted, url: await signedGet(inserted.key) }) },
     201,
   );
+});
+
+/**
+ * The full stored photo for the crop editor. Same-origin, so the browser
+ * does not need CORS access to the object store for this read.
+ */
+recipes.get("/:id/images/:imageId/source", async (c) => {
+  const user = c.get("user");
+  const { row } = await requireVisible(user.id, idParam(c));
+  const imageId = idParam(c, "imageId");
+  const sql = db();
+  const rows = await sql<{ key: string }[]>`
+    select r2_key as key from images where id = ${imageId} and recipe_id = ${row.id}
+  `;
+  const image = rows[0];
+  if (!image) throw notFound();
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = Uint8Array.from(await getObject(image.key));
+  } catch {
+    throw notFound();
+  }
+  return c.body(bytes, 200, {
+    "content-type": mediaContentType(image.key),
+    "cache-control": "private, no-store",
+  });
 });
 
 const ImageReplaceInput = z.object({

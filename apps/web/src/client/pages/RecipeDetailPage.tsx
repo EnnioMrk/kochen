@@ -437,7 +437,6 @@ export function RecipeDetailPage() {
                 <CropPhotoButton
                   recipeId={id}
                   imageId={coverImage.id}
-                  imageUrl={coverImage.url}
                   label="Foto zuschneiden"
                   className="bg-surface/95 shadow-sm backdrop-blur-sm"
                 />
@@ -863,7 +862,6 @@ export function RecipeDetailPage() {
                         <CropPhotoButton
                           recipeId={id}
                           imageId={image.id}
-                          imageUrl={image.url}
                           iconOnly
                           ariaLabel={`Bild ${index + 1} zuschneiden`}
                         />

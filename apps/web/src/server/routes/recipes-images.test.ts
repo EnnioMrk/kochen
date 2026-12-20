@@ -32,6 +32,8 @@ const state = vi.hoisted(() => ({
   normalizeCalls: 0,
   variantInputs: [] as unknown[],
   deleted: [] as string[],
+  bytes: new Uint8Array([1, 2, 3]),
+  getCalls: [] as string[],
 }));
 
 vi.mock("@rezeptor/db", () => {
@@ -102,6 +104,10 @@ vi.mock("../media", () => ({
   deleteObject: async (key: string) => {
     state.deleted.push(key);
   },
+  getObject: async (key: string) => {
+    state.getCalls.push(key);
+    return state.bytes;
+  },
 }));
 
 const { recipes } = await import("./recipes");
@@ -134,6 +140,31 @@ beforeEach(() => {
   state.normalizeCalls = 0;
   state.variantInputs = [];
   state.deleted = [];
+  state.getCalls = [];
+});
+
+function source() {
+  return app.fetch(
+    new Request(`http://localhost/api/recipes/${recipeId}/images/${imageId}/source`),
+  );
+}
+
+describe("GET /api/recipes/:id/images/:imageId/source", () => {
+  it("returns the stored photo from the app with its content type", async () => {
+    const response = await source();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(state.bytes);
+    expect(state.getCalls).toEqual([state.image?.key]);
+  });
+
+  it("answers not found for a photo that is not on this recipe", async () => {
+    state.image = null;
+    const response = await source();
+    expect(response.status).toBe(404);
+    expect(state.getCalls).toEqual([]);
+  });
 });
 
 describe("PUT /api/recipes/:id/images/:imageId", () => {

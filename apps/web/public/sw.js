@@ -76,7 +76,12 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin !== self.location.origin) {
     // Photos sit in an R2 bucket and carry a signature that changes hourly.
-    if (url.hostname.endsWith(".r2.cloudflarestorage.com")) {
+    // An image element asks without CORS and may keep an opaque copy. A CORS
+    // fetch must reach the network: an opaque cache hit is a network error.
+    if (
+      url.hostname.endsWith(".r2.cloudflarestorage.com") &&
+      (request.destination === "image" || request.mode === "no-cors")
+    ) {
       event.respondWith(imageFromCache(request, url));
     }
     return;

@@ -18,6 +18,27 @@ export function localPath(key: string): string {
   return join(mediaDir(), safeKey(key));
 }
 
+/** The content type that belongs to a stored media key. */
+export function mediaContentType(key: string): string {
+  const extension = key.split(".").pop()?.toLowerCase();
+  const types: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    heic: "image/heic",
+    heif: "image/heic",
+    gif: "image/gif",
+    pdf: "application/pdf",
+    mp4: "video/mp4",
+    webm: "video/webm",
+    m4a: "audio/mp4",
+    mp3: "audio/mpeg",
+    wav: "audio/wav",
+  };
+  return types[extension ?? ""] ?? "application/octet-stream";
+}
+
 export async function localPut(key: string, bytes: Uint8Array): Promise<void> {
   const path = localPath(key);
   await mkdir(dirname(path), { recursive: true });

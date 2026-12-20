@@ -947,7 +947,6 @@ export function RecipeEditorPage() {
                         <CropPhotoButton
                           recipeId={id}
                           imageId={image.id}
-                          imageUrl={image.url}
                           label="Zuschneiden"
                           variant="ghost"
                           size="sm"

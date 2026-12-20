@@ -8,15 +8,24 @@ import { Button, useToast } from "../ui";
 import { uploadErrorMessage, uploadFiles } from "../capture/upload";
 import { PhotoEditorDialog } from "../capture/PhotoEditor";
 
-/** A stored signed URL becomes a File the photo editor can open. */
-async function photoFileFromUrl(url: string): Promise<File> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("fetch_failed");
+/** The stored photo comes from the app, so the editor never needs R2 CORS. */
+async function photoFileFromRecipe(recipeId: string, imageId: string): Promise<File> {
+  const response = await api<Response>(`/api/recipes/${recipeId}/images/${imageId}/source`, {
+    raw: true,
+  });
   const blob = await response.blob();
   const type =
-    blob.type.trim() || response.headers.get("content-type")?.split(";")[0]?.trim() || "image/webp";
+    (response.headers.get("content-type")?.split(";")[0]?.trim() || blob.type || "image/webp").toLowerCase();
   const extension =
-    type === "image/png" ? "png" : type === "image/webp" ? "webp" : type === "image/gif" ? "gif" : "jpg";
+    type === "image/png"
+      ? "png"
+      : type === "image/webp"
+        ? "webp"
+        : type === "image/gif"
+          ? "gif"
+          : type === "image/heic" || type === "image/heif"
+            ? "heic"
+            : "jpg";
   return new File([blob], `foto.${extension}`, { type, lastModified: Date.now() });
 }
 
@@ -35,7 +44,6 @@ function invalidateRecipeImages(queryClient: ReturnType<typeof useQueryClient>, 
 export function CropPhotoButton({
   recipeId,
   imageId,
-  imageUrl,
   onReplaced,
   label = "Zuschneiden",
   variant = "secondary",
@@ -46,7 +54,6 @@ export function CropPhotoButton({
 }: {
   recipeId: string;
   imageId: string;
-  imageUrl: string;
   onReplaced?: (image: RecipeImage) => void;
   label?: string;
   variant?: "primary" | "secondary" | "ghost";
@@ -64,7 +71,7 @@ export function CropPhotoButton({
     if (loading) return;
     setLoading(true);
     try {
-      setFile(await photoFileFromUrl(imageUrl));
+      setFile(await photoFileFromRecipe(recipeId, imageId));
     } catch {
       toast.push("Das Foto konnte nicht geladen werden. Versuche es erneut.", "error");
     } finally {

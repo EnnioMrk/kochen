@@ -215,6 +215,31 @@ describe("navigation", () => {
   });
 });
 
+describe("r2 images", () => {
+  const r2 = "https://bucket.eu.r2.cloudflarestorage.com/kochen/photo.webp?e=1&s=signed";
+
+  it("lets a CORS fetch reach the network", async () => {
+    harness.fetchMock.mockClear();
+    const response = await harness.dispatch("fetch", {
+      request: harness.request(r2, { mode: "cors" }),
+    });
+    expect(response).toBeUndefined();
+    expect(harness.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps an image element load in the photo cache", async () => {
+    harness.network.set(
+      "/kochen/photo.webp",
+      () => new Response("image-bytes", { status: 200, headers: { "content-type": "image/webp" } }),
+    );
+    const response = await harness.dispatch("fetch", {
+      request: harness.request(r2, { mode: "no-cors", destination: "image" }),
+    });
+    expect(await response?.text()).toBe("image-bytes");
+    expect(harness.store.has("rezeptor-images-v1")).toBe(true);
+  });
+});
+
 describe("api answers", () => {
   const request = (sub: string) =>
     harness.request("/api/recipes", { headers: { authorization: `Bearer ${token(sub)}` } });
