@@ -160,10 +160,7 @@ export function FriendsPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader
-        title="Freunde"
-        subtitle="Freundschaften entstehen über einen Einladungslink. Beide Seiten bestätigen."
-      />
+      <PageHeader title="Freunde" />
 
       <div className="space-y-4">
         {!friendListVisible && (

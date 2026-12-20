@@ -912,9 +912,6 @@ export function RecipeDetailPage() {
                 <Trash2 className="size-4" />
                 Löschen
               </Button>
-              <p className="text-xs leading-relaxed text-ink-soft">
-                Löschen blendet das Rezept aus. Varianten bleiben sichtbar.
-              </p>
             </Card>
           )}
         </aside>

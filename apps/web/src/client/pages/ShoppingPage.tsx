@@ -170,10 +170,7 @@ export function ShoppingPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader
-        title="Einkaufsliste"
-        subtitle="Wähle Rezepte und Portionen. Die Zutaten werden zu einer Liste zusammengefasst."
-      />
+      <PageHeader title="Einkaufsliste" />
 
       {list && (
         <div className="sticky top-[calc(4rem+var(--safe-top)+0.25rem)] z-10 mb-5">

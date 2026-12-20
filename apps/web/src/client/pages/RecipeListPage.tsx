@@ -138,11 +138,6 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
     <div className="space-y-4">
       <PageHeader
         title={scope === "mine" ? "Meine Rezepte" : "Entdecken"}
-        subtitle={
-          scope === "mine"
-            ? "Deine eigenen Rezepte und deine Varianten."
-            : "Rezepte, die Freunde und andere Mitglieder geteilt haben."
-        }
         actions={
           <>
             {/* A fixed width for Neu and the free rest for Suche: the two
