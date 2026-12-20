@@ -13,6 +13,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { ChevronDown, MoreHorizontal, Star, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { lockPageScroll } from "../lib/scroll-lock";
 
@@ -612,7 +613,7 @@ export function Modal({
   }, [open]);
 
   if (!open) return null;
-  return (
+  const dialog = (
     <div
       className={cn(
         "fixed inset-0 z-50 flex justify-center overscroll-none bg-ink/30 backdrop-blur-[2px]",
@@ -654,6 +655,10 @@ export function Modal({
       </div>
     </div>
   );
+
+  /* A Card uses backdrop-filter, which traps a fixed child in its box.
+     The dialog belongs to the viewport, so it mounts on body. */
+  return createPortal(dialog, document.body);
 }
 
 /**
