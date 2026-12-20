@@ -1,19 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Visibility } from "@rezeptor/contracts";
-import { Copy, Link2, QrCode, Share2, Trash2 } from "lucide-react";
+import { AlertCircle, Check, Copy, QrCode, RefreshCw, Share2, Trash2 } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { cssVar } from "../../lib/theme";
 import { errorText } from "../../lib/utils";
-import { Button, Modal, useToast } from "../ui";
+import { reusableShareLink, type ListedShareLink, type ShareLink } from "../../lib/share-links";
+import { Button, Modal, Spinner, useToast } from "../ui";
 
-/** The contracts package exports `PrivateLink` only as a schema, not as a type. */
-type ShareLink = {
-  id: string;
-  url: string;
-  createdAt: string;
-  revokedAt: string | null;
-};
+async function makeQr(url: string): Promise<string | null> {
+  try {
+    // The QR encoder is large and rare. Load it only when a link is shown.
+    const { toDataURL } = await import("qrcode");
+    return await toDataURL(url, {
+      margin: 1,
+      width: 240,
+      color: { dark: cssVar("--color-ink", "#211c16"), light: cssVar("--color-surface", "#fffdfa") },
+    });
+  } catch {
+    return null;
+  }
+}
 
 export function ShareModal({
   recipeId,
@@ -31,7 +38,9 @@ export function ShareModal({
   const toast = useToast();
   const [link, setLink] = useState<ShareLink | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const [revoked, setRevoked] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
+  const startedFor = useRef<string | null>(null);
 
   useEffect(() => {
     setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
@@ -39,28 +48,22 @@ export function ShareModal({
 
   const create = useMutation({
     mutationFn: async () => {
-      const created = await api<ShareLink>(`/api/recipes/${recipeId}/links`, {
-        method: "POST",
-      });
-      let image: string | null = null;
-      try {
-        // The QR encoder is large and rare. Load it only for a new link.
-        const { toDataURL } = await import("qrcode");
-        image = await toDataURL(created.url, {
-          margin: 1,
-          width: 240,
-          color: { dark: cssVar("--color-ink", "#211c16"), light: cssVar("--color-surface", "#fffdfa") },
-        });
-      } catch {
-        image = null;
-      }
-      return { created, image };
+      // Ask for the active link first. The POST below also reuses one on the
+      // server, so two tabs or a lost list answer cannot make duplicates.
+      const listed = await api<ListedShareLink[]>(`/api/recipes/${recipeId}/links`);
+      const existing = reusableShareLink(listed);
+      const created =
+        existing ??
+        (await api<ShareLink>(`/api/recipes/${recipeId}/links`, {
+          method: "POST",
+        }));
+      return { created, image: await makeQr(created.url) };
     },
     onSuccess: ({ created, image }) => {
       setLink(created);
       setQr(image);
+      setRevoked(false);
     },
-    onError: (error) => toast.push(errorText(error), "error"),
   });
 
   const revoke = useMutation({
@@ -71,20 +74,43 @@ export function ShareModal({
     onSuccess: () => {
       setLink(null);
       setQr(null);
-      create.reset();
+      setRevoked(true);
       toast.push("Link widerrufen.", "success");
     },
     onError: (error) => toast.push(errorText(error), "error"),
   });
 
+  const isPrivate = visibility === "private";
+
+  /* Opening the dialog creates the link on its own. The ref keeps React's
+     development double effect from asking twice for the same open. */
   useEffect(() => {
     if (!open) {
+      startedFor.current = null;
       setLink(null);
       setQr(null);
+      setRevoked(false);
       create.reset();
+      return;
     }
+    if (isPrivate) return;
+    if (startedFor.current === recipeId) return;
+    startedFor.current = recipeId;
+    setLink(null);
+    setQr(null);
+    setRevoked(false);
+    create.reset();
+    create.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, isPrivate, recipeId]);
+
+  const retry = () => {
+    setLink(null);
+    setQr(null);
+    setRevoked(false);
+    create.reset();
+    create.mutate();
+  };
 
   const copy = async (text: string) => {
     try {
@@ -110,8 +136,6 @@ export function ShareModal({
     }
   };
 
-  const isPrivate = visibility === "private";
-
   return (
     <Modal
       open={open}
@@ -136,18 +160,46 @@ export function ShareModal({
           </p>
         )}
 
-        {!link && !isPrivate && (
-          <Button
-            className="w-full"
-            loading={create.isPending}
-            onClick={() => create.mutate()}
-          >
-            <Link2 className="size-4" />
-            Link erstellen
-          </Button>
+        {!isPrivate && revoked && (
+          <div className="rounded-xl border border-line bg-surface px-3 py-3 text-sm leading-relaxed text-ink">
+            <p className="flex items-center gap-2 font-medium">
+              <Check className="size-4 text-sage" />
+              Link widerrufen
+            </p>
+            <p className="mt-1 text-ink-soft">
+              Der Link ist nicht mehr gültig. Beim nächsten Öffnen wird automatisch ein neuer
+              Link erstellt.
+            </p>
+          </div>
         )}
 
-        {link && (
+        {!isPrivate && !revoked && !link && create.isError && (
+          <div
+            role="alert"
+            className="space-y-3 rounded-xl border border-danger/25 bg-danger/[0.06] px-3 py-3 text-sm leading-relaxed text-danger"
+          >
+            <p className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{errorText(create.error)}</span>
+            </p>
+            <Button variant="secondary" size="sm" loading={create.isPending} onClick={retry}>
+              <RefreshCw className="size-4" />
+              Erneut versuchen
+            </Button>
+          </div>
+        )}
+
+        {!isPrivate && !revoked && !link && !create.isError && (
+          <div
+            role="status"
+            className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-surface/50 px-3 py-10 text-center text-sm text-ink-soft"
+          >
+            <Spinner className="size-5 text-brand" />
+            Freigabelink wird erstellt …
+          </div>
+        )}
+
+        {!isPrivate && !revoked && link && (
           <div className="space-y-3">
             {qr ? (
               <img

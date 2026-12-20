@@ -1,7 +1,16 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { RecipeInput, ForkInput, CommentInput, Visibility, type Stars } from "@rezeptor/contracts";
-import { assertRating, canRate, diffLines, INGREDIENT_DIFF_FIELDS, STEP_DIFF_FIELDS, scaleAmount } from "@rezeptor/core";
+import {
+  assertRating,
+  canRate,
+  diffLines,
+  INGREDIENT_DIFF_FIELDS,
+  STEP_DIFF_FIELDS,
+  openSecret,
+  scaleAmount,
+  sealSecret,
+} from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { requireUser, type LocalUser } from "../auth";
 import { env } from "../env";
@@ -772,16 +781,50 @@ recipes.post("/:id/comments/:commentId/restore", async (c) => {
 
 /* ----------------------------------------------------------- private links */
 
+type PrivateLinkRow = {
+  id: string;
+  tokenHash: string;
+  tokenEnc: string | null;
+  createdAt: Date;
+  revokedAt: Date | null;
+};
+
+/** The token of a stored share link, or null when its sealed copy is unusable. */
+async function privateLinkToken(link: PrivateLinkRow): Promise<string | null> {
+  if (!link.tokenEnc) return null;
+  const token = await openSecret(link.tokenEnc);
+  if (!token) return null;
+  const hash = await sha256hex(token);
+  return hash === link.tokenHash ? token : null;
+}
+
+function privateLinkUrl(recipeId: string, token: string): string {
+  return `${env.appOrigin}/r/${recipeId}?link=${token}`;
+}
+
 recipes.get("/:id/links", async (c) => {
   const user = c.get("user");
   const row = await requireRecipeRow(idParam(c));
   if (row.ownerId !== user.id) throw forbidden();
   const sql = db();
-  const links = await sql<{ id: string; createdAt: Date; revokedAt: Date | null }[]>`
-    select id, created_at as "createdAt", revoked_at as "revokedAt"
-    from private_links where recipe_id = ${row.id} and revoked_at is null order by created_at desc
+  const links = await sql<PrivateLinkRow[]>`
+    select id, token_hash as "tokenHash", token_enc as "tokenEnc",
+           created_at as "createdAt", revoked_at as "revokedAt"
+    from private_links where recipe_id = ${row.id} and revoked_at is null
+    order by created_at desc
   `;
-  return ok(c, links.map((link) => ({ ...link, url: null })));
+  const active = await Promise.all(
+    links.map(async (link) => {
+      const token = await privateLinkToken(link);
+      return {
+        id: link.id,
+        url: token ? privateLinkUrl(row.id, token) : null,
+        createdAt: new Date(link.createdAt).toISOString(),
+        revokedAt: link.revokedAt ? link.revokedAt.toISOString() : null,
+      };
+    }),
+  );
+  return ok(c, active);
 });
 
 recipes.post("/:id/links", async (c) => {
@@ -789,25 +832,63 @@ recipes.post("/:id/links", async (c) => {
   const row = await requireRecipeRow(idParam(c));
   if (row.ownerId !== user.id) throw forbidden();
   if (row.visibility === "private") throw conflict("Ein privates Rezept lässt sich nicht teilen.");
-  const token = randomToken(32);
-  const hash = await sha256hex(token);
   const sql = db();
-  const rows = await sql<{ id: string; createdAt: Date }[]>`
-    insert into private_links (recipe_id, token_hash, created_by)
-    values (${row.id}, ${hash}, ${user.id}) returning id, created_at as "createdAt"
-  `;
-  const link = rows[0];
-  if (!link) throw new Error("link_failed");
-  return ok(
-    c,
-    {
-      id: link.id,
-      url: `${env.appOrigin}/r/${row.id}?link=${token}`,
-      createdAt: link.createdAt.toISOString(),
-      revokedAt: null,
-    },
-    201,
-  );
+  const outcome = await sql.begin(async (tx) => {
+    // One owner may open the dialog twice at once. Serialise per recipe.
+    await tx`select id from recipes where id = ${row.id} for update`;
+    const existing = await tx<PrivateLinkRow[]>`
+      select id, token_hash as "tokenHash", token_enc as "tokenEnc",
+             created_at as "createdAt", revoked_at as "revokedAt"
+      from private_links
+      where recipe_id = ${row.id} and revoked_at is null
+      order by created_at desc
+    `;
+    for (const link of existing) {
+      const token = await privateLinkToken(link);
+      if (!token) continue;
+      // Keep the newest reusable link. Older active links are duplicates.
+      await tx`
+        update private_links set revoked_at = now()
+        where recipe_id = ${row.id} and revoked_at is null and id <> ${link.id}
+      `;
+      return {
+        status: 200 as const,
+        link: {
+          id: link.id,
+          url: privateLinkUrl(row.id, token),
+          createdAt: new Date(link.createdAt).toISOString(),
+          revokedAt: null,
+        },
+      };
+    }
+    if (existing.length > 0) {
+      // Legacy or unreadable rows cannot be shown again. Retire them so one
+      // active link remains after this create.
+      await tx`
+        update private_links set revoked_at = now()
+        where recipe_id = ${row.id} and revoked_at is null
+      `;
+    }
+    const token = randomToken(32);
+    const hash = await sha256hex(token);
+    const sealed = await sealSecret(token);
+    const rows = await tx<{ id: string; createdAt: Date }[]>`
+      insert into private_links (recipe_id, token_hash, created_by, token_enc)
+      values (${row.id}, ${hash}, ${user.id}, ${sealed}) returning id, created_at as "createdAt"
+    `;
+    const link = rows[0];
+    if (!link) throw new Error("link_failed");
+    return {
+      status: 201 as const,
+      link: {
+        id: link.id,
+        url: privateLinkUrl(row.id, token),
+        createdAt: new Date(link.createdAt).toISOString(),
+        revokedAt: null,
+      },
+    };
+  });
+  return ok(c, outcome.link, outcome.status);
 });
 
 recipes.delete("/:id/links/:linkId", async (c) => {

@@ -181,7 +181,7 @@ cook_events(id, user_id, recipe_id, cooked_at)
 ratings(user_id, recipe_id, stars numeric(2,1), updated_at,
         unique(user_id, recipe_id))
 comments(id, recipe_id, author_id, parent_id, body, created_at, deleted_at)
-private_links(id, recipe_id, token_hash unique, created_by, revoked_at)
+private_links(id, recipe_id, token_hash unique, token_enc, created_by, revoked_at)
 friendships(user_low, user_high, status, requested_by, created_at)
 friend_invites(id, owner_id, token_hash, expires_at, used_at)
 notifications(id, user_id, kind, payload jsonb, read_at, created_at, dedupe_key)
@@ -850,13 +850,15 @@ call for a chip edit.
   No duplicate requests.
 - Friend list can be hidden: `users.friend_list_visible`. The API omits the
   list, but the friend relation still grants recipe access.
-- Share link: 32 random bytes in the URL, hash in the database, no expiry,
-  revocable. Scope is one recipe. `/r/:id?link=<token>` opens a read-only page
-  without a member session; `GET /api/recipes/:id` with `x-link-token` (or
-  `?link=`) answers only that active shared recipe, never write, comments,
-  source text or another recipe. A signed-in member with the same token still
-  gets the normal detail and may comment. `Cache-Control: private, no-store`
-  on every response that depends on the token.
+- Share link: 32 random bytes in the URL, hash for lookup plus an
+  AES-256-GCM sealed copy in the database, no expiry, revocable. Scope is one
+  recipe. Creating a link reuses the active one and retires duplicates, and
+  `GET /api/recipes/:id/links` returns its URL to the owner. `/r/:id?link=<token>`
+  opens a read-only page without a member session; `GET /api/recipes/:id` with
+  `x-link-token` (or `?link=`) answers only that active shared recipe, never
+  write, comments, source text or another recipe. A signed-in member with the
+  same token still gets the normal detail and may comment. `Cache-Control:
+  private, no-store` on every response that depends on the token.
 - Comments: plain text, no HTML, line breaks kept. One reply level in V1
   (`parent_id`). Delete is a tombstone, so replies stay readable.
 - Deleted account: `users.deleted_at`; the API renders `deleted account` and
@@ -1032,7 +1034,7 @@ restore cost).
 | --- | --- |
 | Stolen or forged token | Ed25519 verify, `aud` check, 5-min life, HTTPS only |
 | IDOR on recipes, links, comments | One `canView` policy, tests per route, no client-side filtering |
-| Share link leak | 32-byte token, hash at rest, no logs, revocable, read-only one recipe without a session |
+| Share link leak | 32-byte token, hash plus sealed copy at rest, no logs, revocable, read-only one recipe without a session |
 | Preview leak | A recipe card is built only for a live link token; every other crawler gets the site card |
 | SSRF on link import | Scheme allowlist, private-IP DNS check, redirect and size caps |
 | Malicious upload | Magic-byte check, size cap, `sharp` pixel limit, worker sandbox, no execution |

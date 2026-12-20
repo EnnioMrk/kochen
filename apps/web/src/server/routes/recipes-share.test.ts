@@ -11,6 +11,7 @@ type LinkRow = {
   id: string;
   recipeId: string;
   tokenHash: string;
+  tokenEnc: string | null;
   createdBy: string;
   createdAt: Date;
   revokedAt: Date | null;
@@ -78,6 +79,7 @@ vi.mock("@rezeptor/db", () => {
           recipeId: String(values[0]),
           tokenHash: String(values[1]),
           createdBy: String(values[2]),
+          tokenEnc: String(values[3]),
           createdAt: new Date("2026-01-03T10:00:00Z"),
           revokedAt: null,
         };
@@ -85,6 +87,25 @@ vi.mock("@rezeptor/db", () => {
         return Promise.resolve([{ id: row.id, createdAt: row.createdAt }]);
       }
       if (text.includes("update private_links")) {
+        if (text.includes("id <>")) {
+          const id = String(values[0]);
+          const keep = String(values[1]);
+          for (const item of state.links) {
+            if (item.recipeId === id && item.revokedAt === null && item.id !== keep) {
+              item.revokedAt = new Date("2026-01-04T10:00:00Z");
+            }
+          }
+          return Promise.resolve([]);
+        }
+        if (text.includes("where recipe_id =") && !text.includes("where id =")) {
+          const id = String(values[0]);
+          for (const item of state.links) {
+            if (item.recipeId === id && item.revokedAt === null) {
+              item.revokedAt = new Date("2026-01-04T10:00:00Z");
+            }
+          }
+          return Promise.resolve([]);
+        }
         const link = state.links.find(
           (item) => item.id === values[0] && item.recipeId === values[1] && item.revokedAt === null,
         );
@@ -92,12 +113,27 @@ vi.mock("@rezeptor/db", () => {
         return Promise.resolve([]);
       }
       if (text.includes("from private_links")) {
-        const hash = String(values[0]);
-        const id = String(values[1]);
-        const active = state.links.some(
-          (item) => item.tokenHash === hash && item.recipeId === id && item.revokedAt === null,
+        if (text.includes("select true as ok")) {
+          const hash = String(values[0]);
+          const id = String(values[1]);
+          const active = state.links.some(
+            (item) => item.tokenHash === hash && item.recipeId === id && item.revokedAt === null,
+          );
+          return Promise.resolve(active ? [{ ok: true }] : []);
+        }
+        const id = String(values[0]);
+        return Promise.resolve(
+          state.links
+            .filter((item) => item.recipeId === id && item.revokedAt === null)
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+            .map((item) => ({
+              id: item.id,
+              tokenHash: item.tokenHash,
+              tokenEnc: item.tokenEnc,
+              createdAt: item.createdAt,
+              revokedAt: item.revokedAt,
+            })),
         );
-        return Promise.resolve(active ? [{ ok: true }] : []);
       }
       if (text.includes("from recipe_ingredients")) {
         return Promise.resolve([
@@ -218,11 +254,32 @@ async function createShare(id = recipeId) {
 }
 
 describe("recipe share links", () => {
-  it("lets the owner create a high-entropy link and keeps only its hash", async () => {
+  it("lets the owner create a high-entropy link and stores a hash plus sealed token", async () => {
     const { token } = await createShare();
     expect(state.links).toHaveLength(1);
     expect(state.links[0]?.tokenHash).not.toBe(token);
     expect(state.links[0]?.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(state.links[0]?.tokenEnc).toBeTruthy();
+    expect(state.links[0]?.tokenEnc).not.toContain(token);
+  });
+
+  it("lists the active link with its URL and reuses it on a second create", async () => {
+    const first = await createShare();
+    const listed = await request(`/api/recipes/${recipeId}/links`);
+    expect(listed.status).toBe(200);
+    const body = (await listed.json()) as {
+      data: { id: string; url: string | null; createdAt: string; revokedAt: string | null }[];
+    };
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({ id: first.id, url: expect.stringContaining(first.token) });
+
+    state.nextLinkId = crypto.randomUUID();
+    const second = await request(`/api/recipes/${recipeId}/links`, { method: "POST" });
+    expect(second.status).toBe(200);
+    const reused = (await second.json()) as { data: { id: string; url: string } };
+    expect(reused.data.id).toBe(first.id);
+    expect(reused.data.url).toBe(body.data[0]?.url);
+    expect(state.links).toHaveLength(1);
   });
 
   it("opens the shared recipe to a visitor without a member session", async () => {
@@ -288,13 +345,23 @@ describe("recipe share links", () => {
     expect(missing.status).toBe(401);
   });
 
-  it("stops serving the recipe after the owner revokes the link", async () => {
+  it("stops serving the recipe after the owner revokes the link and creates a new one next", async () => {
     const { id, token } = await createShare();
     const revoke = await request(`/api/recipes/${recipeId}/links/${id}`, { method: "DELETE" });
     expect(revoke.status).toBe(200);
     const revoked = await request(`/api/recipes/${recipeId}`, { token, member: false });
     expect(revoked.status).toBe(404);
     expect(await revoked.json()).toMatchObject({ ok: false, code: "not_found" });
+
+    const listed = await request(`/api/recipes/${recipeId}/links`);
+    expect(await listed.json()).toMatchObject({ ok: true, data: [] });
+
+    state.nextLinkId = crypto.randomUUID();
+    const next = await request(`/api/recipes/${recipeId}/links`, { method: "POST" });
+    expect(next.status).toBe(201);
+    const fresh = (await next.json()) as { data: { id: string; url: string } };
+    expect(fresh.data.id).not.toBe(id);
+    expect(fresh.data.url).not.toContain(token);
   });
 
   it("stops serving a link when the recipe becomes private or deleted", async () => {

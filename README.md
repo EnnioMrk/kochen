@@ -195,8 +195,9 @@ Dokploy (Ennio, `84.247.128.111`):
 
 - One `accessFor` policy decides visibility. Routes never filter on their own.
 - A private recipe never opens for a non-owner, not by link, search or count.
-- Share links store only a SHA-256 hash, never expire, are revocable, and
-  return only their own read-only recipe to a visitor without a session.
+- Share links store a SHA-256 hash and an AES-256-GCM sealed copy of the token,
+  never plaintext, never expire, are revocable, and return only their own
+  read-only recipe to a visitor without a session.
 - Comments and imported text render as plain text. No HTML.
 - Link import has an SSRF guard: scheme allowlist, DNS check against private
   ranges, redirect and size caps.
