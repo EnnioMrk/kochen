@@ -72,7 +72,6 @@ export const THEME_STORAGE_KEY = "rezeptor.theme.v1";
 type Preset = {
   id: Exclude<ThemePresetId, "custom">;
   name: string;
-  tagline: string;
   colors: ThemeColors;
   gold: string;
   danger: string;
@@ -82,7 +81,6 @@ export const THEME_PRESETS: Preset[] = [
   {
     id: "paprika",
     name: "Paprika",
-    tagline: "Terrakotta auf Papier. Die Küche, in der das Rezept entstand.",
     colors: { paper: "#faf7f2", ink: "#211c16", brand: "#b4552d", sage: "#3f5d63" },
     gold: "#c98a2b",
     danger: "#a83232",
@@ -90,7 +88,6 @@ export const THEME_PRESETS: Preset[] = [
   {
     id: "salbei",
     name: "Salbeigarten",
-    tagline: "Kräutergrün und Ton. Ruhig für lange Kochabende.",
     colors: { paper: "#f3f6ee", ink: "#1e2419", brand: "#4d6746", sage: "#b07a4c" },
     gold: "#b8862c",
     danger: "#a3352f",
@@ -98,7 +95,6 @@ export const THEME_PRESETS: Preset[] = [
   {
     id: "leinen",
     name: "Leinen",
-    tagline: "Kühles Grau und Petrol. Für helle Küchen.",
     colors: { paper: "#f1f4f4", ink: "#1a2126", brand: "#2f5d63", sage: "#b07a4c" },
     gold: "#b0812b",
     danger: "#a63535",
@@ -106,7 +102,6 @@ export const THEME_PRESETS: Preset[] = [
   {
     id: "safran",
     name: "Safran",
-    tagline: "Goldene Wärme, wie ein volles Gewürzregal.",
     colors: { paper: "#fbf5e9", ink: "#241d12", brand: "#9a6214", sage: "#3f5a72" },
     gold: "#bd8420",
     danger: "#a33232",
@@ -114,7 +109,6 @@ export const THEME_PRESETS: Preset[] = [
   {
     id: "espresso",
     name: "Espresso",
-    tagline: "Dunkles Papier für spätes Kochen und wenig Licht.",
     colors: { paper: "#17130f", ink: "#f3e9db", brand: "#e08a5b", sage: "#6f8f8b" },
     gold: "#e0b264",
     danger: "#e88a85",

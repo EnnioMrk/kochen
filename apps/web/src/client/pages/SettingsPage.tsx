@@ -200,9 +200,6 @@ export function SettingsPage() {
 
       <Card className="p-4 sm:p-4">
         <h2 className="text-lg">Name</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          So sehen dich deine Freunde. Rezeptor ist nicht öffentlich, dein Name bleibt im Freundeskreis.
-        </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field label="Vorname">
             <Input
@@ -231,9 +228,6 @@ export function SettingsPage() {
           <Sparkles className="size-5 text-sage" />
           Kochen
         </h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Lege fest, wie ein Rezept im Kochmodus startet. Du kannst jederzeit umschalten.
-        </p>
         <div className="mt-3">
           <Segmented
             value={cookingView}

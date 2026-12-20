@@ -252,14 +252,8 @@ export function ThemePicker() {
             </span>
             {choice.preset === "custom" && <Check className="size-4 shrink-0 text-brand" aria-hidden />}
           </span>
-          <span className="mt-0.5 block text-[11px] leading-snug text-ink-soft">Vier Farben, dein Kochbuch.</span>
         </button>
       </div>
-
-      <p className="text-xs leading-relaxed text-ink-soft">
-        {presets.find((preset) => preset.id === choice.preset)?.tagline ??
-          "Deine eigene Palette. Sie gilt auf jedem Gerät, sobald du angemeldet bist."}
-      </p>
 
       {editorOpen && (
         <div className="space-y-4 border-t border-line pt-4">

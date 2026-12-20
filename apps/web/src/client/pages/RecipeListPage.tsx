@@ -134,6 +134,11 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
     );
   };
 
+  const openTagPicker = () => {
+    setPickerTheme(null);
+    setPickerOpen(true);
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -189,10 +194,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               <button
                 key={group.theme}
                 type="button"
-                onClick={() => {
-                  setPickerTheme(group.theme);
-                  setPickerOpen(true);
-                }}
+                onClick={openTagPicker}
                 aria-haspopup="dialog"
                 className="tap min-h-9 shrink-0 rounded-full border border-line bg-surface px-3 text-xs font-medium text-ink-soft transition hover:border-ink/30 hover:text-ink"
               >
@@ -203,10 +205,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
 
         <button
           type="button"
-          onClick={() => {
-            setPickerTheme(null);
-            setPickerOpen(true);
-          }}
+          onClick={openTagPicker}
           aria-haspopup="dialog"
           className="tap inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-xs font-medium text-ink-soft transition hover:border-ink/30 hover:text-ink"
         >
