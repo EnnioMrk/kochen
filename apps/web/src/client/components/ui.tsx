@@ -14,6 +14,7 @@ import {
 } from "react";
 import { ChevronDown, MoreHorizontal, Star, X } from "lucide-react";
 import { cn } from "../lib/utils";
+import { lockPageScroll } from "../lib/scroll-lock";
 
 /* ---------------------------------------------------------------- button */
 
@@ -547,14 +548,19 @@ export function Modal({
   title,
   children,
   footer,
+  fill = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Fill the viewport and stretch the body, for canvas editors that must not scroll. */
+  fill?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -574,7 +580,7 @@ export function Modal({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -596,20 +602,22 @@ export function Modal({
       }
     };
 
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScroll = lockPageScroll();
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = previous;
+      releaseScroll();
       window.removeEventListener("keydown", onKey);
       restoreTo?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/30 backdrop-blur-[2px] sm:items-center sm:p-6"
+      className={cn(
+        "fixed inset-0 z-50 flex justify-center overscroll-none bg-ink/30 backdrop-blur-[2px]",
+        fill ? "items-stretch sm:items-center sm:p-5" : "items-end sm:items-center sm:p-6",
+      )}
       onClick={onClose}
     >
       <div
@@ -618,17 +626,31 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-paper p-4 pb-[calc(1.25rem+var(--safe-bottom))] shadow-2xl sm:max-h-[85dvh] sm:rounded-2xl sm:pb-5"
+        className={cn(
+          "w-full max-w-lg shadow-2xl",
+          fill
+            ? "flex h-dvh flex-col overflow-hidden bg-paper p-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] sm:h-[min(88dvh,760px)] sm:max-h-[calc(100dvh-2.5rem)] sm:rounded-2xl sm:border sm:border-line sm:p-5"
+            : "max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-paper p-4 pb-[calc(1.25rem+var(--safe-bottom))] sm:max-h-[85dvh] sm:rounded-2xl sm:pb-5",
+        )}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between gap-4">
+        <div className={cn("flex shrink-0 items-center justify-between gap-4", fill ? "mb-3" : "mb-4")}>
           <h2 className="text-xl">{title}</h2>
           <IconButton label="Schließen" onClick={onClose}>
             <X className="size-5" />
           </IconButton>
         </div>
-        {children}
-        {footer && <div className="mt-4 flex flex-wrap justify-end gap-2">{footer}</div>}
+        {fill ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
+        {footer && (
+          <div
+            className={cn(
+              "flex shrink-0 flex-wrap justify-end gap-2",
+              fill ? "mt-3" : "mt-4",
+            )}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

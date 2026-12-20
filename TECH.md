@@ -361,7 +361,11 @@ the worker; `sharp` + `ffmpeg` + `yt-dlp`.
   failed variant write still keeps the new full photo; the backfill builds the
   copies later. The service worker stores R2 image loads from `img` tags only;
   a CORS fetch passes through to the network, because an opaque cache entry
-  would fail the fetch.
+  would fail the fetch. The photo editor opens as a viewport-filling modal: the
+  page scroll is locked with a fixed body (also on iOS Safari), the canvas
+  stage flexes into the remaining height, and neither the page nor the dialog
+  content scrolls while the crop is open. The stage keeps `touch-none`, so
+  dragging the crop frame does not move the page.
 - Worker steps: `queued → fetching → normalizing → understanding →
   needs_review → done | failed`. Each step writes state, so the UI can show
   progress.

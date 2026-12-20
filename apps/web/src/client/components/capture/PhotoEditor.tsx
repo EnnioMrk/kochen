@@ -445,14 +445,14 @@ export function PhotoEditorDialog({
   );
 
   return (
-    <Modal open onClose={onCancel} title="Foto bearbeiten" footer={footer}>
-      <p className="mb-3 text-sm text-ink-soft">
+    <Modal open onClose={onCancel} title="Foto bearbeiten" footer={footer} fill>
+      <p className="mb-3 shrink-0 text-sm text-ink-soft">
         Ziehe den Rahmen, um zuzuschneiden. Drehen und Spiegeln wirkt sofort.
       </p>
 
       <div
         ref={stageRef}
-        className="relative flex h-[min(46dvh,360px)] w-full touch-none select-none items-center justify-center overflow-hidden rounded-xl bg-paper-2/70"
+        className="relative flex min-h-0 w-full flex-1 touch-none select-none items-center justify-center overflow-hidden rounded-xl bg-paper-2/70"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -506,7 +506,7 @@ export function PhotoEditorDialog({
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex shrink-0 flex-wrap gap-2">
         <Button
           type="button"
           variant="secondary"
@@ -560,7 +560,7 @@ export function PhotoEditorDialog({
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-danger">
+        <p role="alert" className="mt-3 shrink-0 text-sm text-danger">
           {error}
         </p>
       )}
