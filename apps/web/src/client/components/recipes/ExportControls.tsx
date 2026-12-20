@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { FileDown, FileText } from "lucide-react";
+import { FileDown } from "lucide-react";
 import { api, qk } from "../../lib/api";
 import { cn, errorText } from "../../lib/utils";
 import { Button, useToast } from "../ui";
@@ -93,44 +93,18 @@ export function ExportControls({
     }
   }, [job.data, jobId, finishedJob, title, toast]);
 
-  const markdown = useMutation({
-    mutationFn: async () => {
-      const response = await api<Response>(`/api/recipes/${recipeId}/export.md`, {
-        raw: true,
-      });
-      return response.blob();
-    },
-    onSuccess: (blob) => {
-      const url = URL.createObjectURL(blob);
-      saveFile(url, fileName(title, "md"));
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast.push("Markdown gespeichert.", "success");
-    },
-    onError: (error) => toast.push(errorText(error), "error"),
-  });
-
   const running = start.isPending || Boolean(jobId);
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1", className)}>
-      <Button
-        variant="secondary"
-        size="sm"
-        loading={running}
-        onClick={() => start.mutate()}
-      >
-        <FileDown className="size-4" />
-        {running ? "PDF wird erstellt …" : "PDF"}
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        loading={markdown.isPending}
-        onClick={() => markdown.mutate()}
-      >
-        <FileText className="size-4" />
-        Markdown
-      </Button>
-    </div>
+    <Button
+      variant="secondary"
+      size="sm"
+      loading={running}
+      onClick={() => start.mutate()}
+      className={cn(className)}
+    >
+      <FileDown className="size-4" />
+      {running ? "PDF wird erstellt …" : "PDF"}
+    </Button>
   );
 }

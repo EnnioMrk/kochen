@@ -948,10 +948,9 @@ polling only (no timer alert when the screen is off).
   `exports/<recipe>/<updated_at>.pdf`. The response is a signed URL.
 - One layout, two outputs. No second PDF template to keep in sync.
 - Browser print from the same route gives the user a preview.
-- Export also offers Markdown (title, ingredients, steps, source) for backup.
 - Baking temperature and baking time are recipe fields, not ingredients. A
   surface shows each one only when it has a value: the recipe view, the print
-  route, the PDF and the Markdown file. A variation copies both fields. An old
+  route and the PDF. A variation copies both fields. An old
   recipe has null and shows nothing.
 
 **Rejected:** `@react-pdf/renderer` (a second layout, font work, drift);
@@ -1096,7 +1095,7 @@ Privacy (DSGVO):
    acceptable for those two sources from day one?
 5. "Original and variation side by side": against the current predecessor or
    the snapshot? Assume current, with a drift note.
-6. Export format: PDF only, or PDF plus Markdown/JSON?
+6. Export format: PDF only, or PDF plus JSON?
 7. Do we keep original media forever, or add an operator-set retention?
 8. Does account deletion start on `ennio.vip` or inside Rezeptor? The tombstone
    works for both; the trigger needs a decision.

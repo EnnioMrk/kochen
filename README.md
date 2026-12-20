@@ -23,7 +23,7 @@ recipe share link opens that one recipe read-only, with no account.
 | Search | One natural-language field. The model emits a strict filter DSL. Code compiles it to parameterized SQL. No keyword fallback. |
 | Shopping | Several recipes and servings. The member's own latest variation supplies the amounts. Equal units merge; teaspoon and tablespoon stay apart. |
 | Notifications | Web Push + bell list. Comment, reply, friend request, accepted request, new variation, timer end, finished import, invite announcement. No email. |
-| Print and export | A4 print route, Chromium PDF in the worker, Markdown export. |
+| Print and export | A4 print route, Chromium PDF in the worker. |
 | Theme | Five palettes and a custom one from four colours. Runtime tokens, no raw colour in a component. Dark mode follows the paper. The choice follows the account. |
 | Hardening | `noindex` on every response, `robots.txt` disallow, one visibility policy, soft delete, German only. |
 | Updates | A loaded page compares its script and style names with the live HTML. A reload strip shows only when a newer client bundle is live; server, worker, docs and manifest changes do not raise it. |

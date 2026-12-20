@@ -932,40 +932,6 @@ recipes.delete("/:id/links/:linkId", async (c) => {
 
 /* ----------------------------------------------------------------- export */
 
-recipes.get("/:id/export.md", async (c) => {
-  const user = c.get("user");
-  const { row } = await requireVisible(user.id, idParam(c), linkToken(c));
-  const sql = db();
-  const ingredients = await sql<{ amount: string | null; unitKey: string | null; name: string; note: string | null }[]>`
-    select amount, unit_key as "unitKey", name, note from recipe_ingredients
-    where recipe_id = ${row.id} order by position
-  `;
-  const steps = await sql<{ text: string }[]>`
-    select text from recipe_steps where recipe_id = ${row.id} order by position
-  `;
-  const bakingTemperature = bakingText(row.bakingTemperature);
-  const bakingTime = bakingText(row.bakingTime);
-  const lines = [
-    `# ${row.title}`,
-    row.description ? `\n${row.description}\n` : "",
-    `\nPortionen: ${row.servings}${row.servingsMax ? `–${row.servingsMax}` : ""}\n`,
-    bakingTemperature ? `Backtemperatur: ${bakingTemperature}\n` : "",
-    bakingTime ? `Backzeit: ${bakingTime}\n` : "",
-    `\n## Zutaten\n`,
-    ...ingredients.map((item) => {
-      const amount = item.amount ? Number(item.amount) : null;
-      const unit = item.unitKey ?? "";
-      return `- ${[amount ?? "", unit, item.name].filter(Boolean).join(" ")}${item.note ? ` (${item.note})` : ""}`;
-    }),
-    `\n## Schritte\n`,
-    ...steps.map((step, index) => `${index + 1}. ${step.text}`),
-    row.sourceUrl ? `\nQuelle: ${row.sourceUrl}\n` : "",
-  ];
-  c.header("content-type", "text/markdown; charset=utf-8");
-  c.header("content-disposition", `attachment; filename="${encodeURIComponent(row.title)}.md"`);
-  return c.body(lines.join("\n"));
-});
-
 recipes.post("/:id/export", async (c) => {
   const user = c.get("user");
   const { row } = await requireVisible(user.id, idParam(c));
