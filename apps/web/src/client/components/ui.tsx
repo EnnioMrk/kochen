@@ -9,6 +9,7 @@ import {
   type ButtonHTMLAttributes,
   type ComponentProps,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
@@ -20,6 +21,7 @@ import { lockPageScroll } from "../lib/scroll-lock";
 /* ---------------------------------------------------------------- button */
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
   variant?: "primary" | "secondary" | "ghost" | "danger" | "sage";
   size?: "sm" | "md" | "lg";
   loading?: boolean;
@@ -46,10 +48,12 @@ export function Button({
   className,
   children,
   disabled,
+  ref,
   ...rest
 }: ButtonProps) {
   return (
     <button
+      ref={ref}
       {...rest}
       disabled={disabled || loading}
       className={cn(

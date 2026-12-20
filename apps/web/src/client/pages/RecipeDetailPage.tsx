@@ -19,7 +19,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ApiError, api, qk } from "../lib/api";
 import { preloadEditor } from "../lib/preload";
 import { useMe } from "../lib/session";
-import { errorText, formatDate, relativeTime } from "../lib/utils";
+import { cn, errorText, formatDate, relativeTime } from "../lib/utils";
 import {
   Avatar,
   Badge,
@@ -140,6 +140,10 @@ export function RecipeDetailPage() {
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [showAllTags, setShowAllTags] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
+  const [ratingBlocked, setRatingBlocked] = useState(false);
+  const [cookHighlighted, setCookHighlighted] = useState(false);
+  const gekochtRef = useRef<HTMLButtonElement | null>(null);
+  const cookHighlightTimer = useRef<number | null>(null);
 
   /* The private link token lives in the URL once, then only in sessionStorage.
      api() reads `rezeptor.link:<id>` and sends it as x-link-token. */
@@ -215,7 +219,16 @@ export function RecipeDetailPage() {
 
   useEffect(() => {
     setServings(null);
+    setRatingBlocked(false);
+    setCookHighlighted(false);
   }, [id]);
+
+  useEffect(
+    () => () => {
+      if (cookHighlightTimer.current !== null) window.clearTimeout(cookHighlightTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (recipe && servings === null) setServings(recipe.servings);
@@ -235,6 +248,7 @@ export function RecipeDetailPage() {
         { method: "POST" },
       ),
     onSuccess: () => {
+      setRatingBlocked(false);
       invalidateRecipe();
       toast.push("Gekocht gespeichert.", "success");
     },
@@ -385,6 +399,40 @@ export function RecipeDetailPage() {
   const friends = recipe.variedByFriends ?? [];
   const isOwner = Boolean(me.data && me.data.id === recipe.owner.id);
   const canRate = cookStatus?.state === "cooked";
+  const ratingText = recipe.myRating
+    ? `${decimal(recipe.myRating)} von 5`
+    : canRate
+      ? "Noch nicht bewertet."
+      : null;
+
+  const attemptRate = (stars: number) => {
+    if (!canRate) {
+      setRatingBlocked(true);
+      const button = gekochtRef.current;
+      if (button) {
+        const reduce =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        button.scrollIntoView({
+          behavior: reduce ? "auto" : "smooth",
+          block: "center",
+          inline: "nearest",
+        });
+      }
+      if (cookHighlightTimer.current !== null) {
+        window.clearTimeout(cookHighlightTimer.current);
+      }
+      setCookHighlighted(true);
+      cookHighlightTimer.current = window.setTimeout(() => {
+        setCookHighlighted(false);
+        cookHighlightTimer.current = null;
+      }, 1900);
+      return;
+    }
+    setRatingBlocked(false);
+    rate.mutate(stars);
+  };
+
   const ownTags = recipe.tags;
   const visibleTags = showAllTags ? ownTags : ownTags.slice(0, 8);
   const hiddenTagCount = ownTags.length - 8;
@@ -478,16 +526,9 @@ export function RecipeDetailPage() {
                 <Stars
                   value={recipe.myRating ?? null}
                   size={26}
-                  readOnly={!canRate}
-                  onChange={canRate ? (stars) => rate.mutate(stars) : undefined}
+                  onChange={attemptRate}
                 />
-                <span className="text-xs text-ink-soft">
-                  {recipe.myRating
-                    ? `${decimal(recipe.myRating)} von 5`
-                    : canRate
-                      ? "Noch nicht bewertet."
-                      : "Noch offen."}
-                </span>
+                {ratingText && <span className="text-xs text-ink-soft">{ratingText}</span>}
                 {rate.isPending && <span className="text-xs text-ink-soft">speichert …</span>}
               </div>
               {recipe.avgRating != null && (
@@ -496,11 +537,13 @@ export function RecipeDetailPage() {
                   <span>{ratingLabel(recipe.avgRating, recipe.ratingCount)}</span>
                 </div>
               )}
-              <p className="text-xs text-ink-soft">
-                {canRate
-                  ? cookedText
-                  : "Bewerten ist erst nach dem ersten Kochen möglich."}
-              </p>
+              {canRate ? (
+                <p className="text-xs text-ink-soft">{cookedText}</p>
+              ) : ratingBlocked ? (
+                <p role="alert" className="text-xs text-danger">
+                  Bewerten ist erst nach dem ersten Kochen möglich.
+                </p>
+              ) : null}
             </div>
 
             {friends.length > 0 && (
@@ -561,9 +604,11 @@ export function RecipeDetailPage() {
             </Button>
           ) : (
             <Button
+              ref={gekochtRef}
               variant="sage"
               size="sm"
               loading={cook.isPending}
+              className={cn(cookHighlighted && "cook-highlight")}
               onClick={() => cook.mutate()}
             >
               <UtensilsCrossed className="size-4" />

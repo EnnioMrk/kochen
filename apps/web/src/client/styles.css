@@ -257,6 +257,24 @@ button, input, select, textarea {
   to { opacity: 1; transform: none; }
 }
 
+@keyframes cook-highlight {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-brand) 60%, transparent); }
+  70% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-brand) 20%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.cook-highlight {
+  animation: cook-highlight 900ms ease-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cook-highlight {
+    animation: none;
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
 /* Import review: the closing card drops its blur and becomes solid before it
    fades, so the fade stays a cheap compositor step. */
 .import-leaving {
