@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { badgeText } from "../lib/badge";
 import { useMe } from "../lib/session";
 import { preloadMainRoutes } from "../lib/preload";
 import { logout } from "../lib/api";
@@ -63,6 +64,21 @@ const BOTTOM: NavItem[] = [
   { to: "/freunde", label: "Freunde", icon: Users, tour: "friends" },
 ];
 
+/** The same small count pill the notification bell uses. */
+function CountBadge({ count, className }: { count: number; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className={cn(
+        "flex min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand",
+        className,
+      )}
+    >
+      {badgeText(count)}
+    </span>
+  );
+}
+
 export function AppShell() {
   const { data: me, isError, error, refetch, isLoading } = useMe();
   const location = useLocation();
@@ -107,6 +123,7 @@ export function AppShell() {
 
   const isAdmin = me.role === "admin" || me.role === "owner";
   const nav = isAdmin ? [...NAV, { to: "/admin", label: "Admin", icon: ShieldCheck }] : NAV;
+  const friendRequestCount = me.friendRequests ?? 0;
 
   return (
     <TutorialProvider autoStart={!me.tutorialDone}>
@@ -135,7 +152,12 @@ export function AppShell() {
                     )
                   }
                 >
-                  {item.label}
+                  <span className="inline-flex items-center">
+                    {item.label}
+                    {item.to === "/freunde" && (
+                      <CountBadge count={friendRequestCount} className="ml-1.5" />
+                    )}
+                  </span>
                 </NavLink>
               ))}
             </nav>
@@ -167,11 +189,10 @@ export function AppShell() {
                 aria-label="Benachrichtigungen"
               >
                 <Bell className="size-5" />
-                {(me.unreadNotifications ?? 0) > 0 && (
-                  <span className="absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
-                    {me.unreadNotifications}
-                  </span>
-                )}
+                <CountBadge
+                  count={me.unreadNotifications ?? 0}
+                  className="absolute right-1.5 top-1.5"
+                />
               </Link>
               <Link
                 to={`/profil/${me.id}`}
@@ -230,7 +251,15 @@ export function AppShell() {
                     <item.icon className="size-5" />
                   </span>
                 ) : (
-                  <item.icon className="size-5" />
+                  <span className="relative inline-flex">
+                    <item.icon className="size-5" />
+                    {item.to === "/freunde" && (
+                      <CountBadge
+                        count={friendRequestCount}
+                        className="absolute -right-2.5 -top-1.5"
+                      />
+                    )}
+                  </span>
                 )}
                 <span className="truncate">{item.label}</span>
               </NavLink>

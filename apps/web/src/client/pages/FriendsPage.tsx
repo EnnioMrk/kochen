@@ -347,7 +347,6 @@ export function FriendsPage() {
               <h2 className="text-lg">Vielleicht kennst du sie</h2>
               <Badge tone="neutral">{suggestions.length}</Badge>
             </div>
-            <p className="mt-1 text-sm leading-relaxed text-ink-soft">Freunde von Freunden.</p>
 
             <ul className="mt-3 divide-y divide-line/60">
               {shownSuggestions.map((person) => (

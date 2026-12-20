@@ -172,9 +172,6 @@ export function ThemePicker() {
             <Palette className="size-5 text-sage" />
             Darstellung
           </h2>
-          <p className="mt-1 max-w-xl text-sm leading-relaxed text-ink-soft">
-            Papier, Tinte und zwei Farben. Alles andere leitet die App daraus ab — hell oder dunkel.
-          </p>
         </div>
         {choice.preset !== "paprika" && (
           <Button variant="ghost" size="sm" onClick={() => pickPreset("paprika")}>

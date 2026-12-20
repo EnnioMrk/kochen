@@ -192,10 +192,7 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <PageHeader
-        title="Einstellungen"
-        subtitle="Darstellung, Kochen, Sichtbarkeit und Benachrichtigungen. Alles gilt nur für dich."
-      />
+      <PageHeader title="Einstellungen" />
 
       <Card className="p-4 sm:p-4">
         <ThemePicker />
