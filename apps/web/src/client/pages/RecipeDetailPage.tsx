@@ -665,13 +665,10 @@ export function RecipeDetailPage() {
               </dl>
             )}
             {recipe.canFork && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+              <div className="mt-4 border-t border-line pt-4">
                 <Button variant="secondary" size="sm" onClick={() => setForkOpen(true)}>
                   Als Variante übernehmen
                 </Button>
-                <span className="text-xs text-ink-soft">
-                  Erstellt ein neues Rezept mit diesen Mengen.
-                </span>
               </div>
             )}
           </Card>
