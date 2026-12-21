@@ -40,114 +40,54 @@ export function AgentIcon({ className }: { className?: string }) {
 type Message = { role: "agent" | "user"; text: string };
 
 /**
- * One organic blob grows out of the exact button circle, fills the main area,
- * then dissolves to reveal the composer. The close runs the sheet back into the
- * button. Only transform and opacity animate, so the GPU composites every frame.
+ * Organic blob polygons for revealing the sheet from the button. The start
+ * shape is a wobbly potato around the button centre; the end shape is the
+ * exact sheet rectangle. The mid shape twists slightly so the reveal reads
+ * like a growing blob, not a plain circle.
  */
-function playBlob(
-  button: DOMRect,
-  area: DOMRect,
-  direction: "open" | "close",
-  onCovered: () => void,
-): () => void {
-  const w = Math.max(1, area.width);
-  const h = Math.max(1, area.height);
-  const cx = button.left + button.width / 2 - area.left;
-  const cy = button.top + button.height / 2 - area.top;
-  if (!button.width || !area.width || !area.height) {
-    onCovered();
-    return () => {};
+function blobPolygons(button: DOMRect, panel: DOMRect) {
+  const count = 20;
+  const cx = button.left + button.width / 2 - panel.left;
+  const cy = button.top + button.height / 2 - panel.top;
+  const radius = button.width / 2;
+  const startPoints: [number, number][] = [];
+  const endPoints: [number, number][] = [];
+
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / count;
+    const wobble =
+      1 + 0.07 * Math.sin(3 * angle + 0.6) + 0.04 * Math.cos(5 * angle);
+    startPoints.push([
+      cx + radius * wobble * Math.cos(angle),
+      cy + radius * wobble * Math.sin(angle),
+    ]);
+
+    const side = Math.floor(i / 5);
+    const step = (i % 5) / 5;
+    if (side === 0) endPoints.push([panel.width * step, 0]);
+    else if (side === 1) endPoints.push([panel.width, panel.height * step]);
+    else if (side === 2) endPoints.push([panel.width * (1 - step), panel.height]);
+    else endPoints.push([0, panel.height * (1 - step)]);
   }
 
-  const wrapper = document.createElement("div");
-  wrapper.setAttribute("aria-hidden", "true");
-  wrapper.style.cssText = [
-    "position:fixed",
-    `left:${area.left}px`,
-    `top:${area.top}px`,
-    `width:${w}px`,
-    `height:${h}px`,
-    "z-index:65",
-    "pointer-events:none",
-    "overflow:hidden",
-  ].join(";");
+  const format = (points: [number, number][]) =>
+    `polygon(${points.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})`;
 
-  const size = Math.hypot(w, h) * 2.2;
-  const blob = document.createElement("div");
-  blob.style.cssText = [
-    "position:absolute",
-    `left:${cx}px`,
-    `top:${cy}px`,
-    `width:${size}px`,
-    `height:${size}px`,
-    `margin-left:${-size / 2}px`,
-    `margin-top:${-size / 2}px`,
-    "border-radius:43% 57% 63% 37% / 45% 39% 61% 55%",
-    "background:var(--color-paper)",
-    "transform-origin:center",
-    "will-change:transform",
-  ].join(";");
+  const twist = (10 * Math.PI) / 180;
+  const midPoints = startPoints.map(([sx, sy], index): [number, number] => {
+    const [ex, ey] = endPoints[index]!;
+    const x = sx + (ex - sx) * 0.55;
+    const y = sy + (ey - sy) * 0.55;
+    return [
+      cx + (x - cx) * Math.cos(twist) - (y - cy) * Math.sin(twist),
+      cy + (x - cx) * Math.sin(twist) + (y - cy) * Math.cos(twist),
+    ];
+  });
 
-  const startScale = button.width / size;
-  const dx = w / 2 - cx;
-  const dy = h / 2 - cy;
-  const startTransform = `translate(0px, 0px) scale(${startScale}) rotate(-24deg)`;
-  const coverTransform = `translate(${dx}px, ${dy}px) scale(1) rotate(0deg)`;
-  const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
-  const animations: Animation[] = [];
-  let coverAt: number;
-  let total: number;
-
-  if (direction === "open") {
-    total = 1000;
-    coverAt = 980;
-    animations.push(
-      blob.animate(
-        [
-          { transform: startTransform, offset: 0 },
-          { transform: coverTransform, offset: 1 },
-        ],
-        { duration: total, easing: ease, fill: "both" },
-      ),
-    );
-  } else {
-    total = 460;
-    coverAt = 170;
-    animations.push(
-      blob.animate(
-        [
-          { transform: coverTransform, offset: 0 },
-          { transform: coverTransform, offset: 0.34 },
-          { transform: startTransform, offset: 1 },
-        ],
-        { duration: total, easing: ease, fill: "both" },
-      ),
-      wrapper.animate(
-        [
-          { opacity: 0, offset: 0 },
-          { opacity: 1, offset: 0.34 },
-          { opacity: 1, offset: 0.9 },
-          { opacity: 0, offset: 1 },
-        ],
-        { duration: total, fill: "both" },
-      ),
-    );
-  }
-
-  wrapper.appendChild(blob);
-  document.body.appendChild(wrapper);
-
-  const coverTimer = window.setTimeout(() => onCovered(), coverAt);
-  const endTimer = window.setTimeout(() => {
-    animations.forEach((animation) => animation.cancel());
-    wrapper.remove();
-  }, direction === "open" ? coverAt + 30 : total + 40);
-
-  return () => {
-    window.clearTimeout(coverTimer);
-    window.clearTimeout(endTimer);
-    animations.forEach((animation) => animation.cancel());
-    wrapper.remove();
+  return {
+    start: format(startPoints),
+    mid: format(midPoints),
+    end: format(endPoints),
   };
 }
 
@@ -197,7 +137,9 @@ export function AgentComposer({
 
   const keyboardOpen =
     viewport.height < document.documentElement.clientHeight - 120;
-  const panelBottom = keyboardOpen ? 0 : bottomInset;
+  // The capture button rises 12px above the bar; keep the sheet clear of it.
+  const captureOverhang = bottomInset > 0 ? 12 : 0;
+  const panelBottom = keyboardOpen ? 0 : bottomInset + captureOverhang;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -209,12 +151,6 @@ export function AgentComposer({
 
   return (
     <>
-      <div
-        data-open={open}
-        style={{ top: topInset, bottom: panelBottom }}
-        className="agent-backdrop fixed inset-x-0 z-[59] bg-ink/25"
-        onClick={onClose}
-      />
       <div
         ref={panelRef}
         role="dialog"
@@ -313,26 +249,49 @@ export function AgentButton({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const closeTimer = useRef<number | null>(null);
   const focusTimer = useRef<number | null>(null);
-  const blobRef = useRef<(() => void) | null>(null);
+
+  const animRef = useRef<Animation | null>(null);
+
+  const clearClip = (panel: HTMLDivElement | null) => {
+    if (panel) panel.style.clipPath = "";
+    animRef.current = null;
+  };
 
   const requestClose = useCallback(() => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
     if (focusTimer.current) window.clearTimeout(focusTimer.current);
-    blobRef.current?.();
-    blobRef.current = null;
 
     const panel = panelRef.current;
     const button = buttonRef.current;
     if (panel && button && !prefersReducedMotion()) {
-      blobRef.current = playBlob(
+      const computed = window.getComputedStyle(panel).clipPath;
+      animRef.current?.cancel();
+      const { start, mid, end } = blobPolygons(
         button.getBoundingClientRect(),
         panel.getBoundingClientRect(),
-        "close",
-        () => {
-          setOpen(false);
-          setMounted(false);
-        },
       );
+      const from = computed.startsWith("polygon") ? computed : end;
+      panel.style.clipPath = from;
+      const animation = panel.animate(
+        [
+          { clipPath: from, offset: 0 },
+          { clipPath: mid, offset: 0.55 },
+          { clipPath: start, offset: 1 },
+        ],
+        { duration: 460, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" },
+      );
+      animRef.current = animation;
+      animation.onfinish = () => {
+        clearClip(panel);
+        animation.cancel();
+        setOpen(false);
+        setMounted(false);
+      };
+      closeTimer.current = window.setTimeout(() => {
+        clearClip(panel);
+        setOpen(false);
+        setMounted(false);
+      }, 500);
       return;
     }
 
@@ -349,17 +308,21 @@ export function AgentButton({
       window.clearTimeout(focusTimer.current);
       focusTimer.current = null;
     }
-    blobRef.current?.();
-    blobRef.current = null;
-    flushSync(() => setMounted(true));
+    animRef.current?.cancel();
+    animRef.current = null;
+    const reduced = prefersReducedMotion();
+
+    flushSync(() => {
+      setMounted(true);
+      setOpen(true);
+    });
 
     const panel = panelRef.current;
     const button = buttonRef.current;
-    const reduced = prefersReducedMotion();
+    const input = inputRef.current;
 
     /* Keep the field focused without a keyboard, then arm it just before the
-       blob fades so the keypad rise finishes with the composer entrance. */
-    const input = inputRef.current;
+       blob finishes so the keypad rise finishes with the reveal. */
     if (input) {
       if (reduced) {
         input.focus({ preventScroll: true });
@@ -370,21 +333,30 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 830);
+        }, 800);
       }
     }
 
     if (panel && button && !reduced) {
-      blobRef.current = playBlob(
+      const { start, mid, end } = blobPolygons(
         button.getBoundingClientRect(),
         panel.getBoundingClientRect(),
-        "open",
-        () => setOpen(true),
       );
-      return;
+      panel.style.clipPath = start;
+      const animation = panel.animate(
+        [
+          { clipPath: start, offset: 0 },
+          { clipPath: mid, offset: 0.55 },
+          { clipPath: end, offset: 1 },
+        ],
+        { duration: 1000, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" },
+      );
+      animRef.current = animation;
+      animation.onfinish = () => {
+        clearClip(panel);
+        animation.cancel();
+      };
     }
-
-    setOpen(true);
   }
 
   useEffect(() => {
@@ -408,8 +380,8 @@ export function AgentButton({
     () => () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
       if (focusTimer.current) window.clearTimeout(focusTimer.current);
-      blobRef.current?.();
-      blobRef.current = null;
+      animRef.current?.cancel();
+      animRef.current = null;
     },
     [],
   );
@@ -434,7 +406,7 @@ export function AgentButton({
         onClick={openPanel}
         className={cn(
           "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full border border-line bg-surface text-ink-soft shadow-xl shadow-ink/15 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
-          open && "pointer-events-none",
+          open && "pointer-events-none opacity-0",
         )}
       >
         <AgentIcon className="size-6" />
