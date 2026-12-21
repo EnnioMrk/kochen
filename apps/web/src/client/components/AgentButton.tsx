@@ -426,14 +426,14 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 1050);
+        }, 1400);
       }
     }
 
     if (panel && button && !reduced) {
       const panelRect = panel.getBoundingClientRect();
       const buttonRect = button.getBoundingClientRect();
-      const { start, end } = blobPolygons(buttonRect, panelRect);
+      const { start, mid, end } = blobPolygons(buttonRect, panelRect);
       const { borderPanel, borderButton } = borderRects(buttonRect, panelRect);
       const outer = blobPolygons(borderButton, borderPanel);
       if (border) {
@@ -444,21 +444,38 @@ export function AgentButton({
         border.style.opacity = "1";
       }
       panel.style.clipPath = start;
-      const ease = "cubic-bezier(0.77, 0, 0.175, 1)";
-      const duration = 1050;
+      const duration = 1400;
       const panelAnimation = panel.animate(
         [
-          { clipPath: start, offset: 0 },
+          {
+            clipPath: start,
+            offset: 0,
+            easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+          },
+          {
+            clipPath: mid,
+            offset: 0.5,
+            easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+          },
           { clipPath: end, offset: 1 },
         ],
-        { duration, easing: ease, fill: "both" },
+        { duration, fill: "both" },
       );
       const borderAnimation = border?.animate(
         [
-          { clipPath: outer.start, offset: 0 },
+          {
+            clipPath: outer.start,
+            offset: 0,
+            easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+          },
+          {
+            clipPath: outer.mid,
+            offset: 0.5,
+            easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+          },
           { clipPath: outer.end, offset: 1 },
         ],
-        { duration, easing: ease, fill: "both" },
+        { duration, fill: "both" },
       );
       const borderFade = border?.animate(
         [
