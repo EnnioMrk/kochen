@@ -341,12 +341,10 @@ export function AgentButton({
         ? [panelAnimation, borderAnimation]
         : [panelAnimation];
       panelAnimation.onfinish = () => {
-        clearAnim(panel, border);
         setOpen(false);
         setMounted(false);
       };
       closeTimer.current = window.setTimeout(() => {
-        clearAnim(panel, border);
         setOpen(false);
         setMounted(false);
       }, 500);
@@ -392,7 +390,7 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 1000);
+        }, 870);
       }
     }
 
@@ -411,7 +409,7 @@ export function AgentButton({
       }
       panel.style.clipPath = start;
       const ease = "cubic-bezier(0.77, 0, 0.175, 1)";
-      const duration = 1200;
+      const duration = 1050;
       const panelAnimation = panel.animate(
         [
           { clipPath: start, offset: 0 },
