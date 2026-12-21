@@ -98,6 +98,23 @@ function blobPolygons(button: Box, panel: Box) {
   };
 }
 
+/** SVG mask with a transparent rounded-square hole for the capture button. */
+function cutoutMask(
+  width: number,
+  height: number,
+  holeTop: number,
+  size: number,
+  radius: number,
+) {
+  const x = width / 2 - size / 2;
+  const r = radius;
+  const hole =
+    `M${x + r} ${holeTop}H${x + size - r}A${r} ${r} 0 0 1 ${x + size} ${holeTop + r}V${holeTop + size - r}A${r} ${r} 0 0 1 ${x + size - r} ${holeTop + size}H${x + r}A${r} ${r} 0 0 1 ${x} ${holeTop + size - r}V${holeTop + r}A${r} ${r} 0 0 1 ${x + r} ${holeTop}Z`;
+  const outer = `M0 0H${width}V${height}H0Z`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'><path fill='white' fill-rule='evenodd' d='${outer} ${hole}'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
 function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -147,15 +164,17 @@ export function AgentComposer({
   const keyboardOpen =
     viewport.height < document.documentElement.clientHeight - 120;
   const panelBottom = keyboardOpen ? 0 : bottomInset;
-  /* On a phone the sheet reaches the nav bar and cuts a round notch around
-     the capture button that rises 10px above the bar. */
+  const panelHeight = viewport.height - topInset - viewport.offsetTop - panelBottom;
+  /* The capture button is a 44px rounded-2xl square that starts 9px above the
+     nav bar. Cut its exact shape out of the sheet and the outline. */
+  const panelWidth = document.documentElement.clientWidth;
   const notchMask =
     !keyboardOpen && bottomInset > 0
-      ? "radial-gradient(circle at 50% calc(100% + 12px), transparent 22px, black 22.5px)"
+      ? cutoutMask(panelWidth, panelHeight, panelHeight - 9, 44, 16)
       : undefined;
   const borderNotchMask =
     bottomInset > 0
-      ? "radial-gradient(circle at 50% calc(100% + 10px), transparent 24px, black 24.5px)"
+      ? cutoutMask(panelWidth + 4, panelHeight + 4, panelHeight - 7, 48, 18)
       : undefined;
 
   function submit(event: FormEvent) {
@@ -188,7 +207,7 @@ export function AgentComposer({
         data-open={open}
         style={{
           top: topInset + viewport.offsetTop,
-          height: viewport.height - topInset - viewport.offsetTop - panelBottom,
+          height: panelHeight,
           maskImage: notchMask,
           WebkitMaskImage: notchMask,
         }}
