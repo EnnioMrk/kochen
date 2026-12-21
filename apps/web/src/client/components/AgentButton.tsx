@@ -51,7 +51,7 @@ function blobPolygons(button: Box, panel: Box) {
   const count = 96;
   const startCx = button.left + button.width / 2 - panel.left;
   const startCy = button.top + button.height / 2 - panel.top;
-  const startRadius = button.width / 2;
+  const startRadius = (button.width / 2) * 1.25;
   const endCx = panel.width / 2;
   const endCy = panel.height / 2;
   const endRadius = Math.hypot(panel.width, panel.height) * 0.95;
@@ -490,7 +490,7 @@ export function AgentButton({
         onClick={openPanel}
         className={cn(
           "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full border border-line bg-surface text-ink-soft shadow-xl shadow-ink/15 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
-          open && "pointer-events-none opacity-0",
+          open && "pointer-events-none",
         )}
       >
         <AgentIcon className="size-6" />
