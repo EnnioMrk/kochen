@@ -48,7 +48,7 @@ type Message = { role: "agent" | "user"; text: string };
 type Box = { left: number; top: number; width: number; height: number };
 
 function blobPolygons(button: Box, panel: Box) {
-  const count = 20;
+  const count = 96;
   const startCx = button.left + button.width / 2 - panel.left;
   const startCy = button.top + button.height / 2 - panel.top;
   const startRadius = button.width / 2;
@@ -392,14 +392,14 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 800);
+        }, 1000);
       }
     }
 
     if (panel && button && !reduced) {
       const panelRect = panel.getBoundingClientRect();
       const buttonRect = button.getBoundingClientRect();
-      const { start, mid, end } = blobPolygons(buttonRect, panelRect);
+      const { start, end } = blobPolygons(buttonRect, panelRect);
       const { borderPanel, borderButton } = borderRects(buttonRect, panelRect);
       const outer = blobPolygons(borderButton, borderPanel);
       if (border) {
@@ -410,26 +410,32 @@ export function AgentButton({
         border.style.opacity = "1";
       }
       panel.style.clipPath = start;
-      const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
+      const ease = "cubic-bezier(0.77, 0, 0.175, 1)";
+      const duration = 1200;
       const panelAnimation = panel.animate(
         [
           { clipPath: start, offset: 0 },
-          { clipPath: mid, offset: 0.55 },
           { clipPath: end, offset: 1 },
         ],
-        { duration: 1000, easing: ease, fill: "both" },
+        { duration, easing: ease, fill: "both" },
       );
       const borderAnimation = border?.animate(
         [
-          { clipPath: outer.start, opacity: 1, offset: 0 },
-          { clipPath: outer.mid, opacity: 1, offset: 0.55 },
-          { clipPath: outer.end, opacity: 1, offset: 0.94 },
-          { clipPath: outer.end, opacity: 0, offset: 1 },
+          { clipPath: outer.start, offset: 0 },
+          { clipPath: outer.end, offset: 1 },
         ],
-        { duration: 1000, easing: ease, fill: "both" },
+        { duration, easing: ease, fill: "both" },
       );
-      animRef.current = borderAnimation
-        ? [panelAnimation, borderAnimation]
+      const borderFade = border?.animate(
+        [
+          { opacity: 1, offset: 0 },
+          { opacity: 1, offset: 0.92 },
+          { opacity: 0, offset: 1 },
+        ],
+        { duration, fill: "both" },
+      );
+      animRef.current = borderAnimation && borderFade
+        ? [panelAnimation, borderAnimation, borderFade]
         : [panelAnimation];
       panelAnimation.onfinish = () => {
         clearAnim(panel, border);
