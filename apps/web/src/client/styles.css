@@ -303,6 +303,10 @@ button, input, select, textarea {
 .agent-sheet {
   opacity: 0;
   pointer-events: none;
+  /* Match the mobile keypad rise as the visual viewport shrinks. */
+  transition:
+    top 220ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .agent-sheet[data-open="true"] {
@@ -310,26 +314,8 @@ button, input, select, textarea {
   pointer-events: auto;
 }
 
-.agent-header-icon {
-  opacity: 0;
-  transform: scale(0.55);
-  transition:
-    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1) 300ms,
-    transform 220ms cubic-bezier(0.23, 1, 0.32, 1) 300ms;
-}
-
-.agent-sheet[data-open="true"] .agent-header-icon {
-  opacity: 1;
-  transform: scale(1);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .agent-sheet {
-    transition: opacity 160ms ease;
-  }
-
-  .agent-header-icon {
-    transform: none;
     transition: opacity 160ms ease;
   }
 }
