@@ -146,9 +146,13 @@ export function AgentComposer({
 
   const keyboardOpen =
     viewport.height < document.documentElement.clientHeight - 120;
-  // The capture button rises 12px above the bar; keep the sheet clear of it.
-  const captureOverhang = bottomInset > 0 ? 12 : 0;
-  const panelBottom = keyboardOpen ? 0 : bottomInset + captureOverhang;
+  const panelBottom = keyboardOpen ? 0 : bottomInset;
+  /* On a phone the sheet reaches the nav bar and cuts a round notch around
+     the capture button that rises 10px above the bar. */
+  const notchMask =
+    !keyboardOpen && bottomInset > 0
+      ? "radial-gradient(circle 26px at 50% calc(100% + 12px), transparent 98%, black 100%)"
+      : undefined;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -175,6 +179,8 @@ export function AgentComposer({
         style={{
           top: topInset + viewport.offsetTop,
           height: viewport.height - topInset - viewport.offsetTop - panelBottom,
+          maskImage: notchMask,
+          WebkitMaskImage: notchMask,
         }}
         className="agent-sheet fixed inset-x-0 z-[60] flex flex-col overflow-hidden border-b border-line bg-paper shadow-xl"
       >
