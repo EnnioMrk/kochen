@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ArrowUp, X } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -100,6 +100,32 @@ export function AgentComposer({
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
+  const [viewport, setViewport] = useState(() => ({
+    height: window.visualViewport?.height ?? window.innerHeight,
+    offsetTop: window.visualViewport?.offsetTop ?? 0,
+  }));
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const update = () =>
+      setViewport({
+        height: vv?.height ?? window.innerHeight,
+        offsetTop: vv?.offsetTop ?? 0,
+      });
+    update();
+    vv?.addEventListener("resize", update);
+    vv?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => {
+      vv?.removeEventListener("resize", update);
+      vv?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  const keyboardOpen =
+    viewport.height < document.documentElement.clientHeight - 120;
+  const bottomInset = keyboardOpen ? "0px" : "var(--bottom-nav-height, 0px)";
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -113,7 +139,7 @@ export function AgentComposer({
     <>
       <div
         data-open={open}
-        className="agent-backdrop fixed inset-0 z-[59] bg-ink/30 backdrop-blur-[2px]"
+        className="agent-backdrop fixed inset-x-0 top-[var(--top-nav-height,3.5rem)] bottom-[var(--bottom-nav-height,0px)] z-[59] bg-ink/25"
         onClick={onClose}
       />
       <div
@@ -122,7 +148,11 @@ export function AgentComposer({
         aria-modal="true"
         aria-label="Rezeptor Assistent"
         data-open={open}
-        className="agent-sheet fixed inset-x-3 bottom-[calc(0.75rem+var(--safe-bottom))] z-[60] flex max-h-[min(72dvh,34rem)] flex-col overflow-hidden rounded-2xl border border-line bg-paper shadow-2xl sm:inset-x-auto sm:right-[calc(1.5rem+var(--safe-right))] sm:bottom-[calc(1.25rem+var(--safe-bottom))] sm:w-[24rem]"
+        style={{
+          top: `calc(var(--top-nav-height, 3.5rem) + ${viewport.offsetTop}px)`,
+          height: `calc(${viewport.height}px - var(--top-nav-height, 3.5rem) - ${viewport.offsetTop}px - ${bottomInset})`,
+        }}
+        className="agent-sheet fixed inset-x-0 z-[60] flex flex-col overflow-hidden border-b border-line bg-paper shadow-xl"
       >
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <span
@@ -145,7 +175,7 @@ export function AgentComposer({
           </button>
         </div>
 
-        <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
           <p className="max-w-[85%] rounded-2xl rounded-bl-md bg-surface px-3 py-2 text-sm text-ink">
             Hallo. Was soll ich für dich kochen oder planen?
           </p>
@@ -161,7 +191,11 @@ export function AgentComposer({
           ))}
         </div>
 
-        <form onSubmit={submit} className="border-t border-line p-3">
+        <form
+          onSubmit={submit}
+          className="shrink-0 border-t border-line p-3"
+          style={{ paddingBottom: keyboardOpen ? undefined : "calc(0.75rem + var(--safe-bottom))" }}
+        >
           <div className="flex items-end gap-2 rounded-2xl border border-line bg-surface px-3 py-2 focus-within:border-brand">
             <textarea
               ref={inputRef}
@@ -214,13 +248,13 @@ export function AgentButton({ pathname }: { pathname: string }) {
       window.clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-    setMounted(true);
+    flushSync(() => setMounted(true));
+    inputRef.current?.focus({ preventScroll: true });
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = window.requestAnimationFrame(() => {
         setOpen(true);
         const button = buttonRef.current;
         const target = headerIconRef.current;
-        inputRef.current?.focus({ preventScroll: true });
         flySparkle(button, target);
       });
     });

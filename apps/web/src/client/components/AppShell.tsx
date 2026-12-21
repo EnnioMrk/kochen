@@ -85,15 +85,22 @@ export function AppShell() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const bottomNavRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const [bottomNavHeight, setBottomNavHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
 
   useEffect(() => {
     const nav = bottomNavRef.current;
-    if (!nav) return;
-    const measure = () => setBottomNavHeight(nav.getBoundingClientRect().height);
+    const header = headerRef.current;
+    if (!nav || !header) return;
+    const measure = () => {
+      setBottomNavHeight(nav.getBoundingClientRect().height);
+      setHeaderHeight(header.getBoundingClientRect().height);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(nav);
+    observer.observe(header);
     return () => observer.disconnect();
   }, [me, location.pathname]);
 
@@ -144,12 +151,16 @@ export function AppShell() {
       <div
         className="min-h-dvh pb-24 md:pb-10"
         style={
-          bottomNavHeight
-            ? ({ "--bottom-nav-height": `${bottomNavHeight}px` } as CSSProperties)
+          bottomNavHeight || headerHeight
+            ? ({
+                "--bottom-nav-height": `${bottomNavHeight}px`,
+                "--top-nav-height": `${headerHeight}px`,
+              } as CSSProperties)
             : undefined
         }
       >
         <header
+          ref={headerRef}
           className="sticky top-0 z-40 border-b border-line/70 bg-paper/85 backdrop-blur-md"
           style={{ paddingTop: "var(--safe-top)" }}
         >
