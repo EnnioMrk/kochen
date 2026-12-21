@@ -302,10 +302,12 @@ button, input, select, textarea {
    clip path from the button itself with WAAPI in AgentButton.tsx. */
 .agent-sheet {
   opacity: 0;
+  pointer-events: none;
 }
 
 .agent-sheet[data-open="true"] {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .agent-header-icon {

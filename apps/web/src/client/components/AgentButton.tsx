@@ -75,8 +75,8 @@ function flySparkle(button: HTMLElement | null, target: HTMLElement | null) {
       { transform: `translate(${dx}px, ${dy}px) scale(0.72) rotate(90deg)`, opacity: 0 },
     ],
     {
-      duration: 420,
-      delay: 40,
+      duration: 320,
+      delay: 0,
       easing: "cubic-bezier(0.23, 1, 0.32, 1)",
       fill: "both",
     },
@@ -85,49 +85,277 @@ function flySparkle(button: HTMLElement | null, target: HTMLElement | null) {
   animation.oncancel = () => node.remove();
 }
 
+let gooFilterCount = 0;
+
 /**
- * An iris opens from the exact button circle to the full sheet. Sixteen
- * vertices travel from the button ring to the sheet edges while a slight
- * mid-turn reads like the blades of the Rezeptor camera-lens mark.
+ * A gooey sauce splash blooms out of the exact button circle, swallows the
+ * main area, and drains back into the button. While it hides the swap, the
+ * panel appears or disappears behind the splash. Sparkles and steam ride the
+ * splash like a dish landing on the pass.
  */
-function irisPolygons(button: DOMRect, panel: DOMRect) {
-  const count = 16;
-  const cx = button.left + button.width / 2 - panel.left;
-  const cy = button.top + button.height / 2 - panel.top;
-  const radius = button.width / 2;
-  const startPoints: [number, number][] = [];
-  const endPoints: [number, number][] = [];
-
-  for (let i = 0; i < count; i++) {
-    const angle = (-3 * Math.PI) / 4 + (i * 2 * Math.PI) / count;
-    startPoints.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
-
-    const side = Math.floor(i / 4);
-    const step = (i % 4) / 4;
-    if (side === 0) endPoints.push([panel.width * step, 0]);
-    else if (side === 1) endPoints.push([panel.width, panel.height * step]);
-    else if (side === 2) endPoints.push([panel.width * (1 - step), panel.height]);
-    else endPoints.push([0, panel.height * (1 - step)]);
+function playSplash(
+  button: DOMRect,
+  area: DOMRect,
+  onCovered: () => void,
+): () => void {
+  const w = Math.max(1, area.width);
+  const h = Math.max(1, area.height);
+  const cx = button.left + button.width / 2 - area.left;
+  const cy = button.top + button.height / 2 - area.top;
+  if (!button.width || !area.width || !area.height) {
+    onCovered();
+    return () => {};
   }
 
-  const format = (points: [number, number][]) =>
-    `polygon(${points.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})`;
+  const NS = "http://www.w3.org/2000/svg";
+  const wrapper = document.createElement("div");
+  wrapper.setAttribute("aria-hidden", "true");
+  wrapper.style.cssText = [
+    "position:fixed",
+    `left:${area.left}px`,
+    `top:${area.top}px`,
+    `width:${w}px`,
+    `height:${h}px`,
+    "z-index:65",
+    "pointer-events:none",
+    "overflow:hidden",
+  ].join(";");
 
-  const twist = (14 * Math.PI) / 180;
-  const midPoints = startPoints.map(([sx, sy], index): [number, number] => {
-    const [ex, ey] = endPoints[index]!;
-    const x = sx + (ex - sx) * 0.42;
-    const y = sy + (ey - sy) * 0.42;
-    return [
-      cx + (x - cx) * Math.cos(twist) - (y - cy) * Math.sin(twist),
-      cy + (x - cx) * Math.sin(twist) + (y - cy) * Math.cos(twist),
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", "100%");
+  svg.style.display = "block";
+
+  const filterId = `agent-goo-${++gooFilterCount}`;
+  const defs = document.createElementNS(NS, "defs");
+  defs.innerHTML = `
+    <filter id="${filterId}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="16" result="blur" />
+      <feColorMatrix in="blur" mode="matrix"
+        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 28 -13" result="goo" />
+    </filter>`;
+  svg.appendChild(defs);
+
+  const animations: Animation[] = [];
+  const duration = 640;
+  const coverAt = 300;
+
+  function circle(r: number): SVGCircleElement {
+    const el = document.createElementNS(NS, "circle");
+    el.setAttribute("cx", String(cx));
+    el.setAttribute("cy", String(cy));
+    el.setAttribute("r", String(r));
+    el.style.transformBox = "fill-box";
+    el.style.transformOrigin = "center";
+    return el;
+  }
+
+  /* Liquid body: one main blob covers the area; satellites bulge and split
+     off as gooey lobes, then all of them drain back into the button. */
+  const goo = document.createElementNS(NS, "g");
+  goo.setAttribute("filter", `url(#${filterId})`);
+  goo.setAttribute("fill", "var(--color-brand)");
+
+  const r0 = Math.max(20, button.width / 2);
+  const expand = [
+    { transform: "translate(0px, 0px) scale(1)", offset: 0 },
+    { transform: "translate(0px, 0px) scale(1.18)", offset: 0.08 },
+    {
+      transform: `translate(${w / 2 - cx}px, ${h / 2 - cy}px) scale(${(Math.hypot(w, h) * 1.1) / r0})`,
+      offset: 0.47,
+    },
+    {
+      transform: `translate(${w / 2 - cx}px, ${h / 2 - cy}px) scale(${(Math.hypot(w, h) * 1.1) / r0})`,
+      offset: 0.58,
+    },
+    { transform: "translate(0px, 0px) scale(1)", offset: 1 },
+  ];
+  const main = circle(r0);
+  goo.appendChild(main);
+  animations.push(
+    main.animate(expand, {
+      duration,
+      easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+      fill: "both",
+    }),
+  );
+
+  const angles = [-2.55, -1.95, -1.25, -0.55, 0.2, 2.85];
+  const radii = [14, 10, 15, 11, 13, 9];
+  angles.forEach((angle, i) => {
+    const rad = radii[i]!;
+    const dist = (Math.min(w, h) / 2) * (0.55 + (i % 3) * 0.12);
+    const tx = cx + Math.cos(angle) * dist * 1.35;
+    const ty = cy + Math.sin(angle) * dist;
+    const lobe = circle(rad);
+    goo.appendChild(lobe);
+    const delay = 12 + i * 14;
+    const frames = [
+      { transform: "translate(0px, 0px) scale(1)", offset: 0 },
+      {
+        transform: `translate(${tx - cx}px, ${ty - cy}px) scale(${2.8 + (i % 3) * 0.5})`,
+        offset: 0.5,
+      },
+      {
+        transform: `translate(${tx - cx}px, ${ty - cy}px) scale(${2.8 + (i % 3) * 0.5})`,
+        offset: 0.58,
+      },
+      { transform: "translate(0px, 0px) scale(1)", offset: 1 },
     ];
+    animations.push(
+      lobe.animate(frames, {
+        duration,
+        delay,
+        easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+        fill: "both",
+      }),
+    );
   });
 
-  return {
-    start: format(startPoints),
-    mid: format(midPoints),
-    end: format(endPoints),
+  /* Droplets fly further than the body, then get swallowed again. */
+  const drops = [5, 8, 4, 7, 6, 9, 5, 8];
+  drops.forEach((radius, i) => {
+    const angle = -2.9 + i * 0.78;
+    const reach = (Math.min(w, h) / 2) * (0.92 + (i % 4) * 0.16);
+    const tx = cx + Math.cos(angle) * reach * 1.45;
+    const ty = cy + Math.sin(angle) * reach;
+    const drop = circle(radius);
+    goo.appendChild(drop);
+    animations.push(
+      drop.animate(
+        [
+          { transform: "translate(0px, 0px) scale(1)", offset: 0 },
+          {
+            transform: `translate(${tx - cx}px, ${ty - cy}px) scale(${1.4 + (i % 3) * 0.3})`,
+            offset: 0.46,
+          },
+          {
+            transform: `translate(${tx - cx}px, ${ty - cy}px) scale(${1.4 + (i % 3) * 0.3})`,
+            offset: 0.58,
+          },
+          { transform: "translate(0px, 0px) scale(0.6)", offset: 1 },
+        ],
+        {
+          duration,
+          delay: 24 + i * 10,
+          easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+          fill: "both",
+        },
+      ),
+    );
+  });
+
+  goo.animate(
+    [
+      { opacity: 1, offset: 0 },
+      { opacity: 1, offset: 0.88 },
+      { opacity: 0, offset: 1 },
+    ],
+    { duration, fill: "both" },
+  );
+  svg.appendChild(goo);
+
+  /* Crisp sparkles spin out from the button. */
+  const starShape =
+    "M0 -9C1.8 -3 3 -1.8 9 0C3 1.8 1.8 3 0 9C-1.8 3 -3 1.8 -9 0C-3 -1.8 -1.8 -3 0 -9Z";
+  const starAngles = [-2.45, -1.75, -1.05, -0.35, 0.35, 2.75];
+  starAngles.forEach((angle, i) => {
+    const star = document.createElementNS(NS, "path");
+    star.setAttribute("d", starShape);
+    star.setAttribute("fill", "var(--color-paper)");
+    star.style.transformBox = "fill-box";
+    star.style.transformOrigin = "center";
+    const dist = (Math.min(w, h) / 2) * (0.6 + (i % 3) * 0.14);
+    const dx = Math.cos(angle) * dist * 1.35;
+    const dy = Math.sin(angle) * dist;
+    const startScale = 0.5 + (i % 3) * 0.25;
+    svg.appendChild(star);
+    animations.push(
+      star.animate(
+        [
+          {
+            transform: `translate(${cx}px, ${cy}px) scale(${startScale * 0.3}) rotate(-50deg)`,
+            opacity: 0,
+            offset: 0,
+          },
+          {
+            transform: `translate(${cx + dx * 0.55}px, ${cy + dy * 0.55}px) scale(${startScale}) rotate(35deg)`,
+            opacity: 1,
+            offset: 0.4,
+          },
+          {
+            transform: `translate(${cx + dx}px, ${cy + dy}px) scale(${startScale * 0.35}) rotate(150deg)`,
+            opacity: 0,
+            offset: 1,
+          },
+        ],
+        {
+          duration: 520,
+          delay: 20 + i * 22,
+          easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+          fill: "both",
+        },
+      ),
+    );
+  });
+
+  /* Three curls of steam rise off the splash. */
+  const steamShape =
+    "M0 0C-7 -10 7 -20 0 -32C-6 -42 4 -50 0 -58";
+  [-16, 0, 16].forEach((offset, i) => {
+    const steam = document.createElementNS(NS, "path");
+    steam.setAttribute("d", steamShape);
+    steam.setAttribute("fill", "none");
+    steam.setAttribute("stroke", "var(--color-paper)");
+    steam.setAttribute("stroke-width", "2.4");
+    steam.setAttribute("stroke-linecap", "round");
+    steam.style.transformBox = "fill-box";
+    steam.style.transformOrigin = "center bottom";
+    svg.appendChild(steam);
+    animations.push(
+      steam.animate(
+        [
+          {
+            transform: `translate(${cx + offset}px, ${cy - 8}px) translateY(8px) scaleY(0.5)`,
+            opacity: 0,
+            offset: 0,
+          },
+          {
+            transform: `translate(${cx + offset}px, ${cy - 8}px) translateY(-26px) scaleY(0.9)`,
+            opacity: 0.8,
+            offset: 0.35,
+          },
+          {
+            transform: `translate(${cx + offset}px, ${cy - 8}px) translateY(-74px) scaleY(1.15)`,
+            opacity: 0,
+            offset: 1,
+          },
+        ],
+        {
+          duration: 560,
+          delay: 30 + i * 30,
+          easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+          fill: "both",
+        },
+      ),
+    );
+  });
+
+  wrapper.appendChild(svg);
+  document.body.appendChild(wrapper);
+
+  const coverTimer = window.setTimeout(() => onCovered(), coverAt);
+  const endTimer = window.setTimeout(() => {
+    animations.forEach((animation) => animation.cancel());
+    wrapper.remove();
+  }, duration + 50);
+
+  return () => {
+    window.clearTimeout(coverTimer);
+    window.clearTimeout(endTimer);
+    animations.forEach((animation) => animation.cancel());
+    wrapper.remove();
   };
 }
 
@@ -285,45 +513,28 @@ export function AgentButton({ pathname }: { pathname: string }) {
   const headerIconRef = useRef<HTMLSpanElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const closeTimer = useRef<number | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const irisRef = useRef<Animation | null>(null);
+  const splashRef = useRef<(() => void) | null>(null);
 
   const requestClose = useCallback(() => {
-    setOpen(false);
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    splashRef.current?.();
+    splashRef.current = null;
 
     const panel = panelRef.current;
     const button = buttonRef.current;
     if (panel && button && !prefersReducedMotion()) {
-      const style = window.getComputedStyle(panel);
-      const fromClip = style.clipPath.startsWith("polygon") ? style.clipPath : "none";
-      const fromOpacity = Number.parseFloat(style.opacity);
-      irisRef.current?.cancel();
-      const { start, mid, end } = irisPolygons(
+      splashRef.current = playSplash(
         button.getBoundingClientRect(),
         panel.getBoundingClientRect(),
-      );
-      const animation = panel.animate(
-        [
-          { clipPath: fromClip === "none" ? end : fromClip, opacity: fromOpacity },
-          { clipPath: mid, opacity: 1, offset: 0.4 },
-          { clipPath: start, opacity: 0 },
-        ],
-        {
-          duration: 320,
-          easing: "cubic-bezier(0.32, 0.72, 0, 1)",
-          fill: "both",
+        () => {
+          setOpen(false);
+          setMounted(false);
         },
       );
-      irisRef.current = animation;
-      animation.onfinish = () => {
-        if (closeTimer.current) window.clearTimeout(closeTimer.current);
-        setMounted(false);
-      };
-      closeTimer.current = window.setTimeout(() => setMounted(false), 380);
       return;
     }
 
+    setOpen(false);
     closeTimer.current = window.setTimeout(() => setMounted(false), 160);
   }, []);
 
@@ -332,37 +543,36 @@ export function AgentButton({ pathname }: { pathname: string }) {
       window.clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
+    splashRef.current?.();
+    splashRef.current = null;
     flushSync(() => setMounted(true));
     inputRef.current?.focus({ preventScroll: true });
 
     const panel = panelRef.current;
     const button = buttonRef.current;
     if (panel && button && !prefersReducedMotion()) {
-      irisRef.current?.cancel();
-      const { start, mid, end } = irisPolygons(
+      splashRef.current = playSplash(
         button.getBoundingClientRect(),
         panel.getBoundingClientRect(),
-      );
-      irisRef.current = panel.animate(
-        [
-          { clipPath: start, opacity: 0 },
-          { clipPath: mid, opacity: 1, offset: 0.35 },
-          { clipPath: end, opacity: 1 },
-        ],
-        {
-          duration: 460,
-          easing: "cubic-bezier(0.32, 0.72, 0, 1)",
-          fill: "both",
+        () => {
+          setOpen(true);
+          panel.animate(
+            [
+              { transform: "translateY(10px) scale(0.985)" },
+              { transform: "none" },
+            ],
+            {
+              duration: 340,
+              easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+            },
+          );
+          flySparkle(buttonRef.current, headerIconRef.current);
         },
       );
+      return;
     }
 
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = window.requestAnimationFrame(() => {
-        setOpen(true);
-        flySparkle(buttonRef.current, headerIconRef.current);
-      });
-    });
+    setOpen(true);
   }
 
   useEffect(() => {
@@ -385,8 +595,8 @@ export function AgentButton({ pathname }: { pathname: string }) {
   useEffect(
     () => () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
-      if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
-      irisRef.current?.cancel();
+      splashRef.current?.();
+      splashRef.current = null;
     },
     [],
   );
