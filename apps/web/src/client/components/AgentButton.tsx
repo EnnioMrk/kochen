@@ -99,15 +99,15 @@ function playBlob(
   let total: number;
 
   if (direction === "open") {
-    total = 560;
-    coverAt = 290;
+    total = 860;
+    coverAt = 430;
     animations.push(
       blob.animate(
         [
           { transform: startTransform, offset: 0 },
           { transform: coverTransform, offset: 1 },
         ],
-        { duration: 500, easing: ease, fill: "both" },
+        { duration: 780, easing: ease, fill: "both" },
       ),
       wrapper.animate(
         [
@@ -378,7 +378,7 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 400);
+        }, 680);
       }
     }
 
@@ -441,8 +441,8 @@ export function AgentButton({
         title="Rezeptor Assistent"
         onClick={openPanel}
         className={cn(
-          "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full bg-brand text-on-brand shadow-lg shadow-brand/25 transition duration-150 hover:bg-brand-dark active:scale-95 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
-          open && "pointer-events-none opacity-0",
+          "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full border border-line bg-surface text-brand shadow-xl shadow-ink/15 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
+          open && "pointer-events-none",
         )}
       >
         <AgentIcon className="size-6" />
