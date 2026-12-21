@@ -179,12 +179,8 @@ export function AgentComposer({
         className="agent-sheet fixed inset-x-0 z-[60] flex flex-col overflow-hidden border-b border-line bg-paper shadow-xl"
       >
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand text-on-brand">
-            <AgentIcon className="size-5" />
-          </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-base leading-tight">Rezeptor Assistent</h2>
-            <p className="truncate text-xs text-ink-soft">Frag nach Rezepten, Einkauf oder Kochen.</p>
           </div>
           <button
             type="button"
@@ -198,7 +194,7 @@ export function AgentComposer({
 
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
           <p className="max-w-[85%] rounded-2xl rounded-bl-md bg-surface px-3 py-2 text-sm text-ink">
-            Hallo. Was soll ich für dich kochen oder planen?
+            Hallo. Frag mich nach Rezepten, Kochschritten oder was auf die Einkaufsliste soll.
           </p>
           {messages.map((message, index) => (
             <p
