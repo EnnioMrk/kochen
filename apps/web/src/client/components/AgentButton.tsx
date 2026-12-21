@@ -45,7 +45,9 @@ type Message = { role: "agent" | "user"; text: string };
  * exact sheet rectangle. The mid shape twists slightly so the reveal reads
  * like a growing blob, not a plain circle.
  */
-function blobPolygons(button: DOMRect, panel: DOMRect) {
+type Box = { left: number; top: number; width: number; height: number };
+
+function blobPolygons(button: Box, panel: Box) {
   const count = 20;
   const cx = button.left + button.width / 2 - panel.left;
   const cy = button.top + button.height / 2 - panel.top;
@@ -99,6 +101,7 @@ export function AgentComposer({
   open,
   onClose,
   panelRef,
+  borderRef,
   inputRef,
   topInset,
   bottomInset,
@@ -106,6 +109,7 @@ export function AgentComposer({
   open: boolean;
   onClose: () => void;
   panelRef: RefObject<HTMLDivElement | null>;
+  borderRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   topInset: number;
   bottomInset: number;
@@ -151,6 +155,12 @@ export function AgentComposer({
 
   return (
     <>
+      <div
+        ref={borderRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed"
+        style={{ zIndex: 59, opacity: 0, background: "var(--color-line)" }}
+      />
       <div
         ref={panelRef}
         role="dialog"
@@ -246,15 +256,37 @@ export function AgentButton({
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const borderRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const closeTimer = useRef<number | null>(null);
   const focusTimer = useRef<number | null>(null);
+  const animRef = useRef<Animation[]>([]);
 
-  const animRef = useRef<Animation | null>(null);
-
-  const clearClip = (panel: HTMLDivElement | null) => {
+  const clearAnim = (panel: HTMLDivElement | null, border: HTMLDivElement | null) => {
+    animRef.current.forEach((animation) => animation.cancel());
+    animRef.current = [];
     if (panel) panel.style.clipPath = "";
-    animRef.current = null;
+    if (border) {
+      border.style.clipPath = "";
+      border.style.opacity = "0";
+    }
+  };
+
+  const borderRects = (button: DOMRect, panel: DOMRect) => {
+    const inset = 2;
+    const borderPanel = {
+      left: panel.left - inset,
+      top: panel.top - inset,
+      width: panel.width + inset * 2,
+      height: panel.height + inset * 2,
+    };
+    const borderButton = {
+      left: button.left - inset,
+      top: button.top - inset,
+      width: button.width + inset * 2,
+      height: button.height + inset * 2,
+    };
+    return { borderPanel, borderButton };
   };
 
   const requestClose = useCallback(() => {
@@ -262,33 +294,54 @@ export function AgentButton({
     if (focusTimer.current) window.clearTimeout(focusTimer.current);
 
     const panel = panelRef.current;
+    const border = borderRef.current;
     const button = buttonRef.current;
     if (panel && button && !prefersReducedMotion()) {
+      const panelRect = panel.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
       const computed = window.getComputedStyle(panel).clipPath;
-      animRef.current?.cancel();
-      const { start, mid, end } = blobPolygons(
-        button.getBoundingClientRect(),
-        panel.getBoundingClientRect(),
-      );
+      animRef.current.forEach((animation) => animation.cancel());
+      animRef.current = [];
+      const { start, mid, end } = blobPolygons(buttonRect, panelRect);
       const from = computed.startsWith("polygon") ? computed : end;
+      const { borderPanel, borderButton } = borderRects(buttonRect, panelRect);
+      const outer = blobPolygons(borderButton, borderPanel);
+      if (border) {
+        border.style.left = `${borderPanel.left}px`;
+        border.style.top = `${borderPanel.top}px`;
+        border.style.width = `${borderPanel.width}px`;
+        border.style.height = `${borderPanel.height}px`;
+        border.style.opacity = "1";
+      }
       panel.style.clipPath = from;
-      const animation = panel.animate(
+      const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
+      const panelAnimation = panel.animate(
         [
           { clipPath: from, offset: 0 },
           { clipPath: mid, offset: 0.55 },
           { clipPath: start, offset: 1 },
         ],
-        { duration: 460, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" },
+        { duration: 460, easing: ease, fill: "both" },
       );
-      animRef.current = animation;
-      animation.onfinish = () => {
-        clearClip(panel);
-        animation.cancel();
+      const borderAnimation = border?.animate(
+        [
+          { clipPath: outer.end, opacity: 1, offset: 0 },
+          { clipPath: outer.mid, opacity: 1, offset: 0.55 },
+          { clipPath: outer.start, opacity: 1, offset: 0.88 },
+          { clipPath: outer.start, opacity: 0, offset: 1 },
+        ],
+        { duration: 460, easing: ease, fill: "both" },
+      );
+      animRef.current = borderAnimation
+        ? [panelAnimation, borderAnimation]
+        : [panelAnimation];
+      panelAnimation.onfinish = () => {
+        clearAnim(panel, border);
         setOpen(false);
         setMounted(false);
       };
       closeTimer.current = window.setTimeout(() => {
-        clearClip(panel);
+        clearAnim(panel, border);
         setOpen(false);
         setMounted(false);
       }, 500);
@@ -308,8 +361,8 @@ export function AgentButton({
       window.clearTimeout(focusTimer.current);
       focusTimer.current = null;
     }
-    animRef.current?.cancel();
-    animRef.current = null;
+    animRef.current.forEach((animation) => animation.cancel());
+    animRef.current = [];
     const reduced = prefersReducedMotion();
 
     flushSync(() => {
@@ -318,6 +371,7 @@ export function AgentButton({
     });
 
     const panel = panelRef.current;
+    const border = borderRef.current;
     const button = buttonRef.current;
     const input = inputRef.current;
 
@@ -338,23 +392,42 @@ export function AgentButton({
     }
 
     if (panel && button && !reduced) {
-      const { start, mid, end } = blobPolygons(
-        button.getBoundingClientRect(),
-        panel.getBoundingClientRect(),
-      );
+      const panelRect = panel.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      const { start, mid, end } = blobPolygons(buttonRect, panelRect);
+      const { borderPanel, borderButton } = borderRects(buttonRect, panelRect);
+      const outer = blobPolygons(borderButton, borderPanel);
+      if (border) {
+        border.style.left = `${borderPanel.left}px`;
+        border.style.top = `${borderPanel.top}px`;
+        border.style.width = `${borderPanel.width}px`;
+        border.style.height = `${borderPanel.height}px`;
+        border.style.opacity = "1";
+      }
       panel.style.clipPath = start;
-      const animation = panel.animate(
+      const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
+      const panelAnimation = panel.animate(
         [
           { clipPath: start, offset: 0 },
           { clipPath: mid, offset: 0.55 },
           { clipPath: end, offset: 1 },
         ],
-        { duration: 1000, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" },
+        { duration: 1000, easing: ease, fill: "both" },
       );
-      animRef.current = animation;
-      animation.onfinish = () => {
-        clearClip(panel);
-        animation.cancel();
+      const borderAnimation = border?.animate(
+        [
+          { clipPath: outer.start, opacity: 1, offset: 0 },
+          { clipPath: outer.mid, opacity: 1, offset: 0.55 },
+          { clipPath: outer.end, opacity: 1, offset: 0.94 },
+          { clipPath: outer.end, opacity: 0, offset: 1 },
+        ],
+        { duration: 1000, easing: ease, fill: "both" },
+      );
+      animRef.current = borderAnimation
+        ? [panelAnimation, borderAnimation]
+        : [panelAnimation];
+      panelAnimation.onfinish = () => {
+        clearAnim(panel, border);
       };
     }
   }
@@ -380,8 +453,8 @@ export function AgentButton({
     () => () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
       if (focusTimer.current) window.clearTimeout(focusTimer.current);
-      animRef.current?.cancel();
-      animRef.current = null;
+      animRef.current.forEach((animation) => animation.cancel());
+      animRef.current = [];
     },
     [],
   );
@@ -417,6 +490,7 @@ export function AgentButton({
               open={open}
               onClose={requestClose}
               panelRef={panelRef}
+              borderRef={borderRef}
               inputRef={inputRef}
               topInset={topInset}
               bottomInset={bottomInset}
