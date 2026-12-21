@@ -298,41 +298,22 @@ button, input, select, textarea {
   opacity: 1;
 }
 
+/* The sheet has no normal CSS transition: opening and closing animate the
+   clip path from the button itself with WAAPI in AgentButton.tsx. */
 .agent-sheet {
-  transform-origin: right bottom;
   opacity: 0;
-  transform: translateY(10px) scale(0.99);
-  clip-path: inset(calc(100% - 3rem) 0 0 calc(100% - 3rem) round 999px);
-  transition:
-    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 320ms cubic-bezier(0.32, 0.72, 0, 1),
-    clip-path 360ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .agent-sheet[data-open="true"] {
   opacity: 1;
-  transform: translateY(0) scale(1);
-  clip-path: inset(0 0 0 0);
-}
-
-@media (min-width: 640px) {
-  .agent-sheet {
-    transform: translateY(14px) scale(0.95);
-    clip-path: inset(calc(100% - 3rem) 0 0 calc(100% - 3rem) round 999px);
-  }
-
-  .agent-sheet[data-open="true"] {
-    transform: translateY(0) scale(1);
-    clip-path: inset(0 0 0 0);
-  }
 }
 
 .agent-header-icon {
   opacity: 0;
   transform: scale(0.55);
   transition:
-    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1) 230ms,
-    transform 240ms cubic-bezier(0.23, 1, 0.32, 1) 230ms;
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1) 300ms,
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1) 300ms;
 }
 
 .agent-sheet[data-open="true"] .agent-header-icon {
@@ -342,14 +323,7 @@ button, input, select, textarea {
 
 @media (prefers-reduced-motion: reduce) {
   .agent-sheet {
-    clip-path: none;
-    transform: none;
     transition: opacity 160ms ease;
-  }
-
-  .agent-sheet[data-open="true"] {
-    clip-path: none;
-    transform: none;
   }
 
   .agent-header-icon {

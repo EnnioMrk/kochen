@@ -85,6 +85,56 @@ function flySparkle(button: HTMLElement | null, target: HTMLElement | null) {
   animation.oncancel = () => node.remove();
 }
 
+/**
+ * An iris opens from the exact button circle to the full sheet. Sixteen
+ * vertices travel from the button ring to the sheet edges while a slight
+ * mid-turn reads like the blades of the Rezeptor camera-lens mark.
+ */
+function irisPolygons(button: DOMRect, panel: DOMRect) {
+  const count = 16;
+  const cx = button.left + button.width / 2 - panel.left;
+  const cy = button.top + button.height / 2 - panel.top;
+  const radius = button.width / 2;
+  const startPoints: [number, number][] = [];
+  const endPoints: [number, number][] = [];
+
+  for (let i = 0; i < count; i++) {
+    const angle = (-3 * Math.PI) / 4 + (i * 2 * Math.PI) / count;
+    startPoints.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
+
+    const side = Math.floor(i / 4);
+    const step = (i % 4) / 4;
+    if (side === 0) endPoints.push([panel.width * step, 0]);
+    else if (side === 1) endPoints.push([panel.width, panel.height * step]);
+    else if (side === 2) endPoints.push([panel.width * (1 - step), panel.height]);
+    else endPoints.push([0, panel.height * (1 - step)]);
+  }
+
+  const format = (points: [number, number][]) =>
+    `polygon(${points.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})`;
+
+  const twist = (14 * Math.PI) / 180;
+  const midPoints = startPoints.map(([sx, sy], index): [number, number] => {
+    const [ex, ey] = endPoints[index]!;
+    const x = sx + (ex - sx) * 0.42;
+    const y = sy + (ey - sy) * 0.42;
+    return [
+      cx + (x - cx) * Math.cos(twist) - (y - cy) * Math.sin(twist),
+      cy + (x - cx) * Math.sin(twist) + (y - cy) * Math.cos(twist),
+    ];
+  });
+
+  return {
+    start: format(startPoints),
+    mid: format(midPoints),
+    end: format(endPoints),
+  };
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function AgentComposer({
   open,
   onClose,
@@ -236,11 +286,45 @@ export function AgentButton({ pathname }: { pathname: string }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const closeTimer = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+  const irisRef = useRef<Animation | null>(null);
 
   const requestClose = useCallback(() => {
     setOpen(false);
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => setMounted(false), 360);
+
+    const panel = panelRef.current;
+    const button = buttonRef.current;
+    if (panel && button && !prefersReducedMotion()) {
+      const style = window.getComputedStyle(panel);
+      const fromClip = style.clipPath.startsWith("polygon") ? style.clipPath : "none";
+      const fromOpacity = Number.parseFloat(style.opacity);
+      irisRef.current?.cancel();
+      const { start, mid, end } = irisPolygons(
+        button.getBoundingClientRect(),
+        panel.getBoundingClientRect(),
+      );
+      const animation = panel.animate(
+        [
+          { clipPath: fromClip === "none" ? end : fromClip, opacity: fromOpacity },
+          { clipPath: mid, opacity: 1, offset: 0.4 },
+          { clipPath: start, opacity: 0 },
+        ],
+        {
+          duration: 320,
+          easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+          fill: "both",
+        },
+      );
+      irisRef.current = animation;
+      animation.onfinish = () => {
+        if (closeTimer.current) window.clearTimeout(closeTimer.current);
+        setMounted(false);
+      };
+      closeTimer.current = window.setTimeout(() => setMounted(false), 380);
+      return;
+    }
+
+    closeTimer.current = window.setTimeout(() => setMounted(false), 160);
   }, []);
 
   function openPanel() {
@@ -250,12 +334,33 @@ export function AgentButton({ pathname }: { pathname: string }) {
     }
     flushSync(() => setMounted(true));
     inputRef.current?.focus({ preventScroll: true });
+
+    const panel = panelRef.current;
+    const button = buttonRef.current;
+    if (panel && button && !prefersReducedMotion()) {
+      irisRef.current?.cancel();
+      const { start, mid, end } = irisPolygons(
+        button.getBoundingClientRect(),
+        panel.getBoundingClientRect(),
+      );
+      irisRef.current = panel.animate(
+        [
+          { clipPath: start, opacity: 0 },
+          { clipPath: mid, opacity: 1, offset: 0.35 },
+          { clipPath: end, opacity: 1 },
+        ],
+        {
+          duration: 460,
+          easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+          fill: "both",
+        },
+      );
+    }
+
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = window.requestAnimationFrame(() => {
         setOpen(true);
-        const button = buttonRef.current;
-        const target = headerIconRef.current;
-        flySparkle(button, target);
+        flySparkle(buttonRef.current, headerIconRef.current);
       });
     });
   }
@@ -281,6 +386,7 @@ export function AgentButton({ pathname }: { pathname: string }) {
     () => () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
       if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+      irisRef.current?.cancel();
     },
     [],
   );
