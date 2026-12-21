@@ -1,4 +1,4 @@
-import { Suspense, useEffect, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -84,6 +84,18 @@ export function AppShell() {
   const { data: me, isError, error, refetch, isLoading } = useMe();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const bottomNavRef = useRef<HTMLElement>(null);
+  const [bottomNavHeight, setBottomNavHeight] = useState(0);
+
+  useEffect(() => {
+    const nav = bottomNavRef.current;
+    if (!nav) return;
+    const measure = () => setBottomNavHeight(nav.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [me, location.pathname]);
 
   /* A sign-out must leave the shell at once. The cached session answered the
      next render without a request, so the page looked signed in until a
@@ -129,7 +141,14 @@ export function AppShell() {
   return (
     <TutorialProvider autoStart={!me.tutorialDone}>
       <WarmRoutes />
-      <div className="min-h-dvh pb-24 md:pb-10">
+      <div
+        className="min-h-dvh pb-24 md:pb-10"
+        style={
+          bottomNavHeight
+            ? ({ "--bottom-nav-height": `${bottomNavHeight}px` } as CSSProperties)
+            : undefined
+        }
+      >
         <header
           className="sticky top-0 z-40 border-b border-line/70 bg-paper/85 backdrop-blur-md"
           style={{ paddingTop: "var(--safe-top)" }}
@@ -225,6 +244,7 @@ export function AppShell() {
         </main>
 
         <nav
+          ref={bottomNavRef}
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-paper/95 backdrop-blur-md md:hidden"
           style={{
             paddingBottom: "var(--safe-bottom)",

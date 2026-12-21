@@ -39,7 +39,7 @@ export function AgentButton({ pathname }: { pathname: string }) {
       type="button"
       aria-label="Rezeptor Assistent"
       title="Rezeptor Assistent"
-      className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(5.5rem+var(--safe-bottom))] z-50 flex size-12 items-center justify-center rounded-full bg-brand text-on-brand shadow-lg shadow-brand/25 transition hover:bg-brand-dark md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]"
+      className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full bg-brand text-on-brand shadow-lg shadow-brand/25 transition hover:bg-brand-dark md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]"
     >
       <AgentIcon className="size-6" />
     </button>
