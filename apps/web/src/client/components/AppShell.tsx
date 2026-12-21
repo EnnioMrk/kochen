@@ -309,7 +309,11 @@ export function AppShell() {
           <Settings className="size-5" />
         </Link>
 
-        <AgentButton pathname={location.pathname} />
+        <AgentButton
+          pathname={location.pathname}
+          topInset={headerHeight}
+          bottomInset={bottomNavHeight}
+        />
 
         {/* The tour owns the screen while it runs, so the install question
             waits until the account has seen it. */}

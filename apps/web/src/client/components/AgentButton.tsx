@@ -39,12 +39,10 @@ export function AgentIcon({ className }: { className?: string }) {
 
 type Message = { role: "agent" | "user"; text: string };
 
-let blobFilterCount = 0;
-
 /**
- * A single organic blob grows out of the exact button circle, fills the main
- * area, then dissolves to reveal the composer. The close runs the same shape
- * back into the button. No particles, only the blob and the panel swap.
+ * One organic blob grows out of the exact button circle, fills the main area,
+ * then dissolves to reveal the composer. The close runs the sheet back into the
+ * button. Only transform and opacity animate, so the GPU composites every frame.
  */
 function playBlob(
   button: DOMRect,
@@ -61,7 +59,6 @@ function playBlob(
     return () => {};
   }
 
-  const NS = "http://www.w3.org/2000/svg";
   const wrapper = document.createElement("div");
   wrapper.setAttribute("aria-hidden", "true");
   wrapper.style.cssText = [
@@ -75,40 +72,29 @@ function playBlob(
     "overflow:hidden",
   ].join(";");
 
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  svg.setAttribute("width", "100%");
-  svg.setAttribute("height", "100%");
-  svg.style.display = "block";
+  const size = Math.hypot(w, h) * 2.2;
+  const blob = document.createElement("div");
+  blob.style.cssText = [
+    "position:absolute",
+    `left:${cx}px`,
+    `top:${cy}px`,
+    `width:${size}px`,
+    `height:${size}px`,
+    `margin-left:${-size / 2}px`,
+    `margin-top:${-size / 2}px`,
+    "border-radius:43% 57% 63% 37% / 45% 39% 61% 55%",
+    "background:var(--color-brand)",
+    "transform-origin:center",
+    "will-change:transform",
+  ].join(";");
 
-  const filterId = `agent-blob-${++blobFilterCount}`;
-  const defs = document.createElementNS(NS, "defs");
-  defs.innerHTML = `
-    <filter id="${filterId}" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency="0.014 0.018" numOctaves="2" seed="7" result="noise" />
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="30" xChannelSelector="R" yChannelSelector="G" result="warped" />
-      <feGaussianBlur in="warped" stdDeviation="7" result="blur" />
-      <feColorMatrix in="blur" mode="matrix"
-        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -11" />
-    </filter>`;
-  svg.appendChild(defs);
-
-  const circle = document.createElementNS(NS, "circle");
-  const r0 = Math.max(20, button.width / 2);
-  circle.setAttribute("cx", String(cx));
-  circle.setAttribute("cy", String(cy));
-  circle.setAttribute("r", String(r0));
-  circle.setAttribute("fill", "var(--color-brand)");
-  circle.setAttribute("filter", `url(#${filterId})`);
-  circle.style.transformBox = "fill-box";
-  circle.style.transformOrigin = "center";
-  svg.appendChild(circle);
-
-  const coverTransform = `translate(${w / 2 - cx}px, ${h / 2 - cy}px) scale(${(Math.hypot(w, h) * 1.12) / r0})`;
-  const startTransform = "translate(0px, 0px) scale(1)";
+  const startScale = button.width / size;
+  const dx = w / 2 - cx;
+  const dy = h / 2 - cy;
+  const startTransform = `translate(0px, 0px) scale(${startScale}) rotate(-24deg)`;
+  const coverTransform = `translate(${dx}px, ${dy}px) scale(1) rotate(0deg)`;
   const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
   const animations: Animation[] = [];
-
   let coverAt: number;
   let total: number;
 
@@ -116,12 +102,12 @@ function playBlob(
     total = 560;
     coverAt = 290;
     animations.push(
-      circle.animate(
+      blob.animate(
         [
           { transform: startTransform, offset: 0 },
           { transform: coverTransform, offset: 1 },
         ],
-        { duration: 480, easing: ease, fill: "both" },
+        { duration: 500, easing: ease, fill: "both" },
       ),
       wrapper.animate(
         [
@@ -136,7 +122,7 @@ function playBlob(
     total = 460;
     coverAt = 170;
     animations.push(
-      circle.animate(
+      blob.animate(
         [
           { transform: coverTransform, offset: 0 },
           { transform: coverTransform, offset: 0.34 },
@@ -156,7 +142,7 @@ function playBlob(
     );
   }
 
-  wrapper.appendChild(svg);
+  wrapper.appendChild(blob);
   document.body.appendChild(wrapper);
 
   const coverTimer = window.setTimeout(() => onCovered(), coverAt);
@@ -182,11 +168,15 @@ export function AgentComposer({
   onClose,
   panelRef,
   inputRef,
+  topInset,
+  bottomInset,
 }: {
   open: boolean;
   onClose: () => void;
   panelRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  topInset: number;
+  bottomInset: number;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
@@ -215,7 +205,7 @@ export function AgentComposer({
 
   const keyboardOpen =
     viewport.height < document.documentElement.clientHeight - 120;
-  const bottomInset = keyboardOpen ? "0px" : "var(--bottom-nav-height, 0px)";
+  const panelBottom = keyboardOpen ? 0 : bottomInset;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -229,7 +219,8 @@ export function AgentComposer({
     <>
       <div
         data-open={open}
-        className="agent-backdrop fixed inset-x-0 top-[var(--top-nav-height,3.5rem)] bottom-[var(--bottom-nav-height,0px)] z-[59] bg-ink/25"
+        style={{ top: topInset, bottom: panelBottom }}
+        className="agent-backdrop fixed inset-x-0 z-[59] bg-ink/25"
         onClick={onClose}
       />
       <div
@@ -239,8 +230,8 @@ export function AgentComposer({
         aria-label="Rezeptor Assistent"
         data-open={open}
         style={{
-          top: `calc(var(--top-nav-height, 3.5rem) + ${viewport.offsetTop}px)`,
-          height: `calc(${viewport.height}px - var(--top-nav-height, 3.5rem) - ${viewport.offsetTop}px - ${bottomInset})`,
+          top: topInset + viewport.offsetTop,
+          height: viewport.height - topInset - viewport.offsetTop - panelBottom,
         }}
         className="agent-sheet fixed inset-x-0 z-[60] flex flex-col overflow-hidden border-b border-line bg-paper shadow-xl"
       >
@@ -314,7 +305,15 @@ export function AgentComposer({
   );
 }
 
-export function AgentButton({ pathname }: { pathname: string }) {
+export function AgentButton({
+  pathname,
+  topInset,
+  bottomInset,
+}: {
+  pathname: string;
+  topInset: number;
+  bottomInset: number;
+}) {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -455,6 +454,8 @@ export function AgentButton({ pathname }: { pathname: string }) {
               onClose={requestClose}
               panelRef={panelRef}
               inputRef={inputRef}
+              topInset={topInset}
+              bottomInset={bottomInset}
             />,
             document.body,
           )
