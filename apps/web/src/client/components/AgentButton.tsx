@@ -83,7 +83,7 @@ function playBlob(
     `margin-left:${-size / 2}px`,
     `margin-top:${-size / 2}px`,
     "border-radius:43% 57% 63% 37% / 45% 39% 61% 55%",
-    "background:var(--color-brand)",
+    "background:var(--color-paper)",
     "transform-origin:center",
     "will-change:transform",
   ].join(";");
@@ -99,23 +99,15 @@ function playBlob(
   let total: number;
 
   if (direction === "open") {
-    total = 860;
-    coverAt = 430;
+    total = 1000;
+    coverAt = 980;
     animations.push(
       blob.animate(
         [
           { transform: startTransform, offset: 0 },
           { transform: coverTransform, offset: 1 },
         ],
-        { duration: 780, easing: ease, fill: "both" },
-      ),
-      wrapper.animate(
-        [
-          { opacity: 1, offset: 0 },
-          { opacity: 1, offset: coverAt / total },
-          { opacity: 0, offset: 1 },
-        ],
-        { duration: total, fill: "both" },
+        { duration: total, easing: ease, fill: "both" },
       ),
     );
   } else {
@@ -149,7 +141,7 @@ function playBlob(
   const endTimer = window.setTimeout(() => {
     animations.forEach((animation) => animation.cancel());
     wrapper.remove();
-  }, total + 40);
+  }, direction === "open" ? coverAt + 30 : total + 40);
 
   return () => {
     window.clearTimeout(coverTimer);
@@ -378,7 +370,7 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 680);
+        }, 830);
       }
     }
 
@@ -441,7 +433,7 @@ export function AgentButton({
         title="Rezeptor Assistent"
         onClick={openPanel}
         className={cn(
-          "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full border border-line bg-surface text-brand shadow-xl shadow-ink/15 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
+          "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full border border-line bg-surface text-ink-soft shadow-xl shadow-ink/15 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
           open && "pointer-events-none",
         )}
       >
