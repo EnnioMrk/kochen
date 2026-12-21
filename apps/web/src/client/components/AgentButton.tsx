@@ -49,40 +49,45 @@ type Box = { left: number; top: number; width: number; height: number };
 
 function blobPolygons(button: Box, panel: Box) {
   const count = 20;
-  const cx = button.left + button.width / 2 - panel.left;
-  const cy = button.top + button.height / 2 - panel.top;
-  const radius = button.width / 2;
+  const startCx = button.left + button.width / 2 - panel.left;
+  const startCy = button.top + button.height / 2 - panel.top;
+  const startRadius = button.width / 2;
+  const endCx = panel.width / 2;
+  const endCy = panel.height / 2;
+  const endRadius = Math.hypot(panel.width, panel.height) * 0.95;
+  const wobble = (angle: number, phase: number) =>
+    1 + 0.09 * Math.sin(3 * angle + 0.6 + phase) + 0.05 * Math.cos(5 * angle + phase);
+
   const startPoints: [number, number][] = [];
   const endPoints: [number, number][] = [];
 
   for (let i = 0; i < count; i++) {
     const angle = -Math.PI / 2 + (i * 2 * Math.PI) / count;
-    const wobble =
-      1 + 0.07 * Math.sin(3 * angle + 0.6) + 0.04 * Math.cos(5 * angle);
+    const startW = wobble(angle, 0);
     startPoints.push([
-      cx + radius * wobble * Math.cos(angle),
-      cy + radius * wobble * Math.sin(angle),
+      startCx + startRadius * startW * Math.cos(angle),
+      startCy + startRadius * startW * Math.sin(angle),
     ]);
-
-    const side = Math.floor(i / 5);
-    const step = (i % 5) / 5;
-    if (side === 0) endPoints.push([panel.width * step, 0]);
-    else if (side === 1) endPoints.push([panel.width, panel.height * step]);
-    else if (side === 2) endPoints.push([panel.width * (1 - step), panel.height]);
-    else endPoints.push([0, panel.height * (1 - step)]);
+    const endW = wobble(angle, 0.9);
+    endPoints.push([
+      endCx + endRadius * endW * Math.cos(angle),
+      endCy + endRadius * endW * Math.sin(angle),
+    ]);
   }
 
   const format = (points: [number, number][]) =>
     `polygon(${points.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})`;
 
   const twist = (10 * Math.PI) / 180;
+  const midCx = startCx + (endCx - startCx) * 0.55;
+  const midCy = startCy + (endCy - startCy) * 0.55;
   const midPoints = startPoints.map(([sx, sy], index): [number, number] => {
     const [ex, ey] = endPoints[index]!;
     const x = sx + (ex - sx) * 0.55;
     const y = sy + (ey - sy) * 0.55;
     return [
-      cx + (x - cx) * Math.cos(twist) - (y - cy) * Math.sin(twist),
-      cy + (x - cx) * Math.sin(twist) + (y - cy) * Math.cos(twist),
+      midCx + (x - midCx) * Math.cos(twist) - (y - midCy) * Math.sin(twist),
+      midCy + (x - midCx) * Math.sin(twist) + (y - midCy) * Math.cos(twist),
     ];
   });
 
