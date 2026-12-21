@@ -217,7 +217,7 @@ export function AgentComposer({
           className="shrink-0 border-t border-line p-3"
           style={{ paddingBottom: keyboardOpen ? undefined : "calc(0.75rem + var(--safe-bottom))" }}
         >
-          <div className="flex items-end gap-2 rounded-2xl border border-line bg-surface px-3 py-2 focus-within:border-brand">
+          <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2 focus-within:border-brand">
             <textarea
               ref={inputRef}
               rows={1}
@@ -231,7 +231,7 @@ export function AgentComposer({
               }}
               placeholder="Schreib dem Assistenten …"
               aria-label="Nachricht an den Rezeptor Assistenten"
-              className="max-h-28 min-h-8 flex-1 resize-none bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-soft"
+              className="max-h-28 min-h-8 flex-1 resize-none bg-transparent py-1.5 text-sm text-ink outline-none placeholder:text-ink-soft"
             />
             <button
               type="submit"
@@ -390,7 +390,7 @@ export function AgentButton({
           if (!inputRef.current) return;
           inputRef.current.readOnly = false;
           inputRef.current.focus({ preventScroll: true });
-        }, 870);
+        }, 1050);
       }
     }
 
