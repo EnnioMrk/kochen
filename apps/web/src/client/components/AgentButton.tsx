@@ -151,7 +151,11 @@ export function AgentComposer({
      the capture button that rises 10px above the bar. */
   const notchMask =
     !keyboardOpen && bottomInset > 0
-      ? "radial-gradient(circle 26px at 50% calc(100% + 12px), transparent 98%, black 100%)"
+      ? "radial-gradient(circle at 50% calc(100% + 12px), transparent 22px, black 22.5px)"
+      : undefined;
+  const borderNotchMask =
+    bottomInset > 0
+      ? "radial-gradient(circle at 50% calc(100% + 10px), transparent 24px, black 24.5px)"
       : undefined;
 
   function submit(event: FormEvent) {
@@ -168,7 +172,13 @@ export function AgentComposer({
         ref={borderRef}
         aria-hidden="true"
         className="pointer-events-none fixed"
-        style={{ zIndex: 59, opacity: 0, background: "var(--color-line)" }}
+        style={{
+          zIndex: 59,
+          opacity: 0,
+          background: "var(--color-line)",
+          maskImage: borderNotchMask,
+          WebkitMaskImage: borderNotchMask,
+        }}
       />
       <div
         ref={panelRef}
@@ -261,6 +271,7 @@ export function AgentButton({
 }) {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  const [returning, setReturning] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const borderRef = useRef<HTMLDivElement>(null);
@@ -296,6 +307,12 @@ export function AgentButton({
     return { borderPanel, borderButton };
   };
 
+  const finishClose = useCallback(() => {
+    setOpen(false);
+    setMounted(false);
+    setReturning(true);
+  }, []);
+
   const requestClose = useCallback(() => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
     if (focusTimer.current) window.clearTimeout(focusTimer.current);
@@ -324,9 +341,9 @@ export function AgentButton({
       const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
       const panelAnimation = panel.animate(
         [
-          { clipPath: from, offset: 0 },
-          { clipPath: mid, offset: 0.55 },
-          { clipPath: start, offset: 1 },
+          { clipPath: from, opacity: 1, offset: 0 },
+          { clipPath: mid, opacity: 1, offset: 0.55 },
+          { clipPath: start, opacity: 0, offset: 1 },
         ],
         { duration: 460, easing: ease, fill: "both" },
       );
@@ -342,20 +359,17 @@ export function AgentButton({
       animRef.current = borderAnimation
         ? [panelAnimation, borderAnimation]
         : [panelAnimation];
-      panelAnimation.onfinish = () => {
-        setOpen(false);
-        setMounted(false);
-      };
-      closeTimer.current = window.setTimeout(() => {
-        setOpen(false);
-        setMounted(false);
-      }, 500);
+      panelAnimation.onfinish = finishClose;
+      closeTimer.current = window.setTimeout(finishClose, 500);
       return;
     }
 
     setOpen(false);
-    closeTimer.current = window.setTimeout(() => setMounted(false), 160);
-  }, []);
+    closeTimer.current = window.setTimeout(() => {
+      setMounted(false);
+      setReturning(true);
+    }, 160);
+  }, [finishClose]);
 
   function openPanel() {
     if (closeTimer.current) {
@@ -371,6 +385,7 @@ export function AgentButton({
     const reduced = prefersReducedMotion();
 
     flushSync(() => {
+      setReturning(false);
       setMounted(true);
       setOpen(true);
     });
@@ -490,7 +505,8 @@ export function AgentButton({
         onClick={openPanel}
         className={cn(
           "fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(var(--bottom-nav-height,3.875rem)+1rem)] z-50 flex size-12 items-center justify-center rounded-full border border-line bg-surface text-ink-soft shadow-xl shadow-ink/15 md:right-[calc(4.75rem+var(--safe-right))] md:bottom-[calc(1.25rem+var(--safe-bottom))]",
-          open && "pointer-events-none",
+          open && "pointer-events-none opacity-0",
+          returning && !open && "agent-fab-in",
         )}
       >
         <AgentIcon className="size-6" />
