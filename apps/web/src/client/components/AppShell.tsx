@@ -26,6 +26,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { OfflineBanner } from "./OfflineBanner";
 import { NameOnboarding } from "./NameOnboarding";
 import { InstallPrompt } from "./InstallPrompt";
+import { AgentButton } from "./AgentButton";
 
 type NavItem = {
   to: string;
@@ -276,6 +277,8 @@ export function AppShell() {
         >
           <Settings className="size-5" />
         </Link>
+
+        <AgentButton pathname={location.pathname} />
 
         {/* The tour owns the screen while it runs, so the install question
             waits until the account has seen it. */}
