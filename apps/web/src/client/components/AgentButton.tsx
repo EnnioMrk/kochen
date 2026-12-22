@@ -296,7 +296,6 @@ export function AgentButton({
   const borderRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const closeTimer = useRef<number | null>(null);
-  const focusTimer = useRef<number | null>(null);
   const animRef = useRef<Animation[]>([]);
 
   const clearAnim = (panel: HTMLDivElement | null, border: HTMLDivElement | null) => {
@@ -334,7 +333,6 @@ export function AgentButton({
 
   const requestClose = useCallback(() => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    if (focusTimer.current) window.clearTimeout(focusTimer.current);
 
     const panel = panelRef.current;
     const border = borderRef.current;
@@ -395,10 +393,6 @@ export function AgentButton({
       window.clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-    if (focusTimer.current) {
-      window.clearTimeout(focusTimer.current);
-      focusTimer.current = null;
-    }
     animRef.current.forEach((animation) => animation.cancel());
     animRef.current = [];
     const reduced = prefersReducedMotion();
@@ -414,21 +408,8 @@ export function AgentButton({
     const button = buttonRef.current;
     const input = inputRef.current;
 
-    /* Keep the field focused without a keyboard, then arm it just before the
-       blob finishes so the keypad rise finishes with the reveal. */
-    if (input) {
-      if (reduced) {
-        input.focus({ preventScroll: true });
-      } else {
-        input.readOnly = true;
-        input.focus({ preventScroll: true });
-        focusTimer.current = window.setTimeout(() => {
-          if (!inputRef.current) return;
-          inputRef.current.readOnly = false;
-          inputRef.current.focus({ preventScroll: true });
-        }, 1400);
-      }
-    }
+    /* Focus inside the click gesture so mobile browsers open the keyboard. */
+    input?.focus({ preventScroll: true });
 
     if (panel && button && !reduced) {
       const panelRect = panel.getBoundingClientRect();
@@ -506,7 +487,6 @@ export function AgentButton({
   useEffect(
     () => () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
-      if (focusTimer.current) window.clearTimeout(focusTimer.current);
       animRef.current.forEach((animation) => animation.cancel());
       animRef.current = [];
     },
