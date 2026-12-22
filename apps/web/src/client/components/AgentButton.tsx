@@ -215,7 +215,7 @@ export function AgentComposer({
       >
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-base leading-tight">Rezeptor Assistent</h2>
+            <h2 className="text-2xl leading-tight">REZA</h2>
           </div>
           <button
             type="button"
