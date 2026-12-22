@@ -54,7 +54,7 @@ function blobPolygons(button: Box, panel: Box) {
   const startRadius = (button.width / 2) * 1.25;
   const endCx = panel.width / 2;
   const endCy = panel.height / 2;
-  const endRadius = Math.hypot(panel.width, panel.height) * 0.95;
+  const endRadius = (Math.hypot(panel.width, panel.height) * 0.5) / 0.84 * 1.02;
   const wobble = (angle: number, phase: number) =>
     1 + 0.09 * Math.sin(3 * angle + 0.6 + phase) + 0.05 * Math.cos(5 * angle + phase);
 
@@ -79,12 +79,12 @@ function blobPolygons(button: Box, panel: Box) {
     `polygon(${points.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})`;
 
   const twist = (10 * Math.PI) / 180;
-  const midCx = startCx + (endCx - startCx) * 0.55;
-  const midCy = startCy + (endCy - startCy) * 0.55;
+  const midCx = startCx + (endCx - startCx) * 0.5;
+  const midCy = startCy + (endCy - startCy) * 0.5;
   const midPoints = startPoints.map(([sx, sy], index): [number, number] => {
     const [ex, ey] = endPoints[index]!;
-    const x = sx + (ex - sx) * 0.55;
-    const y = sy + (ey - sy) * 0.55;
+    const x = sx + (ex - sx) * 0.5;
+    const y = sy + (ey - sy) * 0.5;
     return [
       midCx + (x - midCx) * Math.cos(twist) - (y - midCy) * Math.sin(twist),
       midCy + (x - midCx) * Math.sin(twist) + (y - midCy) * Math.cos(twist),
