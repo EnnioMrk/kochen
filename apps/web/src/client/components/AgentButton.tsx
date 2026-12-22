@@ -447,7 +447,11 @@ export function AgentButton({
       const duration = 1400;
       const panelAnimation = panel.animate(
         [
-          { clipPath: start, offset: 0 },
+          {
+            clipPath: start,
+            offset: 0,
+            easing: "cubic-bezier(0.33, 1, 0.68, 1)",
+          },
           { clipPath: mid, offset: 0.5 },
           { clipPath: end, offset: 1 },
         ],
@@ -455,7 +459,11 @@ export function AgentButton({
       );
       const borderAnimation = border?.animate(
         [
-          { clipPath: outer.start, offset: 0 },
+          {
+            clipPath: outer.start,
+            offset: 0,
+            easing: "cubic-bezier(0.33, 1, 0.68, 1)",
+          },
           { clipPath: outer.mid, offset: 0.5 },
           { clipPath: outer.end, offset: 1 },
         ],
