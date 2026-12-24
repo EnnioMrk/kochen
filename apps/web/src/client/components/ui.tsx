@@ -677,7 +677,7 @@ export function OutlinedChevron({
   return (
     <span
       aria-hidden
-      className={cn("relative inline-flex size-6 shrink-0 items-center justify-center", className)}
+      className={cn("relative inline-flex size-7 shrink-0 items-center justify-center", className)}
     >
       <Icon className="absolute inset-0 size-full text-white" strokeWidth={4} />
       <Icon className="relative size-full text-black" strokeWidth={2} />
@@ -853,7 +853,7 @@ export function ImageLightbox({
           <button
             type="button"
             aria-label="Vorheriges Bild"
-            className="absolute left-2 top-1/2 z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95 sm:left-6"
+            className="absolute left-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95 sm:left-6"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -866,7 +866,7 @@ export function ImageLightbox({
           <button
             type="button"
             aria-label="Nächstes Bild"
-            className="absolute right-2 top-1/2 z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95 sm:right-6"
+            className="absolute right-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95 sm:right-6"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {

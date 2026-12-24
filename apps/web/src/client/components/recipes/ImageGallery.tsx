@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type P
 import type { RecipeDetail } from "@rezeptor/contracts";
 import { ChefHat } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { MediaImage, OutlinedChevron } from "../ui";
+import { MediaImage } from "../ui";
 
 export type GalleryPhoto = {
   id?: string;
@@ -185,32 +185,6 @@ export function RecipeCarousel({
 
       {count > 1 && (
         <>
-          <button
-            type="button"
-            aria-label="Vorheriges Bild"
-            className="absolute left-2 top-1/2 z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95"
-            onPointerDown={(event) => event.stopPropagation()}
-            onTouchStart={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              go(-1);
-            }}
-          >
-            <OutlinedChevron direction="left" />
-          </button>
-          <button
-            type="button"
-            aria-label="Nächstes Bild"
-            className="absolute right-2 top-1/2 z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95"
-            onPointerDown={(event) => event.stopPropagation()}
-            onTouchStart={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              go(1);
-            }}
-          >
-            <OutlinedChevron direction="right" />
-          </button>
           <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-1">
             {photos.map((photo, position) => (
               <button
