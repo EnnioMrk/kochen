@@ -4,7 +4,7 @@ import { TAG_GENERA, slugifyTag, tagGenus, tagGenusLabel } from "@rezeptor/core"
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { conflict, forbidden, ok } from "../errors";
-import { requireVisible } from "../repo";
+import { friendIdsOf, requireVisible } from "../repo";
 import type { AppEnv } from "../types";
 import { body, idParam } from "../validate";
 
@@ -36,11 +36,15 @@ tags.get("/tags", requireUser, async (c) => {
 
   // The list page shows only tags that its recipes really carry. A deleted
   // recipe or an archived recipe gives no tag.
-  if (scope === "mine" || scope === "all") {
+  if (scope === "mine" || scope === "all" || scope === "favorites") {
     const user = c.get("user");
-    const visible = scope === "mine"
-      ? sql`r.owner_id = ${user.id}`
-      : sql`(r.owner_id = ${user.id} or r.visibility <> 'private')`;
+    const friends = scope === "all" ? await friendIdsOf(user.id) : [];
+    const visible =
+      scope === "mine"
+        ? sql`r.owner_id = ${user.id}`
+        : scope === "favorites"
+          ? sql`exists (select 1 from recipe_favorites rf where rf.recipe_id = r.id and rf.user_id = ${user.id}) and (r.owner_id = ${user.id} or r.visibility <> 'private')`
+          : sql`r.owner_id = any(${friends}::uuid[]) and r.visibility <> 'private'`;
     const match = q
       ? sql`and (t.slug like ${`%${q}%`} or t.label ilike ${`%${q}%`} or similarity(t.label, ${q}) > 0.35)`
       : sql``;

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { FilterDsl, SearchResult } from "@rezeptor/contracts";
-import { AlertTriangle, Search, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Heart, Search, Sparkles, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
+import { FilterDsl, type SearchResult } from "@rezeptor/contracts";
 import {
   Badge,
   Button,
@@ -133,6 +133,12 @@ export function SearchPage() {
     setParams(query ? { q: query } : {});
   };
 
+  const favoritesOnly = filter?.favorites ?? false;
+  const toggleFavorites = () => {
+    const base = filter ?? FilterDsl.parse({});
+    refine({ ...base, favorites: !base.favorites });
+  };
+
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
@@ -164,10 +170,21 @@ export function SearchPage() {
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-ink-soft">{text.length} von 500 Zeichen</span>
-            <Button type="submit" loading={search.isFetching && !search.isFetchingNextPage} disabled={!text.trim()}>
-              <Search className="size-4" />
-              Suchen
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant={favoritesOnly ? "sage" : "secondary"}
+                aria-pressed={favoritesOnly}
+                onClick={toggleFavorites}
+              >
+                <Heart className={favoritesOnly ? "size-4 fill-current" : "size-4"} />
+                Nur Favoriten
+              </Button>
+              <Button type="submit" loading={search.isFetching && !search.isFetchingNextPage} disabled={!text.trim()}>
+                <Search className="size-4" />
+                Suchen
+              </Button>
+            </div>
           </div>
         </form>
         <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-soft">

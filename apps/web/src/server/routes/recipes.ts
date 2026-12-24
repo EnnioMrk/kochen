@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { RecipeInput, ForkInput, CommentInput, Visibility, type Stars } from "@rezeptor/contracts";
 import {
@@ -62,7 +62,7 @@ recipes.use("*", async (c, next) => {
 });
 
 const ListQuery = z.object({
-  scope: z.enum(["mine", "friends", "all", "variations"]).default("mine"),
+  scope: z.enum(["mine", "friends", "all", "variations", "favorites"]).default("mine"),
   tags: z.string().optional(),
   archived: z.enum(["true", "false"]).default("false"),
   limit: z.coerce.number().int().min(1).max(100).default(30),
@@ -120,14 +120,21 @@ recipes.get("/", async (c) => {
 
   if (q.scope === "mine") {
     where.push(`r.owner_id = ${p(user.id)}::uuid`);
-  } else if (q.scope === "friends") {
+  } else if (q.scope === "friends" || q.scope === "all") {
+    // Entdecken holds friends' recipes only. A non-friend's non-private
+    // recipe still opens from that person's profile or by its direct link.
     where.push(`r.owner_id = any(${p(friends)}::uuid[]) and r.visibility <> 'private'`);
   } else if (q.scope === "variations") {
     where.push(
       `r.parent_id is not null and (r.owner_id = ${p(user.id)}::uuid or (r.owner_id = any(${p(friends)}::uuid[]) and r.visibility <> 'private'))`,
     );
-  } else {
+  } else if (q.scope === "favorites") {
+    where.push(
+      `exists (select 1 from recipe_favorites rf where rf.recipe_id = r.id and rf.user_id = ${p(user.id)}::uuid)`,
+    );
     where.push(`(r.owner_id = ${p(user.id)}::uuid or r.visibility <> 'private')`);
+  } else {
+    where.push(`r.owner_id = any(${p(friends)}::uuid[]) and r.visibility <> 'private'`);
   }
 
   const tags = (q.tags ?? "").split(",").map((tag) => tag.trim()).filter(Boolean);
@@ -165,6 +172,26 @@ recipes.get("/trash", async (c) => {
   );
   const summaries = await toSummaries(rows.map(mapFlat), user.id);
   return ok(c, { items: summaries, retentionDays: TRASH_RETENTION_DAYS });
+});
+
+/** All favorite recipes of the viewer. The route must precede `/:id`. */
+recipes.get("/favorites", async (c) => {
+  const user = c.get("user");
+  const sql = db();
+  const rows = await sql.unsafe<FlatRecipe[]>(
+    `${RECIPE_SELECT}
+     where r.deleted_at is null and r.archived_at is null
+       and (r.owner_id = $1::uuid or r.visibility <> 'private')
+       and exists (
+         select 1 from recipe_favorites rf
+         where rf.recipe_id = r.id and rf.user_id = $1::uuid
+       )
+     order by r.updated_at desc
+     limit 100`,
+    [user.id],
+  );
+  const summaries = await toSummaries(rows.map(mapFlat), user.id);
+  return ok(c, { items: summaries });
 });
 
 /** A small list for a picker: title, owner, servings and tags. No cover, no text. */
@@ -500,6 +527,36 @@ recipes.delete("/:id/images/:imageId", async (c) => {
   });
   await deleteObject(image.key).catch(() => {});
   return ok(c, { deleted: true });
+});
+
+/* --------------------------------------------------------------- favorites */
+
+const setFavorite = async (c: Context<AppEnv>) => {
+  const user = c.get("user");
+  const { row } = await requireVisible(user.id, idParam(c));
+  const sql = db();
+  await sql`
+    insert into recipe_favorites (user_id, recipe_id)
+    values (${user.id}, ${row.id})
+    on conflict (user_id, recipe_id) do nothing
+  `;
+  bumpSearchCache();
+  return ok(c, { favorited: true });
+};
+
+recipes.post("/:id/favorite", setFavorite);
+recipes.put("/:id/favorite", setFavorite);
+
+recipes.delete("/:id/favorite", async (c) => {
+  const user = c.get("user");
+  const { row } = await requireVisible(user.id, idParam(c));
+  const sql = db();
+  await sql`
+    delete from recipe_favorites
+    where user_id = ${user.id} and recipe_id = ${row.id}
+  `;
+  bumpSearchCache();
+  return ok(c, { favorited: false });
 });
 
 recipes.post("/:id/cook", async (c) => {

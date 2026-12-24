@@ -31,6 +31,9 @@ const ImportReviewPage = lazy(() =>
 const SearchPage = lazy(() =>
   import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })),
 );
+const FavoritesPage = lazy(() =>
+  import("./pages/FavoritesPage").then((m) => ({ default: m.FavoritesPage })),
+);
 const ShoppingPage = lazy(() =>
   import("./pages/ShoppingPage").then((m) => ({ default: m.ShoppingPage })),
 );
@@ -125,6 +128,7 @@ export function App() {
                 <Route element={<AppShell />}>
                   <Route index element={<RecipeListPage scope="mine" />} />
                   <Route path="entdecken" element={<RecipeListPage scope="all" />} />
+                  <Route path="favoriten" element={<FavoritesPage />} />
                   <Route path="rezept/:id" element={<RecipeDetailPage />} />
                   <Route path="rezept/:id/bearbeiten" element={<RecipeEditorPage />} />
                   <Route path="neu" element={<RecipeEditorPage />} />

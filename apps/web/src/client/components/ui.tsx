@@ -13,7 +13,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
-import { ChevronDown, MoreHorizontal, Star, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Star, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { lockPageScroll } from "../lib/scroll-lock";
@@ -665,30 +665,77 @@ export function Modal({
   return createPortal(dialog, document.body);
 }
 
+export type LightboxImage = { url: string; alt?: string };
+
 /**
- * Full-size view of one image. A click anywhere, the close button or Escape
- * closes it. The page behind keeps its scroll position.
+ * Full-size view of one image or a gallery. A click anywhere outside the image,
+ * the close button or Escape closes it. A horizontal swipe or the arrow keys
+ * move through the gallery. The page behind keeps its scroll position.
  */
 export function ImageLightbox({
   open,
   src,
   alt = "",
+  images,
+  index: controlledIndex,
+  onIndexChange,
   onClose,
 }: {
   open: boolean;
   src?: string | null;
   alt?: string;
+  images?: LightboxImage[];
+  index?: number;
+  onIndexChange?: (index: number) => void;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [internalIndex, setInternalIndex] = useState(0);
+  const suppressClick = useRef(false);
+  const suppressTimer = useRef<number | null>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+
+  const items: LightboxImage[] =
+    images && images.length > 0 ? images : src ? [{ url: src, alt }] : [];
+  const count = items.length;
+  const rawIndex = controlledIndex ?? internalIndex;
+  const index = count > 0 ? ((rawIndex % count) + count) % count : 0;
+  const current = items[index];
+  const nav = useRef<{ next: () => void; previous: () => void }>({ next: () => {}, previous: () => {} });
+
+  const go = (delta: number) => {
+    if (count < 2) return;
+    const next = (index + delta + count) % count;
+    if (onIndexChange) onIndexChange(next);
+    else setInternalIndex(next);
+  };
+  nav.current = { next: () => go(1), previous: () => go(-1) };
+
+  useEffect(() => {
+    if (!open) return;
+    setInternalIndex(controlledIndex ?? 0);
+    // The open state owns the first index; later index changes flow through.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const restoreTo = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        nav.current.next();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        nav.current.previous();
+      }
     };
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -699,31 +746,127 @@ export function ImageLightbox({
       window.removeEventListener("keydown", onKey);
       restoreTo?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
-  if (!open || !src) return null;
+  useEffect(
+    () => () => {
+      if (suppressTimer.current !== null) window.clearTimeout(suppressTimer.current);
+    },
+    [],
+  );
+
+  if (!open || !current) return null;
+
+  const begin = (x: number, y: number) => {
+    if (count < 2) return;
+    drag.current = { x, y };
+    suppressClick.current = false;
+  };
+  const finish = (x: number, y: number) => {
+    const start = drag.current;
+    drag.current = null;
+    if (!start || count < 2) return;
+    const dx = x - start.x;
+    const dy = y - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      suppressClick.current = true;
+      go(dx < 0 ? 1 : -1);
+      if (suppressTimer.current !== null) window.clearTimeout(suppressTimer.current);
+      suppressTimer.current = window.setTimeout(() => {
+        suppressClick.current = false;
+        suppressTimer.current = null;
+      }, 120);
+    }
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={alt || "Bild in voller Größe"}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-ink/90 p-3 sm:p-8"
-      onClick={onClose}
+      aria-label={current.alt || alt || "Bild in voller Größe"}
+      className="fixed inset-0 z-[70] flex touch-pan-y select-none items-center justify-center bg-ink/90 p-3 sm:p-8"
+      onPointerDown={(event) => {
+        if (event.pointerType === "touch" || (event.pointerType === "mouse" && event.button !== 0)) return;
+        begin(event.clientX, event.clientY);
+      }}
+      onPointerUp={(event) => {
+        if (event.pointerType === "touch") return;
+        finish(event.clientX, event.clientY);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+      }}
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        if (touch) begin(touch.clientX, touch.clientY);
+      }}
+      onTouchEnd={(event) => {
+        const touch = event.changedTouches[0];
+        if (touch) finish(touch.clientX, touch.clientY);
+      }}
+      onTouchCancel={() => {
+        drag.current = null;
+      }}
+      onClick={() => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          return;
+        }
+        onCloseRef.current();
+      }}
     >
       <button
         ref={closeRef}
         type="button"
         aria-label="Schließen"
-        className="absolute top-[calc(0.75rem+var(--safe-top))] right-3 z-10 flex size-11 items-center justify-center rounded-full bg-surface/90 text-ink shadow-lg sm:top-6 sm:right-6"
-        onClick={onClose}
+        className="tap-target absolute top-[calc(0.75rem+var(--safe-top))] right-3 z-10 flex size-11 items-center justify-center rounded-full bg-surface/90 text-ink shadow-lg sm:top-6 sm:right-6"
+        onClick={(event) => {
+          event.stopPropagation();
+          onCloseRef.current();
+        }}
       >
         <X className="size-5" />
       </button>
+
+      {count > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Vorheriges Bild"
+            className="tap-target absolute left-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-surface/90 text-ink shadow-lg transition hover:bg-surface sm:left-6"
+            onPointerDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              go(-1);
+            }}
+          >
+            <ChevronLeft className="size-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Nächstes Bild"
+            className="tap-target absolute right-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-surface/90 text-ink shadow-lg transition hover:bg-surface sm:right-6"
+            onPointerDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              go(1);
+            }}
+          >
+            <ChevronRight className="size-5" />
+          </button>
+          <span className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-ink/65 px-3 py-1 text-xs font-medium tabular-nums text-on-ink">
+            {index + 1} / {count}
+          </span>
+        </>
+      )}
+
       <img
-        src={src}
-        alt={alt}
-        className="max-h-[calc(100dvh-1.5rem)] max-w-full rounded-xl object-contain shadow-2xl sm:max-h-[calc(100dvh-4rem)]"
-        onClick={(event) => event.stopPropagation()}
+        src={current.url}
+        alt={current.alt || alt}
+        draggable={false}
+        className="pointer-events-none max-h-[calc(100dvh-1.5rem)] max-w-full rounded-xl object-contain shadow-2xl sm:max-h-[calc(100dvh-4rem)]"
       />
     </div>
   );

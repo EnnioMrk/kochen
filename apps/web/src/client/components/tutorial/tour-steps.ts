@@ -32,7 +32,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "discover",
     title: "Entdecken",
     body:
-      "Hier siehst du Rezepte von Freunden und anderen Mitgliedern. Übernimm ein Rezept als eigene Variante.",
+      "Hier siehst du Rezepte von Freunden. Übernimm ein Rezept als eigene Variante.",
   },
   {
     target: "search",

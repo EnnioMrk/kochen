@@ -273,6 +273,11 @@ export function compileFilter(dsl: FilterDsl, ctx: FilterContext, startAt = 1): 
   } else if (dsl.owner === "friends") {
     where.push(`r.owner_id = any(${p(ctx.friendIds)}::uuid[])`);
   }
+  if (dsl.favorites) {
+    where.push(
+      `exists (select 1 from recipe_favorites rf where rf.recipe_id = r.id and rf.user_id = ${viewer}::uuid)`,
+    );
+  }
 
   // Every positive condition also earns a share of the confidence, so the
   // page can put the most matching recipe first. A NOT earns nothing.
@@ -631,6 +636,7 @@ export function widenWordTag(dsl: FilterDsl, wish: string): FilterDsl {
     dsl.maxMinutes === null &&
     dsl.cookedBeforeDays === null &&
     dsl.similarTo === null &&
+    !dsl.favorites &&
     (dsl.logic === null || logicTag !== null) &&
     dsl.owner === "all";
   if (!onlyTheTag) return dsl;
@@ -685,6 +691,7 @@ export function relaxVariants(dsl: FilterDsl, max = 8): RelaxVariant[] {
   }
   if (dsl.logic) add("logic", "die verschachtelte Bedingung", { ...dsl, logic: null });
   if (dsl.owner !== "all") add("owner", dsl.owner === "me" ? "nur meine Rezepte" : "nur von Freunden", { ...dsl, owner: "all" });
+  if (dsl.favorites) add("favorites", "nur Favoriten", { ...dsl, favorites: false });
   return out;
 }
 

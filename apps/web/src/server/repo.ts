@@ -238,6 +238,7 @@ type Extras = {
   ratings: Map<string, { avg: number | null; count: number }>;
   mine: Map<string, number>;
   cooked: Set<string>;
+  favorites: Set<string>;
   variations: Map<string, UserRow[]>;
 };
 
@@ -257,6 +258,7 @@ async function extrasFor(
     ratings: new Map(),
     mine: new Map(),
     cooked: new Set(),
+    favorites: new Set(),
     variations: new Map(),
   };
   if (ids.length === 0) return extras;
@@ -324,6 +326,12 @@ async function extrasFor(
   `;
   for (const row of cookedRows) extras.cooked.add(row.recipeId);
 
+  const favoriteRows = await sql<{ recipeId: string }[]>`
+    select recipe_id as "recipeId" from recipe_favorites
+    where user_id = ${viewerId} and recipe_id = any(${ids}::uuid[])
+  `;
+  for (const row of favoriteRows) extras.favorites.add(row.recipeId);
+
   const variationRows = await sql<
     { parentId: string; id: string; name: string; avatarUrl: string | null; deletedAt: Date | null }[]
   >`
@@ -356,6 +364,7 @@ export async function toSummaries(rows: RecipeRow[], viewerId: string): Promise<
       ratingCount: extras.ratings.get(row.id)?.count ?? 0,
       myRating: extras.mine.get(row.id) ?? null,
       cookedByMe: extras.cooked.has(row.id),
+      favorited: extras.favorites.has(row.id),
       variedByFriends: extras.variations.get(row.id) ?? [],
     }),
   );
@@ -425,6 +434,7 @@ export async function detailFor(
       ratingCount: extra.ratings.get(row.id)?.count ?? 0,
       myRating: extra.mine.get(row.id) ?? null,
       cookedByMe: extra.cooked.has(row.id),
+      favorited: extra.favorites.has(row.id),
       variedByFriends: extra.variations.get(row.id) ?? [],
     },
     cook: toCookStatus(cookRows[0] ?? { count: 0, lastCookedAt: null }),

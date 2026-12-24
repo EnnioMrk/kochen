@@ -328,7 +328,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               ? "Ändere den Filter oder sieh im Archiv nach."
               : scope === "mine"
                 ? "Füge einen Link ein, lade Fotos, ein Video oder ein PDF hoch, oder tippe den Text ein. Die KI liest das Rezept und du prüfst den Entwurf."
-                : "Sobald Freunde oder Mitglieder Rezepte teilen, erscheinen sie hier."
+                : "Sobald Freunde Rezepte teilen, erscheinen sie hier."
           }
           icon={<BookOpen className="size-8" />}
           action={

@@ -147,6 +147,7 @@ export const qk = {
   job: (id: string) => ["job", id] as const,
   importJob: (id: string) => ["import-job", id] as const,
   search: (q: string) => ["search", q] as const,
+  favorites: ["favorites"] as const,
   trash: ["trash"] as const,
   platformCredentials: ["admin", "platforms"] as const,
   accessInvite: ["access-invite"] as const,

@@ -133,6 +133,13 @@ export function searchChips(filter: Filter): SearchChip[] {
       remove: without({ cookedBy: filter.cookedBy.filter((item) => item !== person) }),
     });
   }
+  if (filter.favorites) {
+    chips.push({
+      id: "favorites",
+      label: "Nur Favoriten",
+      remove: without({ favorites: false }),
+    });
+  }
   chips.push({
     id: "owner",
     label: ownerLabel(filter.owner),

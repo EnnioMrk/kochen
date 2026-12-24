@@ -7,6 +7,7 @@ import {
   ChefHat,
   Clock,
   ExternalLink,
+  Heart,
   Pencil,
   Play,
   Printer,
@@ -26,8 +27,8 @@ import {
   Button,
   Card,
   EmptyState,
+  IconButton,
   ImageLightbox,
-  MediaImage,
   Modal,
   Skeleton,
   Stars,
@@ -38,6 +39,7 @@ import { CoverUpload } from "../components/recipes/CoverUpload";
 import { CropPhotoButton } from "../components/recipes/CropPhotoButton";
 import { DiffView } from "../components/recipes/DiffView";
 import { ExportControls } from "../components/recipes/ExportControls";
+import { RecipeCarousel, recipePhotos } from "../components/recipes/ImageGallery";
 import { IngredientRows, ServingsStepper } from "../components/recipes/IngredientList";
 import { ShareModal } from "../components/recipes/ShareModal";
 import {
@@ -89,11 +91,13 @@ function GalleryTile({
   url,
   thumb,
   index,
+  onOpen,
   action,
 }: {
   url: string;
   thumb?: string;
   index: number;
+  onOpen: () => void;
   action?: ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
@@ -105,11 +109,11 @@ function GalleryTile({
           <span className="sr-only">Bild {index + 1} ist nicht verfügbar.</span>
         </span>
       ) : (
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="block overflow-hidden rounded-xl border border-line transition hover:border-ink/25"
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={`Bild ${index + 1} in voller Größe öffnen`}
+          className="block w-full overflow-hidden rounded-xl border border-line transition hover:border-ink/25"
         >
           <img
             src={thumb ?? url}
@@ -118,7 +122,7 @@ function GalleryTile({
             onError={() => setFailed(true)}
             className="aspect-square w-full object-cover"
           />
-        </a>
+        </button>
       )}
       {action && <div className="absolute top-2 right-2 z-10">{action}</div>}
     </div>
@@ -139,7 +143,7 @@ export function RecipeDetailPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [showAllTags, setShowAllTags] = useState(false);
-  const [coverOpen, setCoverOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [ratingBlocked, setRatingBlocked] = useState(false);
   const [cookHighlighted, setCookHighlighted] = useState(false);
   const gekochtRef = useRef<HTMLButtonElement | null>(null);
@@ -221,6 +225,7 @@ export function RecipeDetailPage() {
     setServings(null);
     setRatingBlocked(false);
     setCookHighlighted(false);
+    setLightboxIndex(null);
   }, [id]);
 
   useEffect(
@@ -330,6 +335,22 @@ export function RecipeDetailPage() {
     onError: (error) => toast.push(errorText(error), "error"),
   });
 
+  const favorite = useMutation({
+    mutationFn: (next: boolean) =>
+      api<{ favorited: boolean }>(`/api/recipes/${id}/favorite`, {
+        method: next ? "POST" : "DELETE",
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData<RecipeDetail>(qk.recipe(id), (current) =>
+        current ? { ...current, favorited: data.favorited } : current,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      void queryClient.invalidateQueries({ queryKey: qk.favorites });
+      toast.push(data.favorited ? "Zu Favoriten hinzugefügt." : "Aus Favoriten entfernt.", "success");
+    },
+    onError: (error) => toast.push(errorText(error), "error"),
+  });
+
   if (!id) {
     return (
       <EmptyState
@@ -391,11 +412,8 @@ export function RecipeDetailPage() {
           cookStatus.lastCookedAt ? ` · zuletzt ${relativeTime(cookStatus.lastCookedAt)}` : ""
         }`
       : "noch ungetestet";
-  const coverImageId =
-    recipe.images.find((image) => image.kind === "cover")?.id ?? recipe.images[0]?.id;
-  const gallery = coverImageId
-    ? recipe.images.filter((image) => image.id !== coverImageId)
-    : recipe.images.filter((image) => image.url !== recipe.coverUrl);
+  const photos = recipePhotos(recipe);
+  const gallery = photos.slice(1);
   const friends = recipe.variedByFriends ?? [];
   const isOwner = Boolean(me.data && me.data.id === recipe.owner.id);
   const canRate = cookStatus?.state === "cooked";
@@ -449,24 +467,14 @@ export function RecipeDetailPage() {
       <Card className="overflow-hidden">
         <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
           <div className="relative aspect-[16/10] overflow-hidden bg-paper-2 sm:aspect-[16/9] md:aspect-auto md:min-h-80">
-            {recipe.coverUrl ? (
-              <button
-                type="button"
-                className="absolute inset-0 size-full cursor-zoom-in"
-                aria-label={`Titelbild von ${recipe.title} in voller Größe öffnen`}
-                onClick={() => setCoverOpen(true)}
-              >
-                <MediaImage
-                  src={recipe.coverUrl}
-                  alt={`Titelbild von ${recipe.title}`}
-                  className="absolute inset-0 size-full object-cover"
-                  fallback={
-                    <div className="paper-grain flex size-full min-h-48 items-center justify-center bg-paper-2">
-                      <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
-                    </div>
-                  }
-                />
-              </button>
+            {photos.length > 0 ? (
+              <RecipeCarousel
+                key={id}
+                photos={photos}
+                title={recipe.title}
+                loading="eager"
+                onOpen={setLightboxIndex}
+              />
             ) : (
               <div className="paper-grain flex size-full min-h-48 flex-col items-center justify-center gap-3 bg-[linear-gradient(135deg,var(--color-paper-2),var(--color-sage-soft))]">
                 <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
@@ -478,7 +486,21 @@ export function RecipeDetailPage() {
           </div>
 
           <div className="min-w-0 p-4 sm:p-7">
-            <h1 className="text-3xl leading-tight break-words sm:text-4xl">{recipe.title}</h1>
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="min-w-0 text-3xl leading-tight break-words sm:text-4xl">{recipe.title}</h1>
+              <IconButton
+                label={recipe.favorited ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}
+                aria-pressed={Boolean(recipe.favorited)}
+                disabled={favorite.isPending}
+                onClick={() => favorite.mutate(!recipe.favorited)}
+                className={cn(
+                  "shrink-0 border border-line bg-surface/90 shadow-sm disabled:opacity-60",
+                  recipe.favorited ? "text-brand" : "text-ink-soft hover:text-brand",
+                )}
+              >
+                <Heart className={cn("size-5", recipe.favorited && "fill-current")} />
+              </IconButton>
+            </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
               <Avatar name={recipe.owner.name} url={recipe.owner.avatarUrl} size={24} />
@@ -875,6 +897,7 @@ export function RecipeDetailPage() {
                     url={image.url}
                     thumb={image.thumbUrl}
                     index={index}
+                    onOpen={() => setLightboxIndex(index + 1)}
                     action={
                       recipe.canEdit && image.id ? (
                         <CropPhotoButton
@@ -918,10 +941,14 @@ export function RecipeDetailPage() {
       </div>
 
       <ImageLightbox
-        open={coverOpen}
-        src={recipe.coverFullUrl ?? recipe.coverUrl}
-        alt={`Titelbild von ${recipe.title}`}
-        onClose={() => setCoverOpen(false)}
+        open={lightboxIndex !== null}
+        images={photos.map((photo, position) => ({
+          url: photo.fullUrl,
+          alt: position === 0 ? `Titelbild von ${recipe.title}` : `Bild ${position + 1} von ${recipe.title}`,
+        }))}
+        index={lightboxIndex ?? 0}
+        onIndexChange={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
       />
 
       <Modal

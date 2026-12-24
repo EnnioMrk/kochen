@@ -21,6 +21,7 @@ import {
   Skeleton,
 } from "../components/ui";
 import { BrandMark, BrandWordmark } from "../components/Brand";
+import { RecipeCarousel, recipePhotos } from "../components/recipes/ImageGallery";
 import { IngredientRows, ServingsStepper } from "../components/recipes/IngredientList";
 import {
   SOURCE_LABEL,
@@ -77,8 +78,7 @@ export function SharedRecipePage() {
   const [tokenReady, setTokenReady] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [servings, setServings] = useState<number | null>(null);
-  const [coverOpen, setCoverOpen] = useState(false);
-  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -104,6 +104,8 @@ export function SharedRecipePage() {
       setHasToken(Boolean(stored));
     }
     setTokenReady(true);
+    setLightboxIndex(null);
+    setServings(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -186,11 +188,8 @@ export function SharedRecipePage() {
 
   const currentServings = servings ?? recipe.servings;
   const factor = recipe.servings > 0 ? currentServings / recipe.servings : 1;
-  const coverImage = recipe.images.find((image) => image.kind === "cover") ?? recipe.images[0];
-  const coverImageId = coverImage?.id;
-  const gallery = coverImageId
-    ? recipe.images.filter((image) => image.id !== coverImageId)
-    : recipe.images.filter((image) => image.url !== recipe.coverUrl);
+  const photos = recipePhotos(recipe);
+  const gallery = photos.slice(1);
   const bakingTemperature = recipe.bakingTemperature?.trim();
   const bakingTime = recipe.bakingTime?.trim();
   const bakingRows = [
@@ -204,25 +203,14 @@ export function SharedRecipePage() {
         <Card className="overflow-hidden">
           <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
             <div className="relative aspect-[16/10] overflow-hidden bg-paper-2 sm:aspect-[16/9] md:aspect-auto md:min-h-80">
-              {recipe.coverUrl ? (
-                <button
-                  type="button"
-                  className="group absolute inset-0 size-full cursor-zoom-in"
-                  aria-label={`Titelbild von ${recipe.title} in voller Größe öffnen`}
-                  onClick={() => setCoverOpen(true)}
-                >
-                  <MediaImage
-                    src={recipe.coverUrl}
-                    alt={`Titelbild von ${recipe.title}`}
-                    loading="eager"
-                    className="absolute inset-0 size-full object-cover"
-                    fallback={
-                      <div className="paper-grain flex size-full min-h-48 items-center justify-center bg-paper-2">
-                        <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
-                      </div>
-                    }
-                  />
-                </button>
+              {photos.length > 0 ? (
+                <RecipeCarousel
+                  key={id}
+                  photos={photos}
+                  title={recipe.title}
+                  loading="eager"
+                  onOpen={setLightboxIndex}
+                />
               ) : (
                 <div className="paper-grain flex size-full min-h-48 items-center justify-center bg-[linear-gradient(135deg,var(--color-paper-2),var(--color-sage-soft))]">
                   <ChefHat className="size-16 text-brand/30" strokeWidth={1.2} />
@@ -392,9 +380,7 @@ export function SharedRecipePage() {
                       type="button"
                       className="block overflow-hidden rounded-xl border border-line transition hover:border-ink/25"
                       aria-label={`Bild ${index + 1} in voller Größe öffnen`}
-                      onClick={() =>
-                        setLightbox({ src: image.url, alt: `Bild ${index + 1} von ${recipe.title}` })
-                      }
+                      onClick={() => setLightboxIndex(index + 1)}
                     >
                       <MediaImage
                         src={image.thumbUrl ?? image.url}
@@ -430,16 +416,14 @@ export function SharedRecipePage() {
       </div>
 
       <ImageLightbox
-        open={coverOpen}
-        src={recipe.coverUrl}
-        alt={`Titelbild von ${recipe.title}`}
-        onClose={() => setCoverOpen(false)}
-      />
-      <ImageLightbox
-        open={lightbox !== null}
-        src={lightbox?.src}
-        alt={lightbox?.alt}
-        onClose={() => setLightbox(null)}
+        open={lightboxIndex !== null}
+        images={photos.map((photo, position) => ({
+          url: photo.fullUrl,
+          alt: position === 0 ? `Titelbild von ${recipe.title}` : `Bild ${position + 1} von ${recipe.title}`,
+        }))}
+        index={lightboxIndex ?? 0}
+        onIndexChange={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
       />
     </SharedShell>
   );

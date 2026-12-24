@@ -268,6 +268,8 @@ export const RecipeSummary = z.object({
   avgRating: z.number().nullable().optional(),
   ratingCount: z.number().int().optional(),
   cookedByMe: z.boolean().optional(),
+  /** True when the viewer marked this recipe as a favorite. */
+  favorited: z.boolean().optional(),
   /** True when a friend of the viewer created a variation of this recipe. */
   variedByFriends: z.array(PublicUser).optional(),
 });
@@ -324,7 +326,7 @@ export const RecipePickerItem = z.object({
 export type RecipePickerItem = z.infer<typeof RecipePickerItem>;
 
 export const RecipeListQuery = z.object({
-  scope: z.enum(["mine", "friends", "all", "variations"]).default("mine"),
+  scope: z.enum(["mine", "friends", "all", "variations", "favorites"]).default("mine"),
   tags: z.array(z.string()).default([]),
   archived: z.boolean().default(false),
   cursor: z.string().optional(),
@@ -531,6 +533,8 @@ export const FilterDsl = z
     /** Free tree of and, or and not. Null when the flat keys say everything. */
     logic: FilterNode.nullable().default(null),
     owner: z.enum(["me", "friends", "all"]).default("all"),
+    /** Only recipes the viewer marked as a favorite. */
+    favorites: z.boolean().default(false),
     sort: z.enum(["rating_desc", "newest", "title"]).default("rating_desc"),
   })
   .strict();

@@ -43,10 +43,11 @@ Nutze nur das gegebene Rezept. Wenn etwas fehlt, sage das.
 Antworte als JSON: {"answer": string, "kind": "answer"|"substitution"|"amount"|"success"|"missing_ingredient"}.`;
 
 const FILTER_PROMPT = `Du wandelst einen deutschen Wunsch in einen Filter um. Antworte nur mit JSON.
-Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, logic, owner, sort.
+Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, ratings, cookedBy, neverCookedBy, authors, ingredients, ingredientsExclude, text, maxMinutes, cookedBeforeDays, similarTo, logic, owner, favorites, sort.
 - person: nur "me" oder ein Name aus der Liste.
 - min: halbe Sterne von 0.5 bis 5.
 - owner: "me"|"friends"|"all".
+- favorites: true, wenn der Wunsch nur deine favorisierten Rezepte meint ("meine Favoriten", "favorisiert", "Herz"). Sonst false.
 - sort: "rating_desc"|"newest"|"title".
 - authors: wer das Rezept geschrieben hat ("ein Rezept von Anna"). Nicht "gekocht von Anna".
 - cookedBy: wer das Rezept schon gekocht hat. neverCookedBy: wer es noch nie gekocht hat ("noch nie gekocht" ist ["me"]).
@@ -67,7 +68,7 @@ Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, ratings, cookedBy, neverCookedB
 - Ein Lebensmittel gehört nie in tagsAll oder tagsAny. Dort stehen nur Tags aus der Tag-Liste.
 - "ohne X" hat keinen Tag-Schlüssel. Nutze ingredientsExclude oder tagsNone.
 - Keine anderen Schlüssel. Keine Erklärungen. Leere Listen bleiben leer, nichts erfinden.
-Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":[],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"logic":{"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]},"owner":"all","sort":"rating_desc"}`;
+Beispiel: {"tagsAll":["vegetarisch"],"tagsAny":[],"tagsNone":[],"ratings":[{"person":"me","min":4}],"cookedBy":[],"neverCookedBy":[],"authors":["Anna"],"ingredients":[],"ingredientsExclude":[],"text":[],"maxMinutes":30,"cookedBeforeDays":null,"similarTo":null,"logic":{"or":[{"text":"Pfirsich"},{"ingredient":"Pfirsich"},{"tag":"pfirsiche"}]},"owner":"all","favorites":false,"sort":"rating_desc"}`;
 
 /**
  * The vocabulary and the repair list in one block. The wish keeps its 500

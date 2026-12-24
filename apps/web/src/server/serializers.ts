@@ -74,6 +74,7 @@ export type SummaryExtras = {
   ratingCount?: number;
   myRating?: number | null;
   cookedByMe?: boolean;
+  favorited?: boolean;
   variedByFriends?: UserRow[];
   coverUrl?: string | null;
   /** The full cover for the lightbox, when the detail carries a screen copy. */
@@ -107,6 +108,7 @@ export function toSummary(row: RecipeRow, extras: SummaryExtras = {}): RecipeSum
     avgRating: extras.avgRating ?? null,
     ratingCount: extras.ratingCount ?? 0,
     cookedByMe: extras.cookedByMe ?? false,
+    favorited: extras.favorited ?? false,
     variedByFriends: (extras.variedByFriends ?? []).map(publicUser),
   };
 }

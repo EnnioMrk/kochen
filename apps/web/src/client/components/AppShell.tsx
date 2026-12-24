@@ -6,6 +6,7 @@ import {
   BookOpen,
   Camera,
   Compass,
+  Heart,
   LogOut,
   Settings,
   ShieldCheck,
@@ -224,6 +225,14 @@ export function AppShell() {
                   count={me.unreadNotifications ?? 0}
                   className="absolute right-1.5 top-1.5"
                 />
+              </Link>
+              <Link
+                to="/favoriten"
+                className="tap tap-target inline-flex size-10 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink"
+                aria-label="Favoriten"
+                title="Favoriten"
+              >
+                <Heart className="size-5" />
               </Link>
               <Link
                 to={`/profil/${me.id}`}
