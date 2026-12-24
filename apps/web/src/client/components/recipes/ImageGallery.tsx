@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode, type TouchEvent } from "react";
 import type { RecipeDetail } from "@rezeptor/contracts";
-import { ChefHat, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChefHat } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { MediaImage } from "../ui";
+import { MediaImage, OutlinedChevron } from "../ui";
 
 export type GalleryPhoto = {
   id?: string;
@@ -188,7 +188,7 @@ export function RecipeCarousel({
           <button
             type="button"
             aria-label="Vorheriges Bild"
-            className="tap-target absolute left-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white active:scale-95"
+            className="tap-target absolute left-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center bg-transparent transition active:scale-95"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -196,12 +196,12 @@ export function RecipeCarousel({
               go(-1);
             }}
           >
-            <ChevronLeft className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
+            <OutlinedChevron direction="left" />
           </button>
           <button
             type="button"
             aria-label="Nächstes Bild"
-            className="tap-target absolute right-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white active:scale-95"
+            className="tap-target absolute right-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center bg-transparent transition active:scale-95"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -209,7 +209,7 @@ export function RecipeCarousel({
               go(1);
             }}
           >
-            <ChevronRight className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
+            <OutlinedChevron direction="right" />
           </button>
           <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-1">
             {photos.map((photo, position) => (

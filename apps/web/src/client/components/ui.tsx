@@ -665,6 +665,26 @@ export function Modal({
   return createPortal(dialog, document.body);
 }
 
+/** A black chevron with a white outline that follows its exact shape. */
+export function OutlinedChevron({
+  direction,
+  className,
+}: {
+  direction: "left" | "right";
+  className?: string;
+}) {
+  const Icon = direction === "left" ? ChevronLeft : ChevronRight;
+  return (
+    <span
+      aria-hidden
+      className={cn("relative inline-flex size-6 shrink-0 items-center justify-center", className)}
+    >
+      <Icon className="absolute inset-0 size-full text-white" strokeWidth={5} />
+      <Icon className="relative size-full text-black" strokeWidth={2.25} />
+    </span>
+  );
+}
+
 export type LightboxImage = { url: string; alt?: string };
 
 /**
@@ -833,7 +853,7 @@ export function ImageLightbox({
           <button
             type="button"
             aria-label="Vorheriges Bild"
-            className="tap-target absolute left-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white sm:left-6"
+            className="tap-target absolute left-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center bg-transparent transition active:scale-95 sm:left-6"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -841,12 +861,12 @@ export function ImageLightbox({
               go(-1);
             }}
           >
-            <ChevronLeft className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
+            <OutlinedChevron direction="left" />
           </button>
           <button
             type="button"
             aria-label="Nächstes Bild"
-            className="tap-target absolute right-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white sm:right-6"
+            className="tap-target absolute right-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center bg-transparent transition active:scale-95 sm:right-6"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -854,7 +874,7 @@ export function ImageLightbox({
               go(1);
             }}
           >
-            <ChevronRight className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
+            <OutlinedChevron direction="right" />
           </button>
           <span className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-ink/65 px-3 py-1 text-xs font-medium tabular-nums text-on-ink">
             {index + 1} / {count}
