@@ -679,8 +679,8 @@ export function OutlinedChevron({
       aria-hidden
       className={cn("relative inline-flex size-6 shrink-0 items-center justify-center", className)}
     >
-      <Icon className="absolute inset-0 size-full text-white" strokeWidth={5} />
-      <Icon className="relative size-full text-black" strokeWidth={2.25} />
+      <Icon className="absolute inset-0 size-full text-white" strokeWidth={4} />
+      <Icon className="relative size-full text-black" strokeWidth={2} />
     </span>
   );
 }
