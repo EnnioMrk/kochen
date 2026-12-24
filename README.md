@@ -21,7 +21,7 @@ recipe share link opens that one recipe read-only, with no account.
 | Social | QR friend invite with two-sided confirmation. Profiles, friend list visibility, comments with one reply level, recipe share links (token URL, opens read-only without login, revocable). |
 | Link previews | A shared recipe or invite link shows its title, description and cover in WhatsApp, Telegram and iMessage. The bare site link shows a 1200x630 brand card. |
 | Search | One natural-language field. The model emits a strict filter DSL. Code compiles it to parameterized SQL. No keyword fallback. Favorites are a filter condition (`favorites`). |
-| Favorites | A heart on the recipe page saves a recipe. `/favoriten` lists all saved recipes. Search can limit results to favorites. |
+| Favorites | A heart on the recipe page saves a recipe. `/favoriten` lists all saved recipes. Search reads "liked" or "favorite" as a condition next to other conditions. |
 | Shopping | Several recipes and servings. The member's own latest variation supplies the amounts. Equal units merge; teaspoon and tablespoon stay apart. |
 | Notifications | Web Push + bell list. Comment, reply, friend request, accepted request, new variation, timer end, finished import, invite announcement. No email. |
 | Print and export | A4 print route, Chromium PDF in the worker. |

@@ -47,7 +47,7 @@ Erlaubte Schlüssel: tagsAll, tagsAny, tagsNone, ratings, cookedBy, neverCookedB
 - person: nur "me" oder ein Name aus der Liste.
 - min: halbe Sterne von 0.5 bis 5.
 - owner: "me"|"friends"|"all".
-- favorites: true, wenn der Wunsch nur deine favorisierten Rezepte meint ("meine Favoriten", "favorisiert", "Herz"). Sonst false.
+- favorites: true, wenn der Wunsch Rezepte meint, die der Nutzer selbst geliked, favorisiert oder gespeichert hat ("meine Favoriten", "die ich geliked habe", "a recipe I liked", "gespeicherte Rezepte", "Herz"). Das gilt auch zusammen mit anderen Bedingungen ("ein Rezept, das ich geliked habe, mit Lachs"). Sonst false.
 - sort: "rating_desc"|"newest"|"title".
 - authors: wer das Rezept geschrieben hat ("ein Rezept von Anna"). Nicht "gekocht von Anna".
 - cookedBy: wer das Rezept schon gekocht hat. neverCookedBy: wer es noch nie gekocht hat ("noch nie gekocht" ist ["me"]).

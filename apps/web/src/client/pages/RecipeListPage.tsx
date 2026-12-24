@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { RecipeSummary, Tag } from "@rezeptor/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Archive, BookOpen, ChevronDown, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, BookOpen, ChevronDown, Heart, Link2, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, qk } from "../lib/api";
 import { preloadEditor } from "../lib/preload";
@@ -166,7 +166,7 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               Suche
             </Link>
             <RecentSearchesMenu />
-            <div className="flex items-center">
+            <div className="flex items-center gap-0.5">
               <IconButton
                 label={archived ? "Archiv schließen" : "Archiv öffnen"}
                 aria-pressed={archived}
@@ -175,6 +175,16 @@ export function RecipeListPage({ scope }: { scope: "mine" | "all" }) {
               >
                 <Archive className="size-5" />
               </IconButton>
+              {scope === "mine" && (
+                <Link
+                  to="/favoriten"
+                  className="tap tap-target inline-flex size-10 items-center justify-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink"
+                  aria-label="Favoriten"
+                  title="Favoriten"
+                >
+                  <Heart className="size-5" />
+                </Link>
+              )}
             </div>
           </>
         }
