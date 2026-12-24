@@ -188,7 +188,7 @@ export function RecipeCarousel({
           <button
             type="button"
             aria-label="Vorheriges Bild"
-            className="tap-target absolute left-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-surface/90 text-ink shadow-md transition hover:bg-surface active:scale-95"
+            className="tap-target absolute left-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white active:scale-95"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -196,12 +196,12 @@ export function RecipeCarousel({
               go(-1);
             }}
           >
-            <ChevronLeft className="size-5" />
+            <ChevronLeft className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
           </button>
           <button
             type="button"
             aria-label="Nächstes Bild"
-            className="tap-target absolute right-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-surface/90 text-ink shadow-md transition hover:bg-surface active:scale-95"
+            className="tap-target absolute right-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white active:scale-95"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -209,29 +209,31 @@ export function RecipeCarousel({
               go(1);
             }}
           >
-            <ChevronRight className="size-5" />
+            <ChevronRight className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
           </button>
-          <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-ink/65 px-2 py-0.5 text-xs font-medium tabular-nums text-on-ink">
-            {index + 1} / {count}
-          </span>
-          <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5">
+          <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-1">
             {photos.map((photo, position) => (
               <button
                 key={photo.id ?? `dot-${position}`}
                 type="button"
                 aria-label={`Bild ${position + 1} von ${count}`}
                 aria-current={position === index ? "true" : undefined}
-                className={cn(
-                  "tap-target h-2 rounded-full transition-all",
-                  position === index ? "w-6 bg-surface shadow" : "w-2 bg-surface/65 hover:bg-surface/85",
-                )}
+                className="flex h-5 items-center justify-center px-1"
                 onPointerDown={(event) => event.stopPropagation()}
                 onTouchStart={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
                   setIndex(position);
                 }}
-              />
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "block h-1.5 rounded-full transition-all",
+                    position === index ? "w-4 bg-surface shadow-sm" : "w-1.5 bg-surface/70 hover:bg-surface/90",
+                  )}
+                />
+              </button>
             ))}
           </div>
         </>

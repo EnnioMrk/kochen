@@ -833,7 +833,7 @@ export function ImageLightbox({
           <button
             type="button"
             aria-label="Vorheriges Bild"
-            className="tap-target absolute left-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-surface/90 text-ink shadow-lg transition hover:bg-surface sm:left-6"
+            className="tap-target absolute left-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white sm:left-6"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -841,12 +841,12 @@ export function ImageLightbox({
               go(-1);
             }}
           >
-            <ChevronLeft className="size-5" />
+            <ChevronLeft className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
           </button>
           <button
             type="button"
             aria-label="Nächstes Bild"
-            className="tap-target absolute right-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-surface/90 text-ink shadow-lg transition hover:bg-surface sm:right-6"
+            className="tap-target absolute right-2 top-1/2 z-10 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-transparent text-white transition hover:border-white sm:right-6"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -854,7 +854,7 @@ export function ImageLightbox({
               go(1);
             }}
           >
-            <ChevronRight className="size-5" />
+            <ChevronRight className="size-5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]" />
           </button>
           <span className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-ink/65 px-3 py-1 text-xs font-medium tabular-nums text-on-ink">
             {index + 1} / {count}
