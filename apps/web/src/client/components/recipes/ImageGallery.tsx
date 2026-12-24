@@ -188,7 +188,7 @@ export function RecipeCarousel({
           <button
             type="button"
             aria-label="Vorheriges Bild"
-            className="tap-target absolute left-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center bg-transparent transition active:scale-95"
+            className="absolute left-2 top-1/2 z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -201,7 +201,7 @@ export function RecipeCarousel({
           <button
             type="button"
             aria-label="Nächstes Bild"
-            className="tap-target absolute right-2 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center bg-transparent transition active:scale-95"
+            className="absolute right-2 top-1/2 z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-transparent transition active:scale-95"
             onPointerDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
             onClick={(event) => {
