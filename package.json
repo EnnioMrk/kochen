@@ -13,7 +13,8 @@
     "db:generate": "bun run scripts/migrate.ts",
     "r2:cors": "bun run scripts/r2-cors.ts",
     "eval:import": "bun run scripts/eval-import.ts",
-    "eval:import:update": "bun run scripts/eval-import.ts --update-baseline"
+    "eval:import:update": "bun run scripts/eval-import.ts --update-baseline",
+    "generate:recipe": "bun run scripts/generate-recipe.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

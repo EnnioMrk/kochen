@@ -1,0 +1,13 @@
+{
+  "ingredients": ["tomato", "basil", "pasta"],
+  "flavor_profile": "savory",
+  "dish_type": "main",
+  "complexity": "standard",
+  "number_of_servings": 4,
+  "cuisine": "Italian",
+  "special_requests": "no garlic",
+  "dietary": "vegetarian",
+  "mode": "epicure",
+  "expand_ingredients": false,
+  "language": "en"
+}
