@@ -1,10 +1,17 @@
 /**
  * Generate one recipe from a website-style config.
  *
- * The Epicure website generator (/api/generate-recipe) is protected by
- * same-origin checks and Cloudflare Turnstile. This script does not call it.
- * It builds the same generation request shape and sends it to an
- * OpenAI-compatible or Gemini model from local environment variables.
+ * Default provider: the Epicure website API (/api/generate-recipe).
+ * The script opens the Epicure website in Chromium, gets a real Cloudflare
+ * Turnstile token through the site's own widget, and calls the same-origin API
+ * from the page. If Turnstile asks for human verification, click the checkbox
+ * in the browser window and the script continues.
+ *
+ * With EPICURE_API_TOKEN set, the script instead calls the Epicure API service
+ * directly at https://epicure-api.kaikaku.ai with a bearer token.
+ *
+ * Optional fallback providers: OpenAI-compatible or Gemini models. Set
+ * RECIPE_PROVIDER=openai or RECIPE_PROVIDER=gemini.
  *
  * Run from the repo root:
  *   bun run generate:recipe config.json
@@ -27,19 +34,23 @@
  *   language: "en" | "de" (default "en")
  *
  * Ingredient objects with comments are accepted only in mode "pro".
- * In mode "wizard" with expand_ingredients true, the script asks the model for
- * the same recommendation count as the website:
+ * In mode "wizard" with expand_ingredients true, the script asks for the same
+ * recommendation count as the website:
  * max(5, selected.length + 1) - selected.length.
  *
  * Provider environment:
- *   AI_PROVIDER=openai|gemini
- *   OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL, OPENAI_SESSION_ID
- *   GEMINI_API_KEY, AI_TEXT_MODEL
+ *   RECIPE_PROVIDER=epicure|openai|gemini (default "epicure")
+ *   Epicure browser: EPICURE_WEB_URL, EPICURE_HEADLESS, EPICURE_CHROME_PATH,
+ *                    EPICURE_TURNSTILE_TIMEOUT_MS
+ *   Epicure direct API: EPICURE_API_TOKEN, EPICURE_API_URL
+ *   OpenAI: OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL, OPENAI_SESSION_ID
+ *   Gemini: GEMINI_API_KEY, AI_TEXT_MODEL
  *   Optional: RECIPE_TEMPERATURE, RECIPE_MAX_TOKENS, RECIPE_TIMEOUT_MS,
  *             RECIPE_RETRY_DELAY_MS
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { chromium, type Page } from "playwright-core";
 import { z } from "zod";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
@@ -267,14 +278,27 @@ export type RecipeResult = {
   notes: string[];
 };
 
+export type RecipeProvider = "epicure" | "openai" | "gemini";
+
+export type EpicureSessionInfo = {
+  sessionId?: string;
+  tokenReused?: boolean;
+  costSaved?: boolean;
+};
+
 export type GeneratedRecipe = {
-  recipe: RecipeResult & { request: WebsiteGenerateRequest };
+  recipe: RecipeResult & {
+    request: WebsiteGenerateRequest;
+    image_url?: string;
+    nutrition?: unknown;
+  };
   meta: {
-    provider: "openai" | "gemini";
+    provider: RecipeProvider;
     model: string;
     language: Language;
     expanded_ingredients: string[];
     disclaimer: string;
+    session?: EpicureSessionInfo;
   };
 };
 
@@ -304,6 +328,101 @@ const RecipeResultSchema = z
     notes: z.array(z.string().trim().min(1).max(1000)).max(RECIPE_LIMITS.notes).default([]),
   })
   .strict();
+
+const EpicureRecipePayloadSchema = z
+  .object({
+    recipe_name: z.string().trim().min(1),
+    visual_description: z.string().trim().default(""),
+    ingredients: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1),
+            quantity: z.string().trim(),
+          })
+          .passthrough(),
+      )
+      .min(1),
+    instructions: z.array(z.string().trim().min(1)).min(1),
+    cuisine_type: z.string().trim().default(""),
+    notes: z.array(z.string().trim()).default([]),
+  })
+  .passthrough();
+
+const EpicureEnvelopeSchema = z
+  .object({
+    recipe: EpicureRecipePayloadSchema,
+    sessionInfo: z
+      .object({
+        sessionId: z.string().optional(),
+        tokenReused: z.boolean().optional(),
+        costSaved: z.boolean().optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+export function normalizeEpicureResponse(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const envelope = raw as Record<string, unknown>;
+  const rawRecipe = envelope.recipe;
+  if (!rawRecipe || typeof rawRecipe !== "object") return raw;
+  const recipe = rawRecipe as Record<string, unknown>;
+
+  const ingredients = Array.isArray(recipe.ingredients)
+    ? recipe.ingredients.map((item) => {
+        if (typeof item === "string") return { name: item, quantity: "" };
+        if (item && typeof item === "object") {
+          const value = item as Record<string, unknown>;
+          return {
+            ...value,
+            name: typeof value.name === "string" ? value.name : String(value.name ?? ""),
+            quantity: value.quantity == null ? "" : String(value.quantity),
+          };
+        }
+        return item;
+      })
+    : recipe.ingredients;
+
+  const instructions = Array.isArray(recipe.instructions)
+    ? recipe.instructions.map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const value = item as Record<string, unknown>;
+          for (const key of ["instruction", "text", "step"]) {
+            if (typeof value[key] === "string") return value[key] as string;
+          }
+        }
+        return item == null ? "" : String(item);
+      })
+    : recipe.instructions;
+
+  const notes = Array.isArray(recipe.notes)
+    ? recipe.notes.map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const value = item as Record<string, unknown>;
+          if (typeof value.text === "string") return value.text;
+          if (typeof value.note === "string") return value.note;
+        }
+        return item == null ? "" : String(item);
+      })
+    : recipe.notes;
+
+  return {
+    ...envelope,
+    recipe: {
+      ...recipe,
+      ingredients,
+      instructions,
+      notes,
+      visual_description:
+        typeof recipe.visual_description === "string" ? recipe.visual_description : "",
+      cuisine_type: typeof recipe.cuisine_type === "string" ? recipe.cuisine_type : "",
+    },
+  };
+}
 
 function issuePath(path: PropertyKey[]): string {
   return path.length > 0 ? path.map(String).join(".") : "(root)";
@@ -426,19 +545,22 @@ function envNumber(
   return value;
 }
 
-function resolveModelConfig(env: NodeJS.ProcessEnv): ModelConfig {
-  const requested = env.AI_PROVIDER?.trim().toLowerCase() ?? "";
-  if (requested && requested !== "openai" && requested !== "gemini") {
-    throw new AiConfigError(
-      "unknown_ai_provider",
-      'AI_PROVIDER must be "openai" or "gemini".',
-    );
+export function resolveRecipeProvider(env: NodeJS.ProcessEnv): RecipeProvider {
+  const requested = env.RECIPE_PROVIDER?.trim().toLowerCase() ?? "";
+  if (!requested) return "epicure";
+  if (requested === "epicure" || requested === "openai" || requested === "gemini") {
+    return requested;
   }
+  throw new AiConfigError(
+    "unknown_recipe_provider",
+    'RECIPE_PROVIDER must be "epicure", "openai" or "gemini".',
+  );
+}
 
-  const useOpenAi =
-    requested === "openai" ||
-    (!requested && !env.GEMINI_API_KEY && Boolean(env.OPENAI_API_KEY));
-  const provider = useOpenAi ? "openai" : "gemini";
+function resolveModelConfig(
+  env: NodeJS.ProcessEnv,
+  provider: "openai" | "gemini",
+): ModelConfig {
   const shared = {
     temperature: envNumber(env, "RECIPE_TEMPERATURE", 0.7, 0, 2),
     maxTokens: Math.round(envNumber(env, "RECIPE_MAX_TOKENS", 8192, 256, 128_000)),
@@ -451,7 +573,7 @@ function resolveModelConfig(env: NodeJS.ProcessEnv): ModelConfig {
     if (!apiKey) {
       throw new AiConfigError(
         "openai_key_missing",
-        "Set OPENAI_API_KEY, or set AI_PROVIDER=gemini and GEMINI_API_KEY.",
+        "Set OPENAI_API_KEY, or set RECIPE_PROVIDER=gemini and GEMINI_API_KEY.",
       );
     }
     const baseUrl = (env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
@@ -473,7 +595,7 @@ function resolveModelConfig(env: NodeJS.ProcessEnv): ModelConfig {
   if (!apiKey) {
     throw new AiConfigError(
       "gemini_key_missing",
-      "Set GEMINI_API_KEY, or set AI_PROVIDER=openai and OPENAI_API_KEY.",
+      "Set GEMINI_API_KEY, or set RECIPE_PROVIDER=openai and OPENAI_API_KEY.",
     );
   }
   return {
@@ -503,6 +625,639 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   } finally {
     clearTimeout(timer);
   }
+}
+
+function recipeTimeoutMs(env: NodeJS.ProcessEnv): number {
+  return Math.round(envNumber(env, "RECIPE_TIMEOUT_MS", 90_000, 1000, 300_000));
+}
+
+function envFlag(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name]?.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+
+function findChromiumExecutable(env: NodeJS.ProcessEnv): string {
+  let playwrightPath = "";
+  try {
+    playwrightPath = chromium.executablePath();
+  } catch {
+    playwrightPath = "";
+  }
+  const candidates = [
+    env.EPICURE_CHROME_PATH?.trim(),
+    playwrightPath,
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  throw new AiConfigError(
+    "epicure_browser_missing",
+    "No Chromium or Chrome executable found. Set EPICURE_CHROME_PATH.",
+  );
+}
+
+type EpicurePageRequest = {
+  path: string;
+  payload: Record<string, unknown>;
+  action: string | null;
+  expectTurnstile: boolean;
+  sessionId: string | null;
+  turnstileTimeoutMs: number;
+};
+
+type EpicurePageResult =
+  | { ok: true; data: unknown; sessionId: string | null }
+  | { ok: false; code: string; message: string; status?: number; data?: unknown };
+
+async function epicurePageRequest(
+  page: Page,
+  input: EpicurePageRequest,
+): Promise<EpicurePageResult> {
+  try {
+    return await page.evaluate(
+      async (request: EpicurePageRequest): Promise<EpicurePageResult> => {
+        type TurnstileApi = {
+          render: (element: Element, options: Record<string, unknown>) => string;
+          execute: (widgetId: string) => void;
+          remove: (widgetId: string) => void;
+        };
+        const win = window as unknown as { turnstile?: TurnstileApi };
+
+        async function loadTurnstile(): Promise<void> {
+          if (win.turnstile) return;
+          await new Promise<void>((resolve, reject) => {
+            const existing = document.querySelector(
+              "script[data-epicure-script-turnstile]",
+            ) as HTMLScriptElement | null;
+            if (existing) {
+              existing.addEventListener("load", () => resolve(), { once: true });
+              existing.addEventListener(
+                "error",
+                () => reject(new Error("Turnstile script failed to load")),
+                { once: true },
+              );
+              if (win.turnstile) resolve();
+              return;
+            }
+            const script = document.createElement("script");
+            script.src =
+              "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+            script.async = true;
+            script.defer = true;
+            script.dataset.epicureScriptTurnstile = "true";
+            script.addEventListener("load", () => resolve(), { once: true });
+            script.addEventListener(
+              "error",
+              () => reject(new Error("Turnstile script failed to load")),
+              { once: true },
+            );
+            document.head.appendChild(script);
+          });
+        }
+
+        async function getTurnstileToken(actionName: string): Promise<string> {
+          await loadTurnstile();
+          const configResponse = await fetch("/api/recaptcha/config", {
+            credentials: "same-origin",
+          });
+          if (!configResponse.ok) {
+            throw new Error("Failed to fetch Turnstile configuration");
+          }
+          const config = (await configResponse.json()) as { siteKey?: string };
+          if (!config.siteKey) throw new Error("Turnstile site key is missing");
+
+          const overlay = document.createElement("div");
+          overlay.id = "epicure-script-security";
+          overlay.style.cssText =
+            "position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;background:rgba(8,9,7,0.78);backdrop-filter:blur(18px)";
+          const panel = document.createElement("div");
+          panel.style.cssText =
+            "width:min(410px,calc(100vw - 32px));border:1px solid rgba(255,255,255,0.1);border-radius:24px;padding:24px;background:#0d0f0c;color:#f5f2e8";
+          const label = document.createElement("p");
+          label.textContent = "Epicure security";
+          label.style.cssText =
+            "margin:0 0 12px;color:rgba(223,246,205,0.72);font-size:12px;font-weight:650;letter-spacing:0.08em;text-transform:uppercase";
+          const title = document.createElement("h2");
+          title.textContent = "One quick check.";
+          title.style.cssText = "margin:0;font-family:Georgia,serif;font-size:32px;font-weight:400;line-height:1";
+          const help = document.createElement("p");
+          help.textContent =
+            "If a checkbox shows below, click Verify you are human. The script continues after verification.";
+          help.style.cssText =
+            "margin:14px 0 0;color:rgba(245,242,232,0.58);font-size:14px;line-height:1.6";
+          const box = document.createElement("div");
+          box.style.cssText = "display:grid;min-height:72px;margin-top:20px;place-items:center";
+          panel.append(label, title, help, box);
+          overlay.appendChild(panel);
+          document.body.appendChild(overlay);
+
+          let widgetId: string | undefined;
+          return new Promise<string>((resolve, reject) => {
+            let settled = false;
+            const finish = (fn: () => void) => {
+              if (settled) return;
+              settled = true;
+              window.clearTimeout(timer);
+              fn();
+            };
+            const timer = window.setTimeout(() => {
+              finish(() => reject(new Error("__TURNSTILE_TIMEOUT__")));
+            }, request.turnstileTimeoutMs);
+            try {
+              widgetId = win.turnstile!.render(box, {
+                sitekey: config.siteKey,
+                action: actionName.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32),
+                execution: "execute",
+                appearance: "interaction-only",
+                "response-field": false,
+                callback: (token: string) => finish(() => resolve(token)),
+                "error-callback": (detail: unknown) =>
+                  finish(() => reject(new Error(`__TURNSTILE_ERROR__:${String(detail)}`))),
+                "expired-callback": () =>
+                  finish(() => reject(new Error("__TURNSTILE_EXPIRED__"))),
+                "timeout-callback": () =>
+                  finish(() => reject(new Error("__TURNSTILE_CHALLENGE_TIMEOUT__"))),
+              });
+              win.turnstile!.execute(widgetId);
+            } catch (error) {
+              finish(() => reject(error));
+            }
+          }).finally(() => {
+            if (widgetId && win.turnstile) {
+              try {
+                win.turnstile.remove(widgetId);
+              } catch {
+                // Ignore widget cleanup errors.
+              }
+            }
+            overlay.remove();
+          });
+        }
+
+        async function postJson(body: unknown): Promise<{
+          ok: boolean;
+          status: number;
+          data?: unknown;
+          badResponse?: boolean;
+        }> {
+          const response = await fetch(request.path, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify(body),
+          });
+          const contentType = (response.headers.get("content-type") || "").toLowerCase();
+          const text = await response.text();
+          if (!contentType.includes("application/json") || text.trimStart().startsWith("<")) {
+            return { ok: false, status: response.status, badResponse: true };
+          }
+          try {
+            return { ok: response.ok, status: response.status, data: JSON.parse(text) as unknown };
+          } catch {
+            return { ok: false, status: response.status, badResponse: true };
+          }
+        }
+
+        let sessionId = request.sessionId;
+        let body: Record<string, unknown> = { ...request.payload };
+
+        if (request.expectTurnstile) {
+          if (!request.action) {
+            return {
+              ok: false,
+              code: "invalid_request",
+              message: "Turnstile action is missing.",
+            };
+          }
+          let token: string;
+          try {
+            token = await getTurnstileToken(request.action);
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            if (detail === "__TURNSTILE_TIMEOUT__") {
+              return {
+                ok: false,
+                code: "epicure_turnstile_timeout",
+                message:
+                  "Cloudflare Turnstile was not completed in time. Run the script with a visible browser and click the verification checkbox.",
+              };
+            }
+            if (detail.startsWith("__TURNSTILE_")) {
+              return {
+                ok: false,
+                code: "epicure_turnstile_error",
+                message: `Cloudflare Turnstile failed: ${detail}`,
+              };
+            }
+            return {
+              ok: false,
+              code: "epicure_turnstile_error",
+              message: `Cloudflare Turnstile failed: ${detail}`,
+            };
+          }
+          body = {
+            ...request.payload,
+            recaptchaToken: token,
+            ...(sessionId ? { sessionId } : {}),
+          };
+        }
+
+        let result = await postJson(body);
+        if (
+          request.expectTurnstile &&
+          result.status === 403 &&
+          result.data &&
+          typeof result.data === "object" &&
+          JSON.stringify((result.data as { details?: unknown }).details ?? "").includes(
+            "ACTION_ALREADY_USED",
+          )
+        ) {
+          sessionId = `session_${Date.now()}_2`;
+          try {
+            const token = await getTurnstileToken(request.action!);
+            body = {
+              ...request.payload,
+              recaptchaToken: token,
+              ...(sessionId ? { sessionId } : {}),
+            };
+            result = await postJson(body);
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            return {
+              ok: false,
+              code: "epicure_turnstile_error",
+              message: `Cloudflare Turnstile failed on retry: ${detail}`,
+            };
+          }
+        }
+
+        if (result.badResponse) {
+          return {
+            ok: false,
+            status: result.status,
+            code: "epicure_bad_response",
+            message: `The Epicure API answered HTTP ${result.status} with a non-JSON response.`,
+          };
+        }
+        if (!result.ok) {
+          const data = result.data as
+            | { error?: unknown; details?: unknown; message?: unknown }
+            | undefined;
+          const apiError =
+            typeof data?.error === "string"
+              ? data.error
+              : typeof data?.message === "string"
+                ? data.message
+                : `HTTP ${result.status}`;
+          const details = Array.isArray(data?.details)
+            ? `: ${data.details.map(String).join(", ")}`
+            : "";
+          const isRecaptcha =
+            result.status === 403 &&
+            (String(data?.error ?? "").includes("reCAPTCHA") ||
+              String(data?.error ?? "").includes("verification failed"));
+          return {
+            ok: false,
+            status: result.status,
+            data: result.data,
+            code: isRecaptcha ? "epicure_recaptcha_failed" : `epicure_http_${result.status}`,
+            message: `Epicure API HTTP ${result.status}: ${apiError}${details}`,
+          };
+        }
+        return { ok: true, data: result.data, sessionId };
+      },
+      input,
+    );
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      code: "epicure_browser_error",
+      message: `The Epicure page request failed: ${detail}`,
+    };
+  }
+}
+
+function unwrapPageResult(result: EpicurePageResult): unknown {
+  if (result.ok) return result.data;
+  throw new AiProviderError(result.code, result.message, {
+    ...(result.status !== undefined ? { status: result.status } : {}),
+    retryable: result.status === 429 || (result.status ?? 0) >= 500,
+  });
+}
+
+function parseEpicureRecommendations(
+  raw: unknown,
+  expected: number,
+  existingNames: string[],
+): string[] {
+  const container =
+    raw && typeof raw === "object" && "recommendations" in raw
+      ? (raw as { recommendations?: unknown }).recommendations
+      : raw;
+  const parsed = recommendationSchema(expected, existingNames).safeParse(container);
+  if (!parsed.success) {
+    const detail = parsed.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issuePath(issue.path)}: ${issue.message}`)
+      .join("; ");
+    throw new RecipeOutputError(
+      "invalid_epicure_recommendations",
+      `The Epicure API did not return valid ingredient recommendations (${detail}).`,
+    );
+  }
+  return parsed.data.recommended_ingredients;
+}
+
+function buildEpicureResult(
+  raw: unknown,
+  request: WebsiteGenerateRequest,
+  config: RecipeConfig,
+  expandedIngredients: string[],
+  model: string,
+  fallbackSession?: EpicureSessionInfo,
+): GeneratedRecipe {
+  const parsed = EpicureEnvelopeSchema.safeParse(normalizeEpicureResponse(raw));
+  if (!parsed.success) {
+    const detail = parsed.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issuePath(issue.path)}: ${issue.message}`)
+      .join("; ");
+    throw new RecipeOutputError(
+      "invalid_epicure_response",
+      `The Epicure API did not return a valid recipe (${detail}).`,
+    );
+  }
+  const rawEnvelope =
+    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+  const rawRecipe =
+    rawEnvelope?.recipe && typeof rawEnvelope.recipe === "object"
+      ? (rawEnvelope.recipe as Record<string, unknown>)
+      : {};
+  const recipe = parsed.data.recipe;
+  const sessionInfo = parsed.data.sessionInfo;
+  const session: EpicureSessionInfo | undefined =
+    sessionInfo || fallbackSession
+      ? {
+          ...(fallbackSession?.sessionId
+            ? { sessionId: fallbackSession.sessionId }
+            : {}),
+          ...(sessionInfo?.sessionId ? { sessionId: sessionInfo.sessionId } : {}),
+          ...(sessionInfo?.tokenReused !== undefined
+            ? { tokenReused: sessionInfo.tokenReused }
+            : {}),
+          ...(sessionInfo?.costSaved !== undefined
+            ? { costSaved: sessionInfo.costSaved }
+            : {}),
+        }
+      : undefined;
+
+  const imageUrl = typeof rawRecipe.image_url === "string" ? rawRecipe.image_url : undefined;
+  const nutrition = rawRecipe.nutrition;
+  return {
+    recipe: {
+      recipe_name: recipe.recipe_name,
+      visual_description: recipe.visual_description,
+      ingredients: recipe.ingredients.map((item) => ({
+        name: item.name,
+        quantity: item.quantity,
+      })),
+      instructions: recipe.instructions,
+      cuisine_type: recipe.cuisine_type,
+      notes: recipe.notes,
+      ...(imageUrl ? { image_url: imageUrl } : {}),
+      ...(nutrition !== undefined ? { nutrition } : {}),
+      request,
+    },
+    meta: {
+      provider: "epicure",
+      model,
+      language: config.language,
+      expanded_ingredients: expandedIngredients,
+      disclaimer: DISCLAIMER,
+      ...(session ? { session } : {}),
+    },
+  };
+}
+
+async function epicureDirectPost(
+  env: NodeJS.ProcessEnv,
+  path: string,
+  payload: Record<string, unknown>,
+): Promise<unknown> {
+  const token = env.EPICURE_API_TOKEN?.trim();
+  if (!token) {
+    throw new AiConfigError(
+      "epicure_token_missing",
+      "Set EPICURE_API_TOKEN, or leave it unset to use the Epicure website in Chromium.",
+    );
+  }
+  const baseUrl = (
+    env.EPICURE_API_URL?.trim() || "https://epicure-api.kaikaku.ai"
+  ).replace(/\/+$/, "");
+  const response = await fetchWithTimeout(
+    `${baseUrl}${path}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    recipeTimeoutMs(env),
+  );
+  const text = await response.text();
+  if (!response.ok) {
+    let message = `Epicure API HTTP ${response.status}.`;
+    try {
+      const body = JSON.parse(text) as {
+        error?: unknown;
+        message?: unknown;
+        detail?: unknown;
+      };
+      const detail =
+        typeof body.error === "string"
+          ? body.error
+          : typeof body.message === "string"
+            ? body.message
+            : typeof body.detail === "string"
+              ? body.detail
+              : "";
+      if (detail) message = `Epicure API HTTP ${response.status}: ${detail}`;
+    } catch {
+      if (text.trim() && !text.trimStart().startsWith("<")) {
+        message = `Epicure API HTTP ${response.status}: ${text.trim().slice(0, 200)}`;
+      }
+    }
+    throw new AiProviderError(
+      response.status === 401
+        ? "epicure_auth_failed"
+        : `epicure_http_${response.status}`,
+      message,
+      {
+        status: response.status,
+        retryable: response.status === 429 || response.status >= 500,
+      },
+    );
+  }
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("application/json") || text.trimStart().startsWith("<")) {
+    throw new AiProviderError(
+      "epicure_bad_response",
+      `The Epicure API answered HTTP ${response.status} with a non-JSON response.`,
+      { status: response.status },
+    );
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new AiProviderError(
+      "epicure_bad_response",
+      "The Epicure API returned invalid JSON.",
+      { status: response.status },
+    );
+  }
+}
+
+async function generateWithEpicureDirect(
+  config: RecipeConfig,
+  env: NodeJS.ProcessEnv,
+): Promise<GeneratedRecipe> {
+  let ingredients = config.ingredients;
+  let expandedIngredients: string[] = [];
+  const expansion = buildExpansionRequest(config);
+  if (expansion) {
+    const raw = await epicureDirectPost(
+      env,
+      "/api/ingredient_recommender",
+      expansion as unknown as Record<string, unknown>,
+    );
+    expandedIngredients = parseEpicureRecommendations(
+      raw,
+      expansion.num_recommendations,
+      config.ingredients.map((item) => item.name),
+    );
+    ingredients = [
+      ...config.ingredients,
+      ...expandedIngredients.map((name) => ({ name })),
+    ];
+  }
+  const request = buildGenerationRequest(config, ingredients);
+  const raw = await epicureDirectPost(
+    env,
+    "/api/generate_recipe",
+    request as unknown as Record<string, unknown>,
+  );
+  return buildEpicureResult(raw, request, config, expandedIngredients, "epicure-api");
+}
+
+async function generateWithEpicureBrowser(
+  config: RecipeConfig,
+  env: NodeJS.ProcessEnv,
+): Promise<GeneratedRecipe> {
+  const webUrl = (env.EPICURE_WEB_URL?.trim() || "https://epicure.kaikaku.ai").replace(
+    /\/+$/,
+    "",
+  );
+  const headless = envFlag(env, "EPICURE_HEADLESS");
+  const turnstileTimeoutMs = Math.round(
+    envNumber(env, "EPICURE_TURNSTILE_TIMEOUT_MS", 120_000, 5000, 300_000),
+  );
+  const executablePath = findChromiumExecutable(env);
+  let browser;
+  try {
+    browser = await chromium.launch({
+      executablePath,
+      headless,
+      args: process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : [],
+    });
+    const page = await browser.newPage();
+    await page.goto(`${webUrl}/`, {
+      waitUntil: "domcontentloaded",
+      timeout: Math.min(recipeTimeoutMs(env), 60000),
+    });
+
+    let ingredients = config.ingredients;
+    let expandedIngredients: string[] = [];
+    const expansion = buildExpansionRequest(config);
+    if (expansion) {
+      const expansionResult = await epicurePageRequest(page, {
+        path: "/api/ingredient_recommender",
+        payload: expansion as unknown as Record<string, unknown>,
+        action: null,
+        expectTurnstile: false,
+        sessionId: null,
+        turnstileTimeoutMs,
+      });
+      const data = unwrapPageResult(expansionResult);
+      expandedIngredients = parseEpicureRecommendations(
+        data,
+        expansion.num_recommendations,
+        config.ingredients.map((item) => item.name),
+      );
+      ingredients = [
+        ...config.ingredients,
+        ...expandedIngredients.map((name) => ({ name })),
+      ];
+    }
+
+    const request = buildGenerationRequest(config, ingredients);
+    const sessionId = `session_${Date.now()}_1`;
+    const generationResult = await epicurePageRequest(page, {
+      path: "/api/generate-recipe",
+      payload: request as unknown as Record<string, unknown>,
+      action: "generate_recipe",
+      expectTurnstile: true,
+      sessionId,
+      turnstileTimeoutMs,
+    });
+    const data = unwrapPageResult(generationResult);
+    const actualSessionId = generationResult.ok ? generationResult.sessionId : sessionId;
+    return buildEpicureResult(
+      data,
+      request,
+      config,
+      expandedIngredients,
+      "epicure-website",
+      actualSessionId ? { sessionId: actualSessionId } : undefined,
+    );
+  } catch (error) {
+    if (
+      error instanceof RecipeConfigError ||
+      error instanceof AiConfigError ||
+      error instanceof AiProviderError ||
+      error instanceof RecipeOutputError
+    ) {
+      throw error;
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new AiProviderError(
+      "epicure_browser_error",
+      `The Epicure browser flow failed: ${detail}`,
+    );
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => undefined);
+    }
+  }
+}
+
+async function generateWithEpicure(
+  config: RecipeConfig,
+  env: NodeJS.ProcessEnv,
+): Promise<GeneratedRecipe> {
+  if (env.EPICURE_API_TOKEN?.trim()) {
+    return generateWithEpicureDirect(config, env);
+  }
+  return generateWithEpicureBrowser(config, env);
 }
 
 async function callOpenAi(config: ModelConfig, system: string, user: string): Promise<string> {
@@ -739,13 +1494,12 @@ Return only one JSON object, with no Markdown or prose, in this exact shape:
 Give 4 to 12 instruction steps and 1 to 5 notes.`;
 }
 
-export async function generateRecipe(
-  input: unknown,
-  options: { env?: NodeJS.ProcessEnv } = {},
+async function generateWithModel(
+  config: RecipeConfig,
+  env: NodeJS.ProcessEnv,
+  provider: "openai" | "gemini",
 ): Promise<GeneratedRecipe> {
-  const config = parseRecipeConfig(input);
-  const env = options.env ?? process.env;
-  const model = resolveModelConfig(env);
+  const model = resolveModelConfig(env, provider);
 
   let ingredients = config.ingredients;
   let expandedIngredients: string[] = [];
@@ -788,6 +1542,26 @@ export async function generateRecipe(
   };
 }
 
+export async function generateRecipeFromConfig(
+  config: RecipeConfig,
+  options: { env?: NodeJS.ProcessEnv } = {},
+): Promise<GeneratedRecipe> {
+  const env = options.env ?? process.env;
+  const provider = resolveRecipeProvider(env);
+  if (provider === "epicure") {
+    return generateWithEpicure(config, env);
+  }
+  return generateWithModel(config, env, provider);
+}
+
+export async function generateRecipe(
+  input: unknown,
+  options: { env?: NodeJS.ProcessEnv } = {},
+): Promise<GeneratedRecipe> {
+  const config = parseRecipeConfig(input);
+  return generateRecipeFromConfig(config, options);
+}
+
 const USAGE = `Generate one recipe from a website-style config.
 
 Usage:
@@ -804,14 +1578,20 @@ Config:
   ingredient_pool, language. Unknown fields are rejected.
   The config must be valid JSON and at most ${MAX_CONFIG_BYTES} bytes.
 
-Provider:
-  OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL or
-  GEMINI_API_KEY, AI_TEXT_MODEL; AI_PROVIDER=openai|gemini.
+Provider (RECIPE_PROVIDER, default epicure):
+  epicure         Opens the Epicure website in Chromium and calls its API.
+                  If a Turnstile checkbox appears, click it in the window.
+                  EPICURE_HEADLESS=1 hides the window.
+                  EPICURE_CHROME_PATH points to Chromium or Chrome.
+                  EPICURE_TURNSTILE_TIMEOUT_MS sets the verification timeout.
+                  EPICURE_API_TOKEN uses the direct API at
+                  https://epicure-api.kaikaku.ai with a bearer token.
+                  EPICURE_API_URL changes the direct API base URL.
+  openai          OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL,
+                  OPENAI_SESSION_ID.
+  gemini          GEMINI_API_KEY, AI_TEXT_MODEL.
   Optional: RECIPE_TEMPERATURE, RECIPE_MAX_TOKENS, RECIPE_TIMEOUT_MS,
-  RECIPE_RETRY_DELAY_MS.
-
-This script does not call the Epicure website API. That API needs same-origin
-access and a Cloudflare Turnstile token.
+            RECIPE_RETRY_DELAY_MS.
 `;
 
 export type CliResult = { exitCode: number; stdout: string; stderr: string };
@@ -901,7 +1681,9 @@ export async function runCli(
   }
 
   try {
-    const result = await generateRecipe(config, { env: options.env ?? process.env });
+    const result = await generateRecipeFromConfig(config, {
+      env: options.env ?? process.env,
+    });
     const output = `${JSON.stringify(result, null, 2)}\n`;
     if (outputPath) writeFileSync(outputPath, output, "utf8");
     return { exitCode: 0, stdout: output, stderr: "" };

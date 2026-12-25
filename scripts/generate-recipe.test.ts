@@ -1,4 +1,5 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { existsSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -12,6 +13,7 @@ import {
   generateRecipe,
   parseConfigText,
   parseRecipeConfig,
+  resolveRecipeProvider,
   runCli,
 } from "./generate-recipe";
 
@@ -29,12 +31,64 @@ const serverRecipe = {
 
 type MockReply =
   | { kind: "content"; content: string }
-  | { kind: "status"; status: number; body: string };
+  | { kind: "status"; status: number; body: string }
+  | { kind: "json"; status?: number; value: unknown };
+
+const epicureEnvelope = {
+  recipe: serverRecipe,
+  sessionInfo: {
+    sessionId: "session_server_1",
+    tokenReused: false,
+    costSaved: false,
+  },
+};
+
+const turnstilePage = `<!doctype html>
+<html><head><title>Epicure test</title></head><body>
+<script>
+window.__turnstileCounter = 0;
+window.__pendingTurnstile = null;
+window.turnstile = {
+  render: function (container, options) {
+    window.__pendingTurnstile = options;
+    return "widget-1";
+  },
+  execute: function () {
+    var options = window.__pendingTurnstile;
+    window.__turnstileCounter += 1;
+    var token = "mock-token-" + window.__turnstileCounter;
+    setTimeout(function () { options.callback(token); }, 0);
+  },
+  remove: function () {},
+};
+</script>
+</body></html>`;
+
+function chromiumPath(): string | null {
+  const candidates = [
+    process.env.EPICURE_CHROME_PATH,
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 
 let server: Server;
 let baseUrl: string;
 let replies: MockReply[] = [];
 let requests: Array<Record<string, unknown>> = [];
+let epicureReplies: MockReply[] = [];
+let expansionReplies: MockReply[] = [];
+let epicureRequests: Array<{
+  path: string;
+  body: Record<string, unknown>;
+  authorization: string | null;
+}> = [];
 
 function jsonContent(value: unknown): MockReply {
   return { kind: "content", content: JSON.stringify(value) };
@@ -42,7 +96,7 @@ function jsonContent(value: unknown): MockReply {
 
 function envFor(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
-    AI_PROVIDER: "openai",
+    RECIPE_PROVIDER: "openai",
     OPENAI_API_KEY: "test-key",
     OPENAI_BASE_URL: baseUrl,
     OPENAI_MODEL: "mock-model",
@@ -50,6 +104,21 @@ function envFor(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     RECIPE_RETRY_DELAY_MS: "0",
     ...extra,
   };
+}
+
+function sendReply(response: ServerResponse, reply: MockReply): void {
+  if (reply.kind === "status") {
+    response.writeHead(reply.status, { "content-type": "text/plain" });
+    response.end(reply.body);
+    return;
+  }
+  if (reply.kind === "json") {
+    response.writeHead(reply.status ?? 200, { "content-type": "application/json" });
+    response.end(JSON.stringify(reply.value));
+    return;
+  }
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify({ choices: [{ message: { content: reply.content } }] }));
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -63,6 +132,49 @@ function readBody(request: IncomingMessage): Promise<string> {
 
 beforeAll(async () => {
   server = createServer(async (request, response) => {
+    if (request.method === "GET" && request.url === "/") {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(turnstilePage);
+      return;
+    }
+    if (request.method === "GET" && request.url === "/api/recaptcha/config") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ provider: "turnstile", siteKey: "test-site-key" }));
+      return;
+    }
+    if (
+      request.method === "POST" &&
+      (request.url === "/api/generate-recipe" || request.url === "/api/generate_recipe")
+    ) {
+      const body = JSON.parse(await readBody(request)) as Record<string, unknown>;
+      epicureRequests.push({
+        path: request.url,
+        body,
+        authorization: request.headers.authorization ?? null,
+      });
+      const reply = epicureReplies.shift() ?? { kind: "json", value: epicureEnvelope };
+      sendReply(response, reply);
+      return;
+    }
+    if (request.method === "POST" && request.url === "/api/ingredient_recommender") {
+      const body = JSON.parse(await readBody(request)) as Record<string, unknown>;
+      epicureRequests.push({
+        path: request.url,
+        body,
+        authorization: request.headers.authorization ?? null,
+      });
+      const reply = expansionReplies.shift() ?? {
+        kind: "json",
+        value: {
+          success: true,
+          recommendations: {
+            recommended_ingredients: ["pasta", "olive oil", "garlic"],
+          },
+        },
+      };
+      sendReply(response, reply);
+      return;
+    }
     if (request.method !== "POST" || request.url !== "/chat/completions") {
       response.writeHead(404, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: "not found" }));
@@ -71,15 +183,7 @@ beforeAll(async () => {
     const body = JSON.parse(await readBody(request)) as Record<string, unknown>;
     requests.push(body);
     const reply = replies.shift() ?? jsonContent(serverRecipe);
-    if (reply.kind === "status") {
-      response.writeHead(reply.status, { "content-type": "text/plain" });
-      response.end(reply.body);
-      return;
-    }
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end(
-      JSON.stringify({ choices: [{ message: { content: reply.content } }] }),
-    );
+    sendReply(response, reply);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as AddressInfo;
@@ -95,6 +199,9 @@ afterAll(async () => {
 beforeEach(() => {
   replies = [];
   requests = [];
+  epicureReplies = [];
+  expansionReplies = [];
+  epicureRequests = [];
 });
 
 function modelRequest(index: number): Record<string, unknown> {
@@ -352,7 +459,7 @@ describe("recipe generation", () => {
 
   it("fails early when the provider key is missing", async () => {
     await expect(
-      generateRecipe({ ingredients: ["tomato"] }, { env: { AI_PROVIDER: "openai" } }),
+      generateRecipe({ ingredients: ["tomato"] }, { env: { RECIPE_PROVIDER: "openai" } }),
     ).rejects.toBeInstanceOf(AiConfigError);
     expect(requests).toHaveLength(0);
   });
@@ -407,6 +514,277 @@ describe("recipe generation", () => {
   });
 });
 
+describe("Epicure API provider", () => {
+  it("defaults to epicure and rejects unknown providers", () => {
+    expect(resolveRecipeProvider({})).toBe("epicure");
+    expect(resolveRecipeProvider({ RECIPE_PROVIDER: "epicure" })).toBe("epicure");
+    expect(resolveRecipeProvider({ RECIPE_PROVIDER: "openai" })).toBe("openai");
+    expect(resolveRecipeProvider({ RECIPE_PROVIDER: "gemini" })).toBe("gemini");
+    expect(() => resolveRecipeProvider({ RECIPE_PROVIDER: "nope" })).toThrow(
+      AiConfigError,
+    );
+  });
+
+  it("uses the direct API with a bearer token and normalizes instructions", async () => {
+    const rawRecipe = { ...serverRecipe } as Record<string, unknown>;
+    delete rawRecipe.visual_description;
+    rawRecipe.instructions = [{ step: "Boil the pasta." }, { text: "Add the tomato and basil." }];
+    rawRecipe.image_url = "https://example.com/recipe.png";
+    rawRecipe.nutrition = { calories: 420 };
+    epicureReplies = [
+      {
+        kind: "json",
+        value: {
+          recipe: rawRecipe,
+          sessionInfo: { sessionId: "session_direct_1", tokenReused: true, costSaved: true },
+        },
+      },
+    ];
+    const result = await generateRecipe(
+      { ingredients: ["tomato", "basil"], number_of_servings: 2 },
+      {
+        env: {
+          RECIPE_PROVIDER: "epicure",
+          EPICURE_API_TOKEN: "test-token",
+          EPICURE_API_URL: baseUrl,
+          RECIPE_RETRY_DELAY_MS: "0",
+        },
+      },
+    );
+    expect(result.meta).toMatchObject({
+      provider: "epicure",
+      model: "epicure-api",
+      language: "en",
+      session: { sessionId: "session_direct_1", tokenReused: true, costSaved: true },
+    });
+    expect(result.recipe).toMatchObject({
+      recipe_name: "Tomato Basil Pasta",
+      visual_description: "",
+      instructions: ["Boil the pasta.", "Add the tomato and basil."],
+      image_url: "https://example.com/recipe.png",
+      nutrition: { calories: 420 },
+      request: {
+        ingredients: ["tomato", "basil"],
+        flavor_profile: "savory",
+        dish_type: "main",
+        complexity: "standard",
+        number_of_servings: 2,
+      },
+    });
+    expect(epicureRequests).toHaveLength(1);
+    expect(epicureRequests[0]!.path).toBe("/api/generate_recipe");
+    expect(epicureRequests[0]!.authorization).toBe("Bearer test-token");
+    expect(epicureRequests[0]!.body).toEqual({
+      ingredients: ["tomato", "basil"],
+      flavor_profile: "savory",
+      dish_type: "main",
+      complexity: "standard",
+      number_of_servings: 2,
+    });
+  });
+
+  it("expands ingredients through the direct API", async () => {
+    expansionReplies = [
+      {
+        kind: "json",
+        value: {
+          success: true,
+          recommendations: {
+            recommended_ingredients: ["pasta", "olive oil", "garlic"],
+          },
+        },
+      },
+    ];
+    const result = await generateRecipe(
+      {
+        mode: "wizard",
+        ingredients: ["tomato", "basil"],
+        expand_ingredients: true,
+        ingredient_pool: ["tomato", "basil"],
+        cuisine: "Italian",
+      },
+      {
+        env: {
+          RECIPE_PROVIDER: "epicure",
+          EPICURE_API_TOKEN: "test-token",
+          EPICURE_API_URL: baseUrl,
+        },
+      },
+    );
+    expect(epicureRequests.map((entry) => entry.path)).toEqual([
+      "/api/ingredient_recommender",
+      "/api/generate_recipe",
+    ]);
+    expect(epicureRequests[0]!.authorization).toBe("Bearer test-token");
+    expect(epicureRequests[0]!.body).toEqual({
+      ingredients: ["tomato", "basil"],
+      num_recommendations: 3,
+      cuisine_context: "savory Italian cuisine",
+      dietary_preferences: [],
+      ingredient_pool: ["tomato", "basil"],
+    });
+    expect(result.meta.expanded_ingredients).toEqual(["pasta", "olive oil", "garlic"]);
+    expect(result.recipe.request.ingredients).toEqual([
+      "tomato",
+      "basil",
+      "pasta",
+      "olive oil",
+      "garlic",
+    ]);
+  });
+
+  it("maps a direct API 401 to epicure_auth_failed without retry", async () => {
+    epicureReplies = [
+      {
+        kind: "status",
+        status: 401,
+        body: JSON.stringify({ error: "Authentication required" }),
+      },
+    ];
+    await expect(
+      generateRecipe(
+        { ingredients: ["tomato"] },
+        {
+          env: {
+            RECIPE_PROVIDER: "epicure",
+            EPICURE_API_TOKEN: "bad-token",
+            EPICURE_API_URL: baseUrl,
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "epicure_auth_failed", status: 401 });
+    expect(epicureRequests).toHaveLength(1);
+  });
+
+  it("rejects a malformed Epicure recipe response", async () => {
+    epicureReplies = [
+      { kind: "json", value: { recipe: { recipe_name: "", ingredients: [] } } },
+    ];
+    await expect(
+      generateRecipe(
+        { ingredients: ["tomato"] },
+        {
+          env: {
+            RECIPE_PROVIDER: "epicure",
+            EPICURE_API_TOKEN: "test-token",
+            EPICURE_API_URL: baseUrl,
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "invalid_epicure_response" });
+  });
+
+  const browserPath = chromiumPath();
+  describe.skipIf(!browserPath)("website browser flow", () => {
+    function browserEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+      return {
+        RECIPE_PROVIDER: "epicure",
+        EPICURE_WEB_URL: baseUrl,
+        EPICURE_HEADLESS: "1",
+        EPICURE_CHROME_PATH: browserPath ?? "",
+        EPICURE_TURNSTILE_TIMEOUT_MS: "5000",
+        RECIPE_TIMEOUT_MS: "30000",
+        ...extra,
+      };
+    }
+
+    it("calls the website API with a real Turnstile token in the page", async () => {
+      const result = await generateRecipe(
+        {
+          ingredients: ["tomato", "basil"],
+          number_of_servings: 2,
+          cuisine: "Italian",
+          dietary: "vegetarian",
+        },
+        { env: browserEnv() },
+      );
+      expect(result.meta).toMatchObject({
+        provider: "epicure",
+        model: "epicure-website",
+        language: "en",
+        session: { sessionId: "session_server_1", tokenReused: false, costSaved: false },
+      });
+      expect(result.recipe.request).toEqual({
+        ingredients: ["tomato", "basil"],
+        flavor_profile: "savory",
+        dish_type: "main",
+        complexity: "standard",
+        number_of_servings: 2,
+        special_requests: "vegetarian, Italian cuisine",
+      });
+      expect(epicureRequests).toHaveLength(1);
+      const request = epicureRequests[0]!;
+      expect(request.path).toBe("/api/generate-recipe");
+      expect(request.body).toMatchObject({
+        ingredients: ["tomato", "basil"],
+        flavor_profile: "savory",
+        dish_type: "main",
+        complexity: "standard",
+        number_of_servings: 2,
+        special_requests: "vegetarian, Italian cuisine",
+        recaptchaToken: "mock-token-1",
+      });
+      expect(String(request.body.sessionId)).toMatch(/^session_\d+_1$/);
+    });
+
+    it("expands Wizard ingredients in the page before generating", async () => {
+      const result = await generateRecipe(
+        {
+          mode: "wizard",
+          ingredients: ["tomato", "basil"],
+          expand_ingredients: true,
+          ingredient_pool: ["tomato", "basil"],
+          cuisine: "Italian",
+        },
+        { env: browserEnv() },
+      );
+      expect(epicureRequests.map((entry) => entry.path)).toEqual([
+        "/api/ingredient_recommender",
+        "/api/generate-recipe",
+      ]);
+      expect(epicureRequests[0]!.body).toEqual({
+        ingredients: ["tomato", "basil"],
+        num_recommendations: 3,
+        cuisine_context: "savory Italian cuisine",
+        dietary_preferences: [],
+        ingredient_pool: ["tomato", "basil"],
+      });
+      expect(result.meta.expanded_ingredients).toEqual(["pasta", "olive oil", "garlic"]);
+      expect(result.recipe.request.ingredients).toEqual([
+        "tomato",
+        "basil",
+        "pasta",
+        "olive oil",
+        "garlic",
+      ]);
+    });
+
+    it("retries once with a new session when Turnstile action is already used", async () => {
+      epicureReplies = [
+        {
+          kind: "json",
+          status: 403,
+          value: {
+            error: "reCAPTCHA verification failed",
+            details: ["ACTION_ALREADY_USED"],
+          },
+        },
+        { kind: "json", value: epicureEnvelope },
+      ];
+      const result = await generateRecipe(
+        { ingredients: ["tomato", "basil"] },
+        { env: browserEnv() },
+      );
+      expect(result.meta.provider).toBe("epicure");
+      expect(epicureRequests).toHaveLength(2);
+      expect(epicureRequests[0]!.body.recaptchaToken).toBe("mock-token-1");
+      expect(epicureRequests[1]!.body.recaptchaToken).toBe("mock-token-2");
+      expect(String(epicureRequests[0]!.body.sessionId)).toMatch(/_1$/);
+      expect(String(epicureRequests[1]!.body.sessionId)).toMatch(/_2$/);
+    });
+  });
+});
+
 describe("CLI boundary", () => {
   it("prints a dry-run request without a provider key", async () => {
     const result = await runCli(
@@ -427,6 +805,34 @@ describe("CLI boundary", () => {
     };
     expect(output.valid).toBe(true);
     expect(output.request.special_requests).toBe("vegetarian, Italian cuisine");
+  });
+
+  it("generates through the CLI with the Epicure direct API", async () => {
+    epicureReplies = [{ kind: "json", value: epicureEnvelope }];
+    const result = await runCli(["-"], {
+      env: {
+        RECIPE_PROVIDER: "epicure",
+        EPICURE_API_TOKEN: "test-token",
+        EPICURE_API_URL: baseUrl,
+      },
+      stdinText: JSON.stringify({ ingredients: ["tomato", "basil"] }),
+    });
+    expect(result.exitCode).toBe(0);
+    const output = JSON.parse(result.stdout) as {
+      meta: { provider: string; model: string };
+      recipe: { recipe_name: string };
+    };
+    expect(output.meta.provider).toBe("epicure");
+    expect(output.meta.model).toBe("epicure-api");
+    expect(output.recipe.recipe_name).toBe("Tomato Basil Pasta");
+    expect(epicureRequests).toHaveLength(1);
+    expect(epicureRequests[0]!.body).toMatchObject({
+      ingredients: ["tomato", "basil"],
+      flavor_profile: "savory",
+      dish_type: "main",
+      complexity: "standard",
+      number_of_servings: 4,
+    });
   });
 
   it("reports missing files and usage errors", async () => {
