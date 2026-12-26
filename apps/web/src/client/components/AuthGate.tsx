@@ -138,7 +138,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
   const [verifyNote, setVerifyNote] = useState<string | null>(null);
   const [dev, setDev] = useState("");
   const [answer, setAnswer] = useState<AccessRequest | null>(null);
-  const [codeInput, setCodeInput] = useState("");
+  const [codeInput, setCodeInput] = useState(inviteCode ?? "");
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [inviteNote, setInviteNote] = useState<string | null>(null);
 
@@ -234,10 +234,17 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     };
   }, [code, inviteCode]);
 
-  /* One redeem per mount. The code is single use; a reload after the grant
-     finds the grant in `me` and never shows this gate again. */
+  /* Keep the invite code from `/e/<code>` in the field on every fallback
+     screen, so an auto-redeem failure never loses it. */
   useEffect(() => {
-    if (mode !== "invite" || !inviteCode) return;
+    if (inviteCode) setCodeInput(inviteCode);
+  }, [inviteCode]);
+
+  /* One redeem per mount. The code is single use; a reload after the grant
+     finds the grant in `me` and never shows this gate again. Runs once the
+     gate knows the visitor is authenticated, not only in "invite" mode. */
+  useEffect(() => {
+    if (code !== "not_member" || !inviteCode) return;
     let alive = true;
     const doneKey = `rezeptor.inviteDone:${inviteCode}`;
     try {
@@ -269,7 +276,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
     return () => {
       alive = false;
     };
-  }, [mode, inviteCode]);
+  }, [code, inviteCode]);
 
   /** The code from a message, on the request or waiting screen. */
   async function redeem() {
@@ -507,7 +514,7 @@ export function AuthGate({ code, onRetry }: { code: string | undefined; onRetry:
           autoCapitalize="characters"
           autoComplete="one-time-code"
           spellCheck={false}
-          maxLength={20}
+          maxLength={80}
           placeholder="ABCD-2345"
           aria-label="Einladungscode"
           className="min-w-0 flex-1"
