@@ -57,6 +57,7 @@ const row = (id: number, message = "kaputt") => ({
   path: "/api/recipes",
   method: "GET",
   jobId: null,
+  jobState: null,
   userName: "Anna Beispiel",
   detail: { stack: "Error: kaputt" },
 });

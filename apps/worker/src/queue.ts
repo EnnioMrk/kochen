@@ -135,6 +135,7 @@ export async function failJob(
   code: string,
   message: string,
   retryable = isRetryableCode(code),
+  detail?: Record<string, unknown> | null,
 ): Promise<"retry" | "failed"> {
   const sql = db();
   if (retryable && job.attempts < MAX_ATTEMPTS) {
@@ -157,7 +158,12 @@ export async function failJob(
       message,
       jobId: job.id,
       userId: job.userId,
-      detail: { kind: job.kind, attempt: job.attempts, retryInSeconds: delaySeconds },
+      detail: {
+        ...(detail ?? {}),
+        kind: job.kind,
+        attempt: job.attempts,
+        retryInSeconds: delaySeconds,
+      },
     });
     return "retry";
   }
@@ -178,7 +184,7 @@ export async function failJob(
     message,
     jobId: job.id,
     userId: job.userId,
-    detail: { kind: job.kind, attempts: job.attempts, gaveUp: true },
+    detail: { ...(detail ?? {}), kind: job.kind, attempts: job.attempts, gaveUp: true },
   });
   return "failed";
 }

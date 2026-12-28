@@ -477,7 +477,14 @@ imports.delete("/:id", async (c) => {
   const job = rows[0];
   if (!job) throw notFound();
   await Promise.all((job.payload.keys ?? []).map((key) => deleteObject(key)));
-  await sql`update jobs set state = 'failed', error_code = 'cancelled' where id = ${id}`;
+  // A failed job keeps its first real error_code; only a job without one
+  // (waiting, ready draft or an earlier retry) becomes "cancelled".
+  await sql`
+    update jobs
+    set state = 'failed',
+        error_code = coalesce(error_code, 'cancelled')
+    where id = ${id} and state <> 'done'
+  `;
   return ok(c, { cancelled: true });
 });
 

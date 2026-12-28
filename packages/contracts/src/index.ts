@@ -85,6 +85,8 @@ export const LogEntry = z.object({
   path: z.string().nullable(),
   method: z.string().nullable(),
   jobId: z.string().nullable(),
+  /** Current state of the job, when the log row belongs to one. */
+  jobState: z.string().nullable(),
   userName: z.string().nullable(),
   detail: z.unknown().nullable(),
 });

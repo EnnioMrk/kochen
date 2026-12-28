@@ -146,7 +146,7 @@ API smoke test: start the API with a real database and use the endpoints in
 | `DEV_AUTH` | Local only; `true` enables `dev:` tokens |
 | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_REGION` | Cloudflare R2 |
 | `MEDIA_DIR`, `MEDIA_SECRET` | Local media volume when R2 is absent |
-| `AI_PROVIDER`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_SESSION_ID`, `GEMINI_API_KEY` | AI |
+| `AI_PROVIDER`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_SESSION_ID`, `OPENAI_MAX_TOKENS`, `OPENAI_EXTRACTION_TIMEOUT_MS`, `GEMINI_API_KEY` | AI |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push |
 | `ASR_BASE_URL`, `ASR_MODEL`, `ASR_LANGUAGE`, `ASR_API_KEY` | Parakeet ASR endpoint (internal `http://kochen-asr:8080/v1`) |
 | `CHROMIUM_PATH` | Worker PDF render |

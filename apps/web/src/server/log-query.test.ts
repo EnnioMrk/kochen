@@ -36,6 +36,8 @@ describe("buildLogQuery", () => {
     const { text, values } = buildLogQuery(parseLogFilters({}));
     expect(text).toContain("order by l.id desc");
     expect(text).toContain("limit $1");
+    expect(text).toContain("left join jobs j on j.id = l.job_id");
+    expect(text).toContain('j.state as "jobState"');
     expect(values).toEqual([41]);
   });
 
@@ -69,7 +71,8 @@ describe("toLogEntry", () => {
       message: "kaputt",
       path: "/api/recipes",
       method: "GET",
-      jobId: null,
+      jobId: "11111111-1111-4111-8111-111111111111",
+      jobState: "done",
       userName: "Anna Beispiel",
       detail: { stack: "..." },
     });
@@ -77,6 +80,7 @@ describe("toLogEntry", () => {
       id: 7,
       createdAt: "2026-12-07T12:00:00.000Z",
       userName: "Anna Beispiel",
+      jobState: "done",
       ref: "AB12CD34",
     });
   });
@@ -93,6 +97,7 @@ describe("toLogEntry", () => {
       path: null,
       method: null,
       jobId: null,
+      jobState: null,
       userName: null,
       detail: null,
     });

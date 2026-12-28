@@ -106,17 +106,33 @@ export interface AiProvider {
   reviewDraft?(input: ReviewInput): Promise<ReviewResult>;
 }
 
+export type AiErrorDetail = Record<string, unknown>;
+
 export class AiUnavailableError extends Error {
-  constructor(message = "ai_unavailable") {
+  readonly detail: AiErrorDetail | null;
+
+  constructor(message = "ai_unavailable", detail?: AiErrorDetail | null) {
     super(message);
     this.name = "AiUnavailableError";
+    this.detail = detail ?? null;
+  }
+}
+
+/** A request that hit the provider timeout. Never retry it as bad JSON. */
+export class AiTimeoutError extends AiUnavailableError {
+  constructor(message = "ai_timeout", detail?: AiErrorDetail | null) {
+    super(message, detail);
+    this.name = "AiTimeoutError";
   }
 }
 
 export class AiExtractionError extends Error {
-  constructor(message = "extraction_failed") {
+  readonly detail: AiErrorDetail | null;
+
+  constructor(message = "extraction_failed", detail?: AiErrorDetail | null) {
     super(message);
     this.name = "AiExtractionError";
+    this.detail = detail ?? null;
   }
 }
 

@@ -242,6 +242,13 @@ async function applyUploadedVideo(video: VideoMaterial, trace?: StepTrace): Prom
   };
 }
 
+function errorDetail(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) {
+    return { error: error.name, error_message: error.message.slice(0, 300) };
+  }
+  return { error: String(error).slice(0, 300) };
+}
+
 function toJobFailure(error: unknown): JobFailure {
   if (error instanceof JobFailure) return error;
   if (isPixelLimitError(error)) {
@@ -255,6 +262,7 @@ function toJobFailure(error: unknown): JobFailure {
       "ai_unavailable",
       "Der KI-Dienst ist gerade nicht erreichbar. Bitte versuche es später erneut.",
       true,
+      { error: error.message, ...(error.detail ?? {}) },
     );
   }
   if (error instanceof AiExtractionError) {
@@ -262,6 +270,7 @@ function toJobFailure(error: unknown): JobFailure {
       "extraction_failed",
       "Das Rezept konnte nicht sicher erkannt werden. Bitte versuche es erneut.",
       true,
+      { error: error.message, ...(error.detail ?? {}) },
     );
   }
   // A model answer that failed to parse is a model failure, not an internal one.
@@ -270,6 +279,7 @@ function toJobFailure(error: unknown): JobFailure {
       "extraction_failed",
       "Das Rezept konnte nicht sicher erkannt werden. Bitte versuche es erneut.",
       true,
+      { error: "invalid_json", error_message: error.message.slice(0, 300) },
     );
   }
   if (error instanceof MediaError) {
@@ -277,6 +287,7 @@ function toJobFailure(error: unknown): JobFailure {
       "media_unavailable",
       "Der Medienspeicher ist gerade nicht erreichbar. Bitte versuche es später erneut.",
       true,
+      errorDetail(error),
     );
   }
   if (
@@ -287,23 +298,32 @@ function toJobFailure(error: unknown): JobFailure {
       "media_unavailable",
       "Der Medienspeicher ist gerade nicht erreichbar. Bitte versuche es später erneut.",
       true,
+      errorDetail(error),
     );
   }
   if (error instanceof MissingToolError) {
     return new JobFailure(
       "tool_missing",
       "Für diesen Import fehlt auf dem Server ein benötigtes Werkzeug.",
+      false,
+      errorDetail(error),
     );
   }
   if (error instanceof ToolError) {
     logger.warn({ tool: error.tool, detail: error.message.slice(0, 300) }, "tool_failed");
-    return new JobFailure("extraction_failed", "Die Quelle konnte nicht verarbeitet werden.", true);
+    return new JobFailure(
+      "extraction_failed",
+      "Die Quelle konnte nicht verarbeitet werden.",
+      true,
+      { error: "tool_failed", tool: error.tool, error_message: error.message.slice(0, 300) },
+    );
   }
   logger.error({ err: error instanceof Error ? error.message : String(error) }, "import_unhandled");
   return new JobFailure(
     "internal",
     "Beim Verarbeiten ist ein Fehler aufgetreten. Bitte versuche es erneut. Wenn es wieder passiert, melde es dem Betreiber.",
     true,
+    errorDetail(error),
   );
 }
 
@@ -312,7 +332,7 @@ export async function runImportJob(job: JobRow): Promise<void> {
     await processImport(job);
   } catch (error) {
     const failure = toJobFailure(error);
-    await failJob(job, failure.code, failure.message, failure.retryable);
+    await failJob(job, failure.code, failure.message, failure.retryable, failure.detail);
   }
 }
 

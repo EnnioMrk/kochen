@@ -298,6 +298,14 @@ function levelBadge(level: string): { text: string; tone: "danger" | "gold" | "n
   return { text: "Fehler", tone: "danger" };
 }
 
+function jobStateText(state: string): string {
+  if (state === "done") return "abgeschlossen";
+  if (state === "needs_review") return "Entwurf bereit";
+  if (state === "failed") return "fehlgeschlagen";
+  if (state === "queued") return "wartet";
+  return "läuft";
+}
+
 function detailText(detail: unknown): string {
   if (typeof detail === "string") return detail;
   try {
@@ -338,6 +346,7 @@ function LogRow({
           </span>
         )}
         {entry.jobId && <span className="break-all">Auftrag: {entry.jobId}</span>}
+        {entry.jobState && <span>Auftragsstatus: {jobStateText(entry.jobState)}</span>}
         {entry.userName && <span>Von: {entry.userName}</span>}
       </div>
 

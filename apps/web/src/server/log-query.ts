@@ -30,6 +30,7 @@ export type LogRow = {
   path: string | null;
   method: string | null;
   jobId: string | null;
+  jobState: string | null;
   userName: string | null;
   detail: unknown;
 };
@@ -93,10 +94,12 @@ export function buildLogQuery(filters: LogFilters): {
              l.path,
              l.method,
              l.job_id as "jobId",
+             j.state as "jobState",
              u.name as "userName",
              l.detail
       from app_logs l
       left join users u on u.id = l.user_id
+      left join jobs j on j.id = l.job_id
       ${where}
       order by l.id desc
       limit ${limit}
@@ -117,6 +120,7 @@ export function toLogEntry(row: LogRow): LogEntry {
     path: row.path,
     method: row.method,
     jobId: row.jobId,
+    jobState: row.jobState ?? null,
     userName: row.userName,
     detail: row.detail ?? null,
   };

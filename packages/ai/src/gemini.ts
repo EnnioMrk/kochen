@@ -1,6 +1,7 @@
 import { MIN_TAG_CONFIDENCE, TAG_GENERA, normalizeDraft, tagEntry } from "@rezeptor/core";
 import {
   AiExtractionError,
+  AiTimeoutError,
   AiUnavailableError,
   RECIPE_JSON_SHAPE,
   TAG_RULES,
@@ -332,19 +333,35 @@ class OpenAiProvider implements AiProvider {
   private readonly model: string;
   private readonly sessionId: string;
   private readonly maxTokens: number;
+  private readonly extractionTimeoutMs: number;
 
   constructor() {
     this.apiKey = process.env.OPENAI_API_KEY ?? "";
     this.baseUrl = (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, "");
     this.model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
     this.sessionId = process.env.OPENAI_SESSION_ID ?? crypto.randomUUID();
-    // A long recipe with tags needs room; 4096 cut 30-step recipes off mid-JSON.
-    const tokens = Number(process.env.OPENAI_MAX_TOKENS ?? 8192);
-    this.maxTokens = Number.isFinite(tokens) && tokens >= 1024 ? Math.round(tokens) : 8192;
+    // The model spends completion tokens on reasoning and JSON. A small cap
+    // cuts long recipes and photos off mid-object; 256k leaves enough room.
+    const DEFAULT_MAX_TOKENS = 262_144;
+    const tokens = Number(process.env.OPENAI_MAX_TOKENS ?? DEFAULT_MAX_TOKENS);
+    this.maxTokens =
+      Number.isFinite(tokens) && tokens >= 1024 ? Math.round(tokens) : DEFAULT_MAX_TOKENS;
+    const timeout = Number(process.env.OPENAI_EXTRACTION_TIMEOUT_MS ?? 180_000);
+    this.extractionTimeoutMs =
+      Number.isFinite(timeout) && timeout >= 1_000 ? Math.round(timeout) : 180_000;
     if (!this.apiKey) throw new AiUnavailableError("openai_key_missing");
   }
 
-  private async request(system: string, content: string | OpenAiPart[], timeoutMs: number): Promise<string> {
+  private async request(
+    system: string,
+    content: string | OpenAiPart[],
+    timeoutMs: number,
+  ): Promise<{
+    text: string;
+    finishReason: string | null;
+    completionTokens: number | null;
+    reasoningTokens: number | null;
+  }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -369,34 +386,93 @@ class OpenAiProvider implements AiProvider {
       });
       if (!response.ok) {
         const text = await response.text();
-        throw new AiUnavailableError(`model_${response.status}:${text.slice(0, 200)}`);
+        throw new AiUnavailableError(`model_${response.status}:${text.slice(0, 200)}`, {
+          error: "http_error",
+          status: response.status,
+          model: this.model,
+        });
       }
-      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      const text = data.choices?.[0]?.message?.content ?? "";
-      if (!text.trim()) throw new AiExtractionError("empty_model_answer");
-      return text;
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;
+        usage?: {
+          completion_tokens?: number;
+          completion_tokens_details?: { reasoning_tokens?: number };
+        };
+      };
+      const choice = data.choices?.[0];
+      const text = choice?.message?.content ?? "";
+      const finishReason = choice?.finish_reason ?? null;
+      const completionTokens =
+        typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : null;
+      const reasoningTokens =
+        typeof data.usage?.completion_tokens_details?.reasoning_tokens === "number"
+          ? data.usage.completion_tokens_details.reasoning_tokens
+          : null;
+      const meta = { finish_reason: finishReason, completion_tokens: completionTokens, reasoning_tokens: reasoningTokens };
+      if (!text.trim()) {
+        const code = finishReason === "length" ? "output_truncated" : "empty_model_answer";
+        throw new AiExtractionError(code, { error: code, model: this.model, ...meta });
+      }
+      return { text, finishReason, completionTokens, reasoningTokens };
+    } catch (error) {
+      if (error instanceof AiUnavailableError) throw error;
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+        throw new AiTimeoutError("openai_timeout", {
+          error: "timeout",
+          timeout_ms: timeoutMs,
+          model: this.model,
+        });
+      }
+      if (error instanceof TypeError) {
+        throw new AiUnavailableError("openai_network", {
+          error: "network",
+          error_message: error.message.slice(0, 200),
+          model: this.model,
+        });
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
     }
   }
 
   /**
-   * A bad answer gets one repair attempt, as on the Gemini path. An outage is
-   * no JSON problem and is reported at once.
+   * A bad answer gets one repair attempt, as on the Gemini path. An outage or
+   * a timeout is no JSON problem and is reported at once.
    */
   private async json<T>(system: string, content: string | OpenAiPart[], timeoutMs: number): Promise<T> {
+    let lastError: AiExtractionError | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const prompt =
         attempt === 0
           ? system
           : `${system}\nDie letzte Antwort war kein gültiges JSON oder leer. Antworte erneut, nur JSON.`;
+      let answer: Awaited<ReturnType<OpenAiProvider["request"]>>;
       try {
-        return JSON.parse(jsonBody(await this.request(prompt, content, timeoutMs))) as T;
+        answer = await this.request(prompt, content, timeoutMs);
       } catch (error) {
         if (error instanceof AiUnavailableError) throw error;
+        if (error instanceof AiExtractionError) {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+      try {
+        return JSON.parse(jsonBody(answer.text)) as T;
+      } catch {
+        const code = answer.finishReason === "length" ? "output_truncated" : "invalid_json";
+        lastError = new AiExtractionError(code, {
+          error: code,
+          finish_reason: answer.finishReason,
+          completion_tokens: answer.completionTokens,
+          reasoning_tokens: answer.reasoningTokens,
+          call_attempt: attempt + 1,
+          model: this.model,
+        });
       }
     }
-    throw new AiExtractionError("invalid_json");
+    throw lastError ?? new AiExtractionError("invalid_json", { error: "invalid_json", model: this.model });
   }
 
   async extractRecipe(input: ExtractionInput): Promise<ExtractionResult> {
@@ -417,7 +493,11 @@ class OpenAiProvider implements AiProvider {
     if (!textSource && parts.length === 0) throw new AiExtractionError("empty_source");
     const content: string | OpenAiPart[] =
       parts.length === 1 && parts[0]?.type === "text" ? parts[0].text : parts;
-    const raw = await this.json<Record<string, unknown>>(EXTRACTION_PROMPT, content, 60_000);
+    const raw = await this.json<Record<string, unknown>>(
+      EXTRACTION_PROMPT,
+      content,
+      this.extractionTimeoutMs,
+    );
     const normalized = normalizeDraft(raw);
     return {
       draft: raw,

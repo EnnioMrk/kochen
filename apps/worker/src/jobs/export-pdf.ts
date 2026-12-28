@@ -49,7 +49,7 @@ export async function runExportPdfJob(job: JobRow): Promise<void> {
     if (!(error instanceof JobFailure)) {
       logger.error({ jobId: job.id, err: error instanceof Error ? error.message : String(error) }, "export_failed");
     }
-    await failJob(job, failure.code, failure.message, failure.retryable);
+    await failJob(job, failure.code, failure.message, failure.retryable, failure.detail);
   }
 }
 

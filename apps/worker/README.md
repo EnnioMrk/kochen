@@ -21,6 +21,8 @@ Entry point: `src/index.ts`.
 | `GEMINI_API_KEY` | one AI key | Gemini provider (default). |
 | `OPENAI_API_KEY` | one AI key | OpenAI fallback when `AI_PROVIDER=openai` or no Gemini key. |
 | `AI_PROVIDER` | no | `gemini` (default) or `openai`. |
+| `OPENAI_MAX_TOKENS` | no | Output token budget for the OpenAI adapter, default `262144` (256k). Covers reasoning and answer. |
+| `OPENAI_EXTRACTION_TIMEOUT_MS` | no | Extraction request timeout in ms, default `180000`. A timeout is not retried as bad JSON. |
 | `AI_EXTRACTION_MODEL` | no | Pinned extraction model. |
 | `AI_TEXT_MODEL` | no | Pinned text/answer model. |
 | `VAPID_PUBLIC_KEY` | for push | Web Push public key. |

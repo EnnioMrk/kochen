@@ -496,8 +496,13 @@ operator, not an automatic delete (the spec keeps originals).
   retry. On the second failure the job fails with `extraction_failed`.
   Both adapters read the JSON object even when prose or a fence surrounds it,
   retry an empty answer once, and report `invalid_json`, never a raw
-  `SyntaxError`. The OpenAI-compatible adapter allows 8,192 output tokens
-  (`OPENAI_MAX_TOKENS`); 4,096 cut long recipes off mid-object.
+  `SyntaxError`. The OpenAI-compatible adapter allows 262,144 output tokens
+  (`OPENAI_MAX_TOKENS`, 256k) and a 180 s extraction timeout
+  (`OPENAI_EXTRACTION_TIMEOUT_MS`); the budget covers reasoning plus JSON.
+  The adapter reads `finish_reason` and the token counts. A timeout throws
+  `AiTimeoutError` and is not retried as bad JSON inside the same attempt.
+  The operator log stores `error`, `finish_reason`, `completion_tokens` and
+  `reasoning_tokens` in its detail object.
 - Prompts live in one file per task, versioned. A prompt change is a code
   change with an eval run.
 - The extraction result is a **draft**. The user confirms it. New recipes start
@@ -662,7 +667,10 @@ alone cannot break the shape.
 2. A bot wall (401, 403, 429, a challenge page, a timeout) is not the end.
    Read the page again with the Chromium the image ships. If the page still
    gives no recipe, read the newest Wayback snapshot and warn the member that
-   the copy is archived. Only then ask for a screenshot.
+   the copy is archived. If there is no snapshot (REWE), read the live page
+   through the public `r.jina.ai` reader, which returns the original HTML.
+   Only then ask for a screenshot. The operator log detail records what each
+   path did (`direct`, `browser`, `archive`, `reader`).
 3. Parse `application/ld+json` with `@type: Recipe` first, then schema.org
    microdata. Many recipe sites carry the full recipe. This path is free and
    exact.

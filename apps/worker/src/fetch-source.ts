@@ -16,10 +16,21 @@ const TIMEOUT_MS = 10_000;
 /** How long the browser may take to render a page the plain fetch could not read. */
 const BROWSER_BUDGET_MS = 9_000;
 /** How long the archive lookup and the snapshot may take together. */
-const ARCHIVE_BUDGET_MS = 14_000;
+const ARCHIVE_BUDGET_MS = 25_000;
 const ARCHIVE_API = "https://archive.org/wayback/available";
+/** How long the public reader proxy may take to return the page as HTML. */
+const READER_BUDGET_MS = 25_000;
+const READER_API = "https://r.jina.ai/";
 
-export type FetchVia = "direct" | "browser" | "archive";
+export type FetchVia = "direct" | "browser" | "archive" | "reader";
+
+/** What each fetch path did, written to the operator log when the fetch fails. */
+export type FetchTrace = {
+  direct?: string;
+  browser?: string;
+  archive?: string;
+  reader?: string;
+};
 
 export type FetchedPage = {
   finalUrl: string;
@@ -169,7 +180,11 @@ function readCapped(stream: IncomingMessage): Promise<Buffer> {
   });
 }
 
-function requestOnce(url: URL, deadline: number): Promise<RawResponse> {
+function requestOnce(
+  url: URL,
+  deadline: number,
+  extraHeaders: Record<string, string> = {},
+): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -193,6 +208,7 @@ function requestOnce(url: URL, deadline: number): Promise<RawResponse> {
           "accept-language": "de-DE,de;q=0.9,en;q=0.6",
           "accept-encoding": "gzip, deflate, br",
           "cache-control": "no-cache",
+          ...extraHeaders,
         },
       },
       (response) => {
@@ -311,25 +327,34 @@ function statusFailure(status: number): JobFailure {
     return new JobFailure(
       "source_blocked",
       `Die Seite lässt den Import nicht zu (HTTP ${status}). Bitte lade einen Screenshot des Rezepts hoch.`,
+      false,
+      { status },
     );
   }
   if (status === 429) {
     return new JobFailure(
       "source_blocked",
       "Die Seite begrenzt gerade die Anfragen (HTTP 429). Bitte warte einen Moment oder lade einen Screenshot hoch.",
+      false,
+      { status },
     );
   }
   if (status === 404 || status === 410) {
-    return new JobFailure("invalid_source", `Die Seite wurde nicht gefunden (HTTP ${status}).`);
+    return new JobFailure("invalid_source", `Die Seite wurde nicht gefunden (HTTP ${status}).`, false, {
+      status,
+    });
   }
   if (status >= 500) {
     return new JobFailure(
       "source_unavailable",
       `Die Seite ist gerade nicht erreichbar (HTTP ${status}).`,
       true,
+      { status },
     );
   }
-  return new JobFailure("invalid_source", `Die Seite hat die Anfrage abgelehnt (HTTP ${status}).`);
+  return new JobFailure("invalid_source", `Die Seite hat die Anfrage abgelehnt (HTTP ${status}).`, false, {
+    status,
+  });
 }
 
 /** Fetch one recipe page with scheme, DNS, redirect, timeout and size guards. */
@@ -383,20 +408,42 @@ export function looksBlocked(html: string): boolean {
  * Read the page with the Chromium the image already ships. A few sites accept
  * a real browser where they refuse a plain HTTP client.
  */
-async function fetchWithBrowser(rawUrl: string): Promise<FetchedPage | null> {
+function errorLabel(error: unknown): string {
+  if (error instanceof JobFailure) return `error:${error.code}`;
+  if (error instanceof Error) return `error:${error.name}`;
+  return "error";
+}
+
+async function fetchWithBrowser(rawUrl: string, trace: FetchTrace): Promise<FetchedPage | null> {
   try {
     const url = await assertPublicUrl(rawUrl);
     const html = await renderHtml(url.toString(), BROWSER_BUDGET_MS);
-    if (!html || html.length < 500 || looksBlocked(html)) return null;
+    if (!html) {
+      trace.browser = "empty";
+      return null;
+    }
+    if (html.length < 500) {
+      trace.browser = "short";
+      return null;
+    }
+    if (looksBlocked(html)) {
+      trace.browser = "blocked";
+      return null;
+    }
     // Some pages render a shell without the recipe. The archive keeps the
     // full page, so a thin render does not end the attempt.
     const hasRecipe =
       Boolean(parseRecipeJsonLd(html, url.toString())) ||
       Boolean(parseRecipeMicrodata(html, url.toString())) ||
       readableText(html, url.toString()).length >= 2_000;
-    if (!hasRecipe) return null;
+    if (!hasRecipe) {
+      trace.browser = "no_recipe";
+      return null;
+    }
+    trace.browser = "ok";
     return { finalUrl: url.toString(), html, via: "browser" };
-  } catch {
+  } catch (error) {
+    trace.browser = errorLabel(error);
     return null;
   }
 }
@@ -411,17 +458,37 @@ export function archiveSnapshotUrl(snapshotUrl: string): string | null {
 }
 
 /** The archive answers a burst of imports with 429; short retries clear it. */
-const ARCHIVE_RETRY_DELAYS_MS = [1_200, 4_000];
+const ARCHIVE_RETRY_DELAYS_MS = [1_200, 4_000, 8_000];
 
-async function requestWithRetry(url: URL, deadline: number): Promise<RawResponse> {
-  let response = await requestOnce(url, deadline);
-  for (const delay of ARCHIVE_RETRY_DELAYS_MS) {
-    if (response.status !== 429 && response.status < 500) return response;
-    if (Date.now() + delay >= deadline) return response;
+async function requestWithRetry(
+  url: URL,
+  deadline: number,
+  extraHeaders: Record<string, string> = {},
+): Promise<RawResponse> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= ARCHIVE_RETRY_DELAYS_MS.length; attempt += 1) {
+    let response: RawResponse | null = null;
+    try {
+      response = await requestOnce(url, deadline, extraHeaders);
+      lastError = null;
+    } catch (error) {
+      lastError = error;
+      // A timeout or a network fault is transient. Other failures stop here.
+      if (!(error instanceof JobFailure) || error.code !== "source_unavailable") throw error;
+    }
+    if (response && response.status !== 429 && response.status < 500) return response;
+    if (attempt === ARCHIVE_RETRY_DELAYS_MS.length) {
+      if (response) return response;
+      throw lastError ?? new JobFailure("source_unavailable", "Die Seite hat nicht rechtzeitig geantwortet.", true);
+    }
+    const delay = ARCHIVE_RETRY_DELAYS_MS[attempt] as number;
+    if (Date.now() + delay >= deadline) {
+      if (response) return response;
+      throw lastError ?? new JobFailure("source_unavailable", "Die Seite hat nicht rechtzeitig geantwortet.", true);
+    }
     await new Promise((resolve) => setTimeout(resolve, delay));
-    response = await requestOnce(url, deadline);
   }
-  return response;
+  throw lastError ?? new JobFailure("source_unavailable", "Die Seite hat nicht rechtzeitig geantwortet.", true);
 }
 
 /**
@@ -431,28 +498,91 @@ async function requestWithRetry(url: URL, deadline: number): Promise<RawResponse
  */
 async function fetchFromArchive(
   rawUrl: string,
+  trace: FetchTrace,
 ): Promise<{ html: string; archivedAt: string } | null> {
   try {
     const deadline = Date.now() + ARCHIVE_BUDGET_MS;
     // No timestamp: with one, the API answers an empty snapshot list.
     const api = `${ARCHIVE_API}?url=${encodeURIComponent(rawUrl)}`;
     const listing = await requestWithRetry(new URL(api), deadline);
-    if (listing.status !== 200) return null;
+    if (listing.status !== 200) {
+      trace.archive = `listing_http_${listing.status}`;
+      return null;
+    }
     const body = JSON.parse(decodeBodyText(listing.body, listing.contentType)) as {
       archived_snapshots?: { closest?: { available?: boolean; status?: string; timestamp?: string; url?: string } };
     };
     const closest = body.archived_snapshots?.closest;
     if (!closest?.available || closest.status !== "200" || !closest.url || !closest.timestamp) {
+      trace.archive = "no_snapshot";
       return null;
     }
     const snapshot = archiveSnapshotUrl(closest.url);
-    if (!snapshot) return null;
+    if (!snapshot) {
+      trace.archive = "bad_snapshot_url";
+      return null;
+    }
     const response = await requestWithRetry(new URL(snapshot), deadline);
-    if (response.status !== 200 || !isTextContentType(response.contentType)) return null;
+    if (response.status !== 200) {
+      trace.archive = `snapshot_http_${response.status}`;
+      return null;
+    }
+    if (!isTextContentType(response.contentType)) {
+      trace.archive = "snapshot_not_text";
+      return null;
+    }
     const html = decodeBodyText(response.body, response.contentType);
-    if (html.length < 500 || looksBlocked(html)) return null;
+    if (html.length < 500) {
+      trace.archive = "snapshot_short";
+      return null;
+    }
+    if (looksBlocked(html)) {
+      trace.archive = "snapshot_blocked";
+      return null;
+    }
+    trace.archive = "ok";
     return { html, archivedAt: closest.timestamp };
-  } catch {
+  } catch (error) {
+    trace.archive = errorLabel(error);
+    return null;
+  }
+}
+
+/**
+ * Read a blocked live page through the public reader proxy. Some sites (REWE
+ * among them) challenge every datacenter IP at Cloudflare. The reader fetches
+ * the page from its own browser and returns the original HTML, so JSON-LD and
+ * microdata parse as usual. The recipe keeps the address the member gave.
+ */
+async function fetchFromReader(
+  rawUrl: string,
+  trace: FetchTrace,
+): Promise<{ html: string } | null> {
+  try {
+    const url = await assertPublicUrl(rawUrl);
+    const deadline = Date.now() + READER_BUDGET_MS;
+    const readerUrl = new URL(`${READER_API}${url.toString()}`);
+    const response = await requestWithRetry(readerUrl, deadline, {
+      "x-respond-with": "html",
+      accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+    });
+    if (response.status !== 200) {
+      trace.reader = `http_${response.status}`;
+      return null;
+    }
+    const html = decodeBodyText(response.body, response.contentType);
+    if (html.length < 500 || !html.includes("<")) {
+      trace.reader = "short";
+      return null;
+    }
+    if (looksBlocked(html)) {
+      trace.reader = "blocked";
+      return null;
+    }
+    trace.reader = "ok";
+    return { html };
+  } catch (error) {
+    trace.reader = errorLabel(error);
     return null;
   }
 }
@@ -463,37 +593,54 @@ const FALLBACK_CODES = new Set(["source_blocked", "source_unavailable"]);
  * Fetch one recipe page with scheme, DNS, redirect, timeout and size guards.
  *
  * With `fallback`, a blocked or unreachable page is read a second time by a
- * real browser, then from a web archive. The archive copy keeps the original
- * address as `finalUrl`, so the recipe points at the page the member gave.
+ * real browser, then from a web archive, then through a public reader proxy.
+ * The archive copy keeps the original address as `finalUrl`, so the recipe
+ * points at the page the member gave.
  */
 export async function fetchPage(
   rawUrl: string,
   options: FetchOptions = {},
 ): Promise<FetchedPage> {
+  const trace: FetchTrace = {};
   let blocker: JobFailure | null = null;
   try {
     const page = await fetchDirect(rawUrl);
     if (!looksBlocked(page.html)) return page;
+    trace.direct = "challenge";
     blocker = new JobFailure(
       "source_blocked",
       "Die Seite verlangt eine Browser-Prüfung. Bitte lade einen Screenshot des Rezepts hoch.",
+      false,
+      { status: 200, reason: "challenge" },
     );
     if (!options.fallback) throw blocker;
   } catch (error) {
     if (!(error instanceof JobFailure)) throw error;
     if (!options.fallback || !FALLBACK_CODES.has(error.code)) throw error;
+    const status = error.detail?.status;
+    trace.direct = typeof status === "number" ? `http_${status}` : error.code;
     blocker = error;
   }
 
-  const rendered = await fetchWithBrowser(rawUrl);
+  const rendered = await fetchWithBrowser(rawUrl, trace);
   if (rendered) return rendered;
 
-  const archived = await fetchFromArchive(rawUrl);
+  const archived = await fetchFromArchive(rawUrl, trace);
   if (archived) {
     return { finalUrl: rawUrl, html: archived.html, via: "archive", archivedAt: archived.archivedAt };
   }
 
-  throw blocker ?? new JobFailure("source_blocked", "Die Seite ließ sich nicht laden.");
+  const read = await fetchFromReader(rawUrl, trace);
+  if (read) {
+    return { finalUrl: rawUrl, html: read.html, via: "reader" };
+  }
+
+  throw new JobFailure(
+    blocker?.code ?? "source_blocked",
+    blocker?.message ?? "Die Seite ließ sich nicht laden.",
+    blocker?.retryable ?? false,
+    { ...(blocker?.detail ?? {}), fetch: trace },
+  );
 }
 
 /* ------------------------------------------------------------ JSON-LD parse */
