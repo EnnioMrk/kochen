@@ -23,6 +23,7 @@ import {
   type FlatRecipe,
 } from "../repo";
 import { publicUser } from "../serializers";
+import { bumpSearchCache } from "../search-cache";
 import { body, idParam } from "../validate";
 import type { AppEnv } from "../types";
 
@@ -377,6 +378,33 @@ admin.delete("/people/:id", async (c) => {
   forgetUser(target.platformSub);
   forgetInviteGrant(target.platformSub);
   return ok(c, { deleted: true, id: targetId });
+});
+
+/**
+ * Soft-delete every active recipe of one account. The account stays. The
+ * recipes go to the trash like a single recipe delete. Rule: admins and
+ * owners may do this, also for their own account; the profile button shows
+ * only on another account, like the account delete button.
+ */
+admin.post("/people/:id/recipes/delete", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const targetId = idParam(c);
+  const sql = db();
+
+  const [target] = await sql<{ id: string }[]>`
+    select id from users where id = ${targetId} and deleted_at is null
+  `;
+  if (!target) throw notFound();
+
+  const rows = await sql<{ id: string }[]>`
+    update recipes
+    set deleted_at = now(), archived_at = now()
+    where owner_id = ${targetId} and deleted_at is null
+    returning id
+  `;
+  bumpSearchCache();
+  return ok(c, { deleted: rows.length, id: targetId });
 });
 
 /* ---- access through an invite ------------------------------------------- */

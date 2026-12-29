@@ -1042,7 +1042,7 @@ export function RecipeDetailPage() {
       >
         <p className="text-sm leading-relaxed text-ink-soft">
           {confirm === "delete"
-            ? "Das Rezept landet für 7 Tage im Papierkorb. Danach wird es endgültig gelöscht. Varianten bleiben sichtbar."
+            ? "Landet für 7 Tage im Papierkorb und wird dann endgültig gelöscht."
             : confirm === "uncook"
               ? "Die Koch-Markierung wird entfernt. Eine Bewertung von dir wird dabei gelöscht, weil Bewerten ein Kochen voraussetzt."
               : "Das Rezept verschwindet aus der Liste und landet im Archiv. Du kannst es dort wiederherstellen."}

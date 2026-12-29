@@ -203,7 +203,7 @@ function PlatformCard({
                   loading={remove.isPending}
                   onClick={() => remove.mutate()}
                 >
-                  Wirklich entfernen
+                  Entfernen
                 </Button>
                 <Button
                   type="button"

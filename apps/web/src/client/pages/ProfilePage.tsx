@@ -69,6 +69,7 @@ export function ProfilePage() {
       ? fromState
       : "/admin?tab=personen";
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDeleteRecipes, setConfirmDeleteRecipes] = useState(false);
 
   const profileQuery = useQuery({
     queryKey: qk.profile(id ?? ""),
@@ -89,6 +90,30 @@ export function ProfilePage() {
     },
     onError: (error) => {
       setConfirmDelete(false);
+      toast.push(errorText(error), "error");
+    },
+  });
+
+  const removeRecipes = useMutation({
+    mutationFn: () =>
+      api<{ deleted: number; id: string }>(`/api/admin/people/${id}/recipes/delete`, {
+        method: "POST",
+      }),
+    onSuccess: (data) => {
+      setConfirmDeleteRecipes(false);
+      toast.push(
+        data.deleted === 1
+          ? "1 Rezept in den Papierkorb verschoben."
+          : `${data.deleted} Rezepte in den Papierkorb verschoben.`,
+        "success",
+      );
+      void queryClient.invalidateQueries({ queryKey: qk.profile(id ?? "") });
+      void queryClient.invalidateQueries({ queryKey: qk.trash });
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      void queryClient.invalidateQueries({ queryKey: ["tags"] });
+    },
+    onError: (error) => {
+      setConfirmDeleteRecipes(false);
       toast.push(errorText(error), "error");
     },
   });
@@ -304,20 +329,28 @@ export function ProfilePage() {
             <div className="min-w-0 flex-1">
               <h2 className="flex items-center gap-2 text-lg text-danger">
                 <Trash2 className="size-5" />
-                Konto löschen
+                Admin-Aktionen
               </h2>
-              <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-                Das Konto wird gesperrt und aus der Personenliste entfernt. Rezepte, Kommentare und
-                Varianten bleiben als „gelöschtes Konto“ sichtbar.
+              <p className="mt-1 text-sm text-ink-soft">
+                Aktionen für dieses Konto.
               </p>
             </div>
-            <Button
-              variant="danger"
-              disabled={removePerson.isPending}
-              onClick={() => setConfirmDelete(true)}
-            >
-              Person löschen
-            </Button>
+            <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
+              <Button
+                variant="secondary"
+                disabled={removeRecipes.isPending}
+                onClick={() => setConfirmDeleteRecipes(true)}
+              >
+                Rezepte löschen
+              </Button>
+              <Button
+                variant="danger"
+                disabled={removePerson.isPending}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Konto löschen
+              </Button>
+            </div>
           </div>
         </Card>
       )}
@@ -327,7 +360,7 @@ export function ProfilePage() {
         onClose={() => {
           if (!removePerson.isPending) setConfirmDelete(false);
         }}
-        title="Person löschen?"
+        title="Konto löschen?"
         footer={
           <>
             <Button
@@ -343,14 +376,44 @@ export function ProfilePage() {
               disabled={removePerson.isPending}
               onClick={() => removePerson.mutate()}
             >
-              Person löschen
+              Konto löschen
             </Button>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-ink-soft">
-          „{profile.user.name}“ wird sofort gesperrt und kann sich nicht mehr anmelden. Das lässt
-          sich nicht rückgängig machen.
+          „{profile.user.name}“ wird gesperrt. Das lässt sich nicht rückgängig machen.
+        </p>
+      </Modal>
+
+      <Modal
+        open={confirmDeleteRecipes}
+        onClose={() => {
+          if (!removeRecipes.isPending) setConfirmDeleteRecipes(false);
+        }}
+        title="Alle Rezepte löschen?"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={removeRecipes.isPending}
+              onClick={() => setConfirmDeleteRecipes(false)}
+            >
+              Abbrechen
+            </Button>
+            <Button
+              variant="danger"
+              loading={removeRecipes.isPending}
+              disabled={removeRecipes.isPending}
+              onClick={() => removeRecipes.mutate()}
+            >
+              Rezepte löschen
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-soft">
+          Alle Rezepte von „{profile.user.name}“ landen im Papierkorb.
         </p>
       </Modal>
 

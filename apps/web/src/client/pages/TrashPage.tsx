@@ -44,7 +44,7 @@ export function TrashPage() {
     <div className="mx-auto max-w-3xl space-y-4">
       <PageHeader
         title="Papierkorb"
-        subtitle={`Gelöschte Rezepte bleiben ${retentionDays} Tage hier. Danach werden sie endgültig gelöscht.`}
+        subtitle={`Gelöschte Rezepte werden nach ${retentionDays} Tagen endgültig gelöscht.`}
       />
 
       {list.isLoading && (
@@ -71,7 +71,7 @@ export function TrashPage() {
       {!list.isLoading && !list.isError && items.length === 0 && (
         <EmptyState
           title="Papierkorb ist leer"
-          body="Wenn du ein Rezept löschst, kannst du es hier innerhalb von sieben Tagen wiederherstellen."
+          body="Gelöschte Rezepte erscheinen hier."
           icon={<Trash2 className="size-8" />}
           action={
             <Link to="/">

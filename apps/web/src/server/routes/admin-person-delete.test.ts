@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   user: { id: "22222222-2222-4222-8222-222222222222", role: "admin" },
   target: null as Target | null,
   otherOwners: 0,
+  recipeCount: 0,
   calls: [] as Array<{ text: string; values: unknown[] }>,
   unsafe: [] as Array<{ text: string; values: unknown[] }>,
   forgotUsers: [] as string[],
@@ -37,6 +38,21 @@ vi.mock("@rezeptor/db", () => {
           target && !target.deleted
             ? [{ id: target.id, role: target.role, platformSub: target.platformSub }]
             : [],
+        );
+      }
+      if (
+        text.includes("select id from users") &&
+        text.includes("where id =") &&
+        text.includes("deleted_at is null")
+      ) {
+        const target = state.target;
+        return Promise.resolve(
+          target && !target.deleted ? [{ id: target.id }] : [],
+        );
+      }
+      if (text.includes("update recipes") && text.includes("deleted_at = now()")) {
+        return Promise.resolve(
+          Array.from({ length: state.recipeCount }, (_, index) => ({ id: `recipe-${index}` })),
         );
       }
       if (text.includes("count(*)::int as count") && text.includes("role = 'owner'")) {
@@ -119,10 +135,17 @@ function listPeople() {
   return app.fetch(new Request("http://localhost/api/admin/people"));
 }
 
+function deleteRecipes(id = targetId) {
+  return app.fetch(
+    new Request(`http://localhost/api/admin/people/${id}/recipes/delete`, { method: "POST" }),
+  );
+}
+
 beforeEach(() => {
   state.user = { id: "22222222-2222-4222-8222-222222222222", role: "admin" };
   state.target = target();
   state.otherOwners = 0;
+  state.recipeCount = 0;
   state.calls = [];
   state.unsafe = [];
   state.forgotUsers = [];
@@ -215,5 +238,64 @@ describe("DELETE /api/admin/people/:id", () => {
     state.otherOwners = 1;
     const response = await remove();
     expect(response.status).toBe(200);
+  });
+});
+
+describe("POST /api/admin/people/:id/recipes/delete", () => {
+  it("soft-deletes all active recipes of the person and keeps the account", async () => {
+    state.recipeCount = 3;
+    const before = state.target!.createdAt;
+    const response = await deleteRecipes();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      ok: true,
+      data: { deleted: 3, id: targetId },
+    });
+
+    const update = state.calls.find((call) => call.text.includes("update recipes"));
+    expect(update).toBeDefined();
+    expect(update!.text).toContain("set deleted_at = now(), archived_at = now()");
+    expect(update!.text).toContain("where owner_id =");
+    expect(update!.text).toContain("deleted_at is null");
+    expect(update!.values).toEqual([targetId]);
+
+    const accountUpdate = state.calls.find((call) => call.text.includes("update users"));
+    expect(accountUpdate).toBeUndefined();
+    expect(state.target).not.toBeNull();
+    expect(state.target!.deleted).toBe(false);
+    expect(state.target!.createdAt).toEqual(before);
+  });
+
+  it("lets an owner delete the recipes of a person", async () => {
+    state.user = { id: "22222222-2222-4222-8222-222222222222", role: "owner" };
+    state.recipeCount = 1;
+    const response = await deleteRecipes();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { deleted: 1 } });
+  });
+
+  it("refuses a member with 403 and runs no query", async () => {
+    state.user = { id: "22222222-2222-4222-8222-222222222222", role: "member" };
+    const response = await deleteRecipes();
+    expect(response.status).toBe(403);
+    expect((await response.json()).code).toBe("forbidden");
+    expect(state.calls).toHaveLength(0);
+  });
+
+  it("returns 404 for a missing or deleted person", async () => {
+    state.target = null;
+    const missing = await deleteRecipes();
+    expect(missing.status).toBe(404);
+
+    state.target = target({ deleted: true });
+    const deleted = await deleteRecipes();
+    expect(deleted.status).toBe(404);
+    expect(state.calls.find((call) => call.text.includes("update recipes"))).toBeUndefined();
+  });
+
+  it("returns 400 for a malformed id without a query", async () => {
+    const response = await deleteRecipes("not-a-uuid");
+    expect(response.status).toBe(400);
+    expect(state.calls).toHaveLength(0);
   });
 });
