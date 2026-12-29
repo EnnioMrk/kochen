@@ -1,15 +1,17 @@
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  AdminPeoplePage,
   LogPage,
   PlatformCredential,
   PlatformName,
   PlatformTestStatus,
+  Role,
 } from "@rezeptor/contracts";
-import { KeyRound, RefreshCw, ScrollText, Search, UserPlus } from "lucide-react";
+import { KeyRound, RefreshCw, ScrollText, Search, UserPlus, Users } from "lucide-react";
 import { api, qk } from "../lib/api";
 import { useMe } from "../lib/session";
-import { cn, errorText, formatDateTime } from "../lib/utils";
+import { cn, errorText, formatDate, formatDateTime } from "../lib/utils";
 import {
   Badge,
   Button,
@@ -488,6 +490,156 @@ function LogsPanel() {
   );
 }
 
+function useDebouncedValue<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+const ROLE_LABELS: Record<Role, string> = {
+  owner: "Betreiber",
+  admin: "Admin",
+  member: "Mitglied",
+};
+
+function roleTone(role: Role): "gold" | "sage" | "neutral" {
+  if (role === "owner") return "gold";
+  if (role === "admin") return "sage";
+  return "neutral";
+}
+
+function PeoplePanel({ meId }: { meId: string | undefined }) {
+  const [search, setSearch] = useState("");
+  const query = useDebouncedValue(search.trim(), 250);
+
+  const people = useInfiniteQuery({
+    queryKey: qk.adminPeople(query),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      if (query) params.set("q", query);
+      params.set("limit", "100");
+      if (pageParam > 0) params.set("offset", String(pageParam));
+      const suffix = params.toString();
+      return api<AdminPeoplePage>(`/api/admin/people${suffix ? `?${suffix}` : ""}`);
+    },
+    getNextPageParam: (last) => last.nextOffset,
+  });
+
+  const items = people.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = people.data?.pages[0]?.total ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3 p-4">
+        <label className="relative block">
+          <span className="sr-only">Personen suchen</span>
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-soft" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Suche nach Name oder E-Mail"
+            className="pl-9"
+          />
+        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-ink-soft" role="status">
+            {people.isPending
+              ? "Personen werden geladen …"
+              : query
+                ? `${total} ${total === 1 ? "Treffer" : "Treffer"} für „${query}“`
+                : `${total} ${total === 1 ? "Konto" : "Konten"}`}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={people.isFetching}
+            onClick={() => void people.refetch()}
+          >
+            <RefreshCw className="size-4" />
+            Aktualisieren
+          </Button>
+        </div>
+      </Card>
+
+      {people.isPending && (
+        <div className="space-y-2">
+          {[0, 1, 2, 3].map((index) => (
+            <Skeleton key={index} className="h-16 w-full rounded-[var(--radius-card)]" />
+          ))}
+        </div>
+      )}
+
+      {people.isError && (
+        <Card className="p-4">
+          <p className="text-sm text-ink">Die Personen konnten nicht geladen werden.</p>
+          <p className="mt-1 text-sm text-ink-soft">{errorText(people.error)}</p>
+          <Button
+            variant="secondary"
+            className="mt-3"
+            onClick={() => void people.refetch()}
+          >
+            Erneut versuchen
+          </Button>
+        </Card>
+      )}
+
+      {!people.isPending && !people.isError && items.length === 0 && (
+        <EmptyState
+          title={query ? "Keine Treffer" : "Noch keine Konten"}
+          body={
+            query
+              ? "Keine Person passt zu Name oder E-Mail."
+              : "Sobald sich jemand anmeldet, erscheint das Konto hier."
+          }
+          icon={<Users className="size-8" />}
+        />
+      )}
+
+      {!people.isError && items.length > 0 && (
+        <Card className="p-4">
+          <ul className="divide-y divide-line/60">
+            {items.map((person) => (
+              <li key={person.id} className="flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0">
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 break-words text-sm font-medium text-ink">
+                      {person.name.trim() || "Ohne Namen"}
+                    </span>
+                    <Badge tone={roleTone(person.role)}>{ROLE_LABELS[person.role]}</Badge>
+                    {person.id === meId && <Badge tone="sage">Du</Badge>}
+                  </span>
+                  <span className="mt-0.5 block break-all text-xs text-ink-soft">
+                    {person.email ?? "ohne E-Mail"}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-ink-soft">
+                    Beigetreten am {formatDate(person.createdAt)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {people.hasNextPage && (
+        <Button
+          variant="secondary"
+          className="w-full"
+          loading={people.isFetchingNextPage}
+          onClick={() => void people.fetchNextPage()}
+        >
+          Weitere Personen laden
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type InvitedAccess = {
   platformSub: string;
   email: string | null;
@@ -500,7 +652,7 @@ export function AdminPage() {
   const me = useMe();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<"zugaenge" | "logs">("zugaenge");
+  const [tab, setTab] = useState<"zugaenge" | "personen" | "logs">("zugaenge");
   const admin = me.data?.role === "admin" || me.data?.role === "owner";
   const credentials = useQuery({
     queryKey: qk.platformCredentials,
@@ -544,7 +696,7 @@ export function AdminPage() {
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title="Admin"
-        subtitle="Zugänge für Plattformen und die neuesten Meldungen des Servers."
+        subtitle="Zugänge für Plattformen, Personen und die neuesten Meldungen des Servers."
       />
 
       <div className="mb-4">
@@ -552,6 +704,7 @@ export function AdminPage() {
           value={tab}
           options={[
             { value: "zugaenge", label: "Zugänge" },
+            { value: "personen", label: "Personen" },
             { value: "logs", label: "Logs" },
           ]}
           onChange={setTab}
@@ -561,6 +714,8 @@ export function AdminPage() {
 
       {tab === "logs" ? (
         <LogsPanel />
+      ) : tab === "personen" ? (
+        <PeoplePanel meId={me.data?.id} />
       ) : (
       <div className="space-y-4">
         <Card className="border-gold/40 bg-gold/5 p-4">

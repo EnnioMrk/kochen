@@ -158,6 +158,26 @@ export type PersonSearchResult = z.infer<typeof PersonSearchResult>;
 export const PersonSearchResponse = z.object({ people: z.array(PersonSearchResult) });
 export type PersonSearchResponse = z.infer<typeof PersonSearchResponse>;
 
+/** One account in the admin people list. Admins may see the email. */
+export const AdminPerson = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  role: Role,
+  avatarUrl: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AdminPerson = z.infer<typeof AdminPerson>;
+
+export const AdminPeoplePage = z.object({
+  items: z.array(AdminPerson),
+  total: z.number().int(),
+  limit: z.number().int(),
+  offset: z.number().int(),
+  nextOffset: z.number().int().nullable(),
+});
+export type AdminPeoplePage = z.infer<typeof AdminPeoplePage>;
+
 /** Units are rows in a table, but the keys are a closed contract. */
 export const UnitKey = z.enum([
   "g",

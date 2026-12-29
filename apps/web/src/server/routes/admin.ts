@@ -5,8 +5,10 @@ import {
   PlatformCredentialInput,
   PlatformName,
   PlatformTestResult,
+  type AdminPeoplePage,
+  type AdminPerson,
 } from "@rezeptor/contracts";
-import { sealSecret, cookieSessionProblem } from "@rezeptor/core";
+import { personSearchPattern, sealSecret, cookieSessionProblem } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { forgetInviteGrant, requireUser } from "../auth";
 import { ACCESS_INVITE_ANNOUNCEMENT_KEY, announceAccessInvites } from "../announcement";
@@ -202,6 +204,86 @@ admin.get("/tests/:jobId", async (c) => {
     result: parsed.success ? parsed.data : null,
     message: job.lastError,
   });
+});
+
+/* ---- people -------------------------------------------------------------- */
+
+function boundedInt(value: string | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || value === "") return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+/**
+ * Every account except deleted ones, newest first. Admins need the full list
+ * and the email, so this is separate from the member people search.
+ */
+admin.get("/people", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const q = (c.req.query("q") ?? "").trim();
+  if (q.length > 80) throw invalid("query_too_long");
+  const limit = boundedInt(c.req.query("limit"), 100, 1, 200);
+  const offset = boundedInt(c.req.query("offset"), 0, 0, 1_000_000);
+  const pattern = personSearchPattern(q);
+  const match = q !== "";
+  const sql = db();
+
+  const [countRow] = await sql<{ total: number }[]>`
+    select count(*)::int as total
+    from users u
+    where u.deleted_at is null
+      and (not ${match}
+           or u.name ilike ${pattern} escape '\\'
+           or u.first_name ilike ${pattern} escape '\\'
+           or u.last_name ilike ${pattern} escape '\\'
+           or u.email ilike ${pattern} escape '\\')
+  `;
+  const rows = await sql<
+    {
+      id: string;
+      name: string;
+      email: string | null;
+      role: AdminPerson["role"];
+      avatarUrl: string | null;
+      createdAt: Date;
+    }[]
+  >`
+    select u.id,
+           u.name,
+           u.email,
+           u.role,
+           u.avatar_url as "avatarUrl",
+           u.created_at as "createdAt"
+    from users u
+    where u.deleted_at is null
+      and (not ${match}
+           or u.name ilike ${pattern} escape '\\'
+           or u.first_name ilike ${pattern} escape '\\'
+           or u.last_name ilike ${pattern} escape '\\'
+           or u.email ilike ${pattern} escape '\\')
+    order by u.created_at desc, u.id
+    limit ${limit + 1}
+    offset ${offset}
+  `;
+
+  const items: AdminPerson[] = rows.slice(0, limit).map((row) => ({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    avatarUrl: row.avatarUrl,
+    createdAt: row.createdAt.toISOString(),
+  }));
+  const nextOffset = rows.length > limit ? offset + limit : null;
+  return ok(c, {
+    items,
+    total: countRow?.total ?? 0,
+    limit,
+    offset,
+    nextOffset,
+  } satisfies AdminPeoplePage);
 });
 
 /* ---- access through an invite ------------------------------------------- */

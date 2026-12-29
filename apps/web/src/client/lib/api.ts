@@ -153,6 +153,7 @@ export const qk = {
   platformCredentials: ["admin", "platforms"] as const,
   accessInvite: ["access-invite"] as const,
   invitedAccess: ["admin", "invited-access"] as const,
+  adminPeople: (q: string) => ["admin", "people", q] as const,
 };
 
 /** A member opens the door for a new account. The code is single use. */
