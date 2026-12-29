@@ -125,8 +125,15 @@ export async function upsertUser(claims: TokenClaims): Promise<LocalUser> {
     insert into users (platform_sub, email, name, role)
     values (${claims.sub}, ${claims.email ?? null}, '', ${role})
     on conflict (platform_sub) do update
-      set email = coalesce(excluded.email, users.email),
-          role = case when excluded.role in ('owner','admin') then excluded.role else users.role end
+      set email = case
+            when users.deleted_at is null then coalesce(excluded.email, users.email)
+            else users.email
+          end,
+          role = case
+            when users.deleted_at is not null then users.role
+            when excluded.role in ('owner','admin') then excluded.role
+            else users.role
+          end
     returning id,
               platform_sub as "platformSub",
               email,

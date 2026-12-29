@@ -1,16 +1,28 @@
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { Profile } from "@rezeptor/contracts";
-import { BookOpen, Check, ChevronLeft, Settings, UserPlus, Users, X } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  ChevronLeft,
+  Settings,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 import { api, qk } from "../lib/api";
 import { useMe } from "../lib/session";
+import { errorText } from "../lib/utils";
 import {
   Avatar,
   Badge,
   Button,
   Card,
   EmptyState,
+  Modal,
   PageHeader,
   Skeleton,
   useToast,
@@ -46,15 +58,39 @@ function Section({
 export function ProfilePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const me = useMe();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const admin = me.data?.role === "admin" || me.data?.role === "owner";
+  const fromState = (location.state as { from?: unknown } | null)?.from;
+  const adminBackHref =
+    typeof fromState === "string" && fromState.startsWith("/admin")
+      ? fromState
+      : "/admin?tab=personen";
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const profileQuery = useQuery({
     queryKey: qk.profile(id ?? ""),
     queryFn: () => api<Profile>(`/api/profiles/${id}`),
     enabled: Boolean(id),
     retry: false,
+  });
+
+  const removePerson = useMutation({
+    mutationFn: () =>
+      api<{ deleted: boolean; id: string }>(`/api/admin/people/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setConfirmDelete(false);
+      toast.push("Person gelöscht.", "success");
+      void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
+      queryClient.removeQueries({ queryKey: qk.profile(id ?? "") });
+      navigate(adminBackHref, { replace: true });
+    },
+    onError: (error) => {
+      setConfirmDelete(false);
+      toast.push(errorText(error), "error");
+    },
   });
 
   const requestFriend = useMutation({
@@ -140,6 +176,7 @@ export function ProfilePage() {
             <h1 className="text-2xl break-words">{deleted ? "gelöschtes Konto" : profile.user.name}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {isSelf && <Badge tone="brand">Dein Profil</Badge>}
+              {admin && !isSelf && <Badge tone="neutral">Admin-Ansicht</Badge>}
               {deleted && <Badge tone="danger">gelöschtes Konto</Badge>}
               {!deleted && profile.isFriend && <Badge tone="sage">befreundet</Badge>}
               {!deleted && !isSelf && !profile.isFriend && friendRequest?.direction === "outgoing" && (
@@ -261,9 +298,67 @@ export function ProfilePage() {
         ))}
       </Section>
 
+      {admin && !isSelf && !deleted && (
+        <Card className="border-danger/30 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="flex items-center gap-2 text-lg text-danger">
+                <Trash2 className="size-5" />
+                Konto löschen
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+                Das Konto wird gesperrt und aus der Personenliste entfernt. Rezepte, Kommentare und
+                Varianten bleiben als „gelöschtes Konto“ sichtbar.
+              </p>
+            </div>
+            <Button
+              variant="danger"
+              disabled={removePerson.isPending}
+              onClick={() => setConfirmDelete(true)}
+            >
+              Person löschen
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <Modal
+        open={confirmDelete}
+        onClose={() => {
+          if (!removePerson.isPending) setConfirmDelete(false);
+        }}
+        title="Person löschen?"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={removePerson.isPending}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Abbrechen
+            </Button>
+            <Button
+              variant="danger"
+              loading={removePerson.isPending}
+              disabled={removePerson.isPending}
+              onClick={() => removePerson.mutate()}
+            >
+              Person löschen
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-soft">
+          „{profile.user.name}“ wird sofort gesperrt und kann sich nicht mehr anmelden. Das lässt
+          sich nicht rückgängig machen.
+        </p>
+      </Modal>
+
       <div className="flex items-center gap-2 text-xs text-ink-soft">
         <BookOpen className="size-4" />
-        Private Rezepte erscheinen hier nicht.
+        {admin && !isSelf
+          ? "Admin-Ansicht: zeigt auch private Rezepte und die Freundesliste."
+          : "Private Rezepte erscheinen hier nicht."}
       </div>
     </div>
   );

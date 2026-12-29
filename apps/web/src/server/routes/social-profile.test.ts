@@ -15,7 +15,9 @@ const state = vi.hoisted(() => ({
   },
   targetId: "11111111-1111-4111-8111-111111111111",
   friendIds: [] as string[],
+  friendRows: [] as Array<{ id: string; name: string; avatarUrl: string | null; deletedAt: Date | null }>,
   recipeSql: [] as string[],
+  friendListSql: [] as string[],
 }));
 
 vi.mock("@rezeptor/db", () => {
@@ -32,6 +34,10 @@ vi.mock("@rezeptor/db", () => {
             friendListVisible: false,
           },
         ]);
+      }
+      if (text.includes("from friendships f")) {
+        state.friendListSql.push(text);
+        return Promise.resolve(state.friendRows);
       }
       if (text.includes("from friendships") && text.includes("as id")) {
         return Promise.resolve(state.friendIds.map((id) => ({ id })));
@@ -72,9 +78,12 @@ function profile() {
 }
 
 beforeEach(() => {
+  state.user.role = "member";
   state.targetId = "11111111-1111-4111-8111-111111111111";
   state.friendIds = [];
+  state.friendRows = [];
   state.recipeSql = [];
+  state.friendListSql = [];
 });
 
 describe("profile recipe visibility", () => {
@@ -105,5 +114,60 @@ describe("profile recipe visibility", () => {
       expect(text).not.toContain("r.visibility <> 'private'");
       expect(text).toContain("and true and");
     }
+  });
+});
+
+describe("admin profile view through the default endpoint", () => {
+  it("lets an admin see private recipes and a hidden friend list", async () => {
+    state.user.role = "admin";
+    state.friendRows = [
+      { id: "33333333-3333-4333-8333-333333333333", name: "Clara", avatarUrl: null, deletedAt: null },
+    ];
+    const response = await profile();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    for (const text of state.recipeSql) {
+      expect(text).toContain("and true and");
+      expect(text).not.toContain("r.visibility <> 'private'");
+    }
+    expect(state.friendListSql).toHaveLength(1);
+    expect(body.data.friends).toEqual([
+      { id: "33333333-3333-4333-8333-333333333333", name: "Clara", avatarUrl: null, deletedAt: null },
+    ]);
+  });
+
+  it("lets an owner see private recipes and a hidden friend list", async () => {
+    state.user.role = "owner";
+    const response = await profile();
+    expect(response.status).toBe(200);
+    for (const text of state.recipeSql) {
+      expect(text).toContain("and true and");
+    }
+    expect(state.friendListSql).toHaveLength(1);
+  });
+
+  it("keeps the hidden friend list and private recipes hidden from a member", async () => {
+    state.friendRows = [
+      { id: "33333333-3333-4333-8333-333333333333", name: "Clara", avatarUrl: null, deletedAt: null },
+    ];
+    const response = await profile();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(state.friendListSql).toHaveLength(0);
+    expect(body.data.friends).toBeUndefined();
+    for (const text of state.recipeSql) {
+      expect(text).toContain("r.visibility <> 'private'");
+    }
+  });
+});
+
+describe("member cannot delete a person through a member route", () => {
+  it("has no DELETE profile route", async () => {
+    const response = await app.fetch(
+      new Request(`http://localhost/api/profiles/${state.targetId}`, { method: "DELETE" }),
+    );
+    expect(response.status).toBe(404);
+    expect(state.recipeSql).toHaveLength(0);
+    expect(state.friendListSql).toHaveLength(0);
   });
 });

@@ -475,12 +475,6 @@ export type Profile = z.infer<typeof Profile>;
  * The admin person view. It carries the admin-only fields (email, role) and
  * the full profile, including private recipes and the friend list.
  */
-export const AdminPersonProfile = z.object({
-  person: AdminPerson,
-  profile: Profile,
-});
-export type AdminPersonProfile = z.infer<typeof AdminPersonProfile>;
-
 export type PrivateLink = z.infer<typeof PrivateLinkSchema>;
 
 const PrivateLinkSchema = z.object({

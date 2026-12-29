@@ -7,14 +7,14 @@ import {
   PlatformTestResult,
   type AdminPeoplePage,
   type AdminPerson,
-  type AdminPersonProfile,
   type Profile,
 } from "@rezeptor/contracts";
 import { personSearchPattern, sealSecret, cookieSessionProblem } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
 import { forgetInviteGrant, requireUser } from "../auth";
 import { ACCESS_INVITE_ANNOUNCEMENT_KEY, announceAccessInvites } from "../announcement";
-import { forbidden, invalid, notFound, ok, ApiError } from "../errors";
+import { conflict, forbidden, invalid, notFound, ok, ApiError } from "../errors";
+import { forgetUser } from "../user-cache";
 import { buildLogQuery, parseLogFilters, toLogEntry, type LogRow } from "../log-query";
 import {
   RECIPE_SELECT,
@@ -296,91 +296,87 @@ admin.get("/people", async (c) => {
 });
 
 /**
- * One person for the admin view. Admins see the full profile even when the
- * person hides the friend list or keeps recipes private. Members never reach
- * this route, and their profile rule stays unchanged.
+ * Soft-delete one account. The row stays as a tombstone for recipes, comments
+ * and variations. Personal fields are cleared, the access grant is revoked,
+ * pending invites are closed, and the auth caches are dropped at once so the
+ * next request of that person is refused.
+ *
+ * Rules: admins and owners may delete any other account; nobody may delete
+ * their own account; the last active owner stays.
  */
-admin.get("/people/:id", async (c) => {
+admin.delete("/people/:id", async (c) => {
   const user = c.get("user");
   requireAdmin(user.role);
   const targetId = idParam(c);
+  if (targetId === user.id) throw invalid("cannot_delete_self");
   const sql = db();
-  const users = await sql<
-    {
-      id: string;
-      name: string;
-      email: string | null;
-      role: AdminPerson["role"];
-      avatarUrl: string | null;
-      createdAt: Date;
-      deletedAt: Date | null;
-      friendListVisible: boolean;
-    }[]
-  >`
-    select id, name, email, role, avatar_url as "avatarUrl",
-           created_at as "createdAt", deleted_at as "deletedAt",
-           friend_list_visible as "friendListVisible"
-    from users
-    where id = ${targetId} and deleted_at is null
-  `;
-  const target = users[0];
+
+  const target = await sql.begin(async (tx) => {
+    const rows = await tx<{ id: string; role: AdminPerson["role"]; platformSub: string }[]>`
+      select id, role, platform_sub as "platformSub"
+      from users
+      where id = ${targetId} and deleted_at is null
+      for update
+    `;
+    const row = rows[0];
+    if (!row) return null;
+
+    if (row.role === "owner") {
+      const [others] = await tx<{ count: number }[]>`
+        select count(*)::int as count
+        from users
+        where role = 'owner' and deleted_at is null and id <> ${targetId}
+      `;
+      if ((others?.count ?? 0) === 0) {
+        throw conflict("Der letzte Betreiber kann nicht gelöscht werden.");
+      }
+    }
+
+    await tx`
+      update users
+      set deleted_at = now(),
+          email = null,
+          first_name = '',
+          last_name = '',
+          name = '',
+          avatar_url = null,
+          theme = null
+      where id = ${targetId} and deleted_at is null
+    `;
+    await tx`
+      update access_grants
+      set revoked_at = now()
+      where platform_sub = ${row.platformSub} and revoked_at is null
+    `;
+    await tx`
+      update access_invites
+      set revoked_at = now()
+      where creator_id = ${targetId} and used_at is null and revoked_at is null
+    `;
+    await tx`
+      delete from friend_invites
+      where owner_id = ${targetId} and used_at is null
+    `;
+    await tx`
+      delete from friendships
+      where (user_low = ${targetId} or user_high = ${targetId}) and status = 'pending'
+    `;
+    await tx`
+      delete from push_subscriptions where user_id = ${targetId}
+    `;
+    await tx`
+      delete from notifications where user_id = ${targetId}
+    `;
+    await tx`
+      delete from timers where user_id = ${targetId}
+    `;
+    return row;
+  });
+
   if (!target) throw notFound();
-
-  // No visibility filter here: the admin view lists every recipe of the person.
-  const recipeRows = await sql.unsafe<FlatRecipe[]>(
-    `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
-       and r.parent_id is null
-     order by r.updated_at desc limit 100`,
-    [targetId],
-  );
-  const variationRows = await sql.unsafe<FlatRecipe[]>(
-    `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
-       and r.parent_id is not null
-     order by r.updated_at desc limit 100`,
-    [targetId],
-  );
-
-  const friends = await sql<{ id: string; name: string; avatarUrl: string | null; deletedAt: Date | null }[]>`
-    select u.id, u.name, u.avatar_url as "avatarUrl", u.deleted_at as "deletedAt"
-    from friendships f
-    join users u on u.id = case when f.user_low = ${targetId} then f.user_high else f.user_low end
-    where f.status = 'accepted' and (f.user_low = ${targetId} or f.user_high = ${targetId})
-    order by u.name limit 200
-  `;
-
-  const low = user.id < targetId ? user.id : targetId;
-  const high = user.id < targetId ? targetId : user.id;
-  const relation = await sql<{ status: string }[]>`
-    select status from friendships
-    where user_low = ${low} and user_high = ${high} and status = 'accepted'
-  `;
-
-  const profile: Profile = {
-    user: publicUser({
-      id: target.id,
-      name: target.name,
-      avatarUrl: target.avatarUrl,
-      deletedAt: target.deletedAt,
-    }),
-    isFriend: relation.length > 0,
-    friendListVisible: target.friendListVisible,
-    friendRequest: null,
-    friends: friends.map((friend) => publicUser(friend)),
-    recipes: await toSummaries(recipeRows.map(mapFlat), user.id),
-    variations: await toSummaries(variationRows.map(mapFlat), user.id),
-  };
-
-  return ok(c, {
-    person: {
-      id: target.id,
-      name: target.name,
-      email: target.email,
-      role: target.role,
-      avatarUrl: target.avatarUrl,
-      createdAt: target.createdAt.toISOString(),
-    },
-    profile,
-  } satisfies AdminPersonProfile);
+  forgetUser(target.platformSub);
+  forgetInviteGrant(target.platformSub);
+  return ok(c, { deleted: true, id: targetId });
 });
 
 /* ---- access through an invite ------------------------------------------- */

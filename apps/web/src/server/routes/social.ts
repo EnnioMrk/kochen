@@ -428,6 +428,7 @@ social.get("/profiles/:id", async (c) => {
   if (!target) throw notFound();
   const isFriend = (await friendIdsOf(user.id)).includes(targetId);
   const isSelf = targetId === user.id;
+  const isAdmin = user.role === "admin" || user.role === "owner";
   const low = user.id < targetId ? user.id : targetId;
   const high = user.id < targetId ? targetId : user.id;
   const pendingRows =
@@ -440,8 +441,9 @@ social.get("/profiles/:id", async (c) => {
   const pending = pendingRows[0];
 
   // The profile list must use the same rule as the recipe detail. Every
-  // member sees each non-private recipe; only the owner sees a private one.
-  const visibleSql = isSelf ? "true" : "r.visibility <> 'private'";
+  // member sees each non-private recipe; only the owner and an admin see a
+  // private one.
+  const visibleSql = isSelf || isAdmin ? "true" : "r.visibility <> 'private'";
   const recipeRows = await sql.unsafe<FlatRecipe[]>(
     `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
        and ${visibleSql} and r.parent_id is null
@@ -455,7 +457,7 @@ social.get("/profiles/:id", async (c) => {
     [targetId],
   );
 
-  const friends = isFriend || isSelf
+  const friends = isAdmin || isFriend || isSelf
     ? await sql<{ id: string; name: string; avatarUrl: string | null; deletedAt: Date | null }[]>`
         select u.id, u.name, u.avatar_url as "avatarUrl", u.deleted_at as "deletedAt"
         from friendships f
@@ -473,7 +475,7 @@ social.get("/profiles/:id", async (c) => {
       ? { id: `${low}:${high}`, direction: pending.requestedBy === user.id ? "outgoing" : "incoming" }
       : null,
     friends:
-      target.friendListVisible && (isFriend || isSelf)
+      isAdmin || (target.friendListVisible && (isFriend || isSelf))
         ? friends.map((friend) => publicUser(friend as UserRow))
         : undefined,
     recipes: await toSummaries(recipeRows.map(mapFlat), user.id),

@@ -616,7 +616,7 @@ function PeoplePanel({
             {items.map((person) => (
               <li key={person.id} className="first:pt-0 last:pb-0">
                 <Link
-                  to={`/admin/personen/${person.id}`}
+                  to={`/profil/${person.id}`}
                   state={{ from: peopleHref }}
                   className="tap -mx-2 flex min-w-0 items-start gap-3 rounded-xl px-2 py-3 transition hover:bg-paper-2/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink/40"
                 >
