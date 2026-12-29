@@ -148,6 +148,16 @@ export const PublicUser = User.pick({
 });
 export type PublicUser = z.infer<typeof PublicUser>;
 
+/** Relationship between the viewer and a search result. */
+export const PersonRelation = z.enum(["friend", "pending", "none"]);
+export type PersonRelation = z.infer<typeof PersonRelation>;
+
+export const PersonSearchResult = PublicUser.extend({ relation: PersonRelation });
+export type PersonSearchResult = z.infer<typeof PersonSearchResult>;
+
+export const PersonSearchResponse = z.object({ people: z.array(PersonSearchResult) });
+export type PersonSearchResponse = z.infer<typeof PersonSearchResponse>;
+
 /** Units are rows in a table, but the keys are a closed contract. */
 export const UnitKey = z.enum([
   "g",

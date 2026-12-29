@@ -70,3 +70,29 @@ function compareSources(a: Source, b: Source): number {
   if (a.mySince !== b.mySince) return a.mySince - b.mySince;
   return a.sourceId.localeCompare(b.sourceId);
 }
+
+export type PersonRelation = "friend" | "pending" | "none";
+
+/**
+ * Turn a friendship row between the viewer and another person into the
+ * relation shown beside a search result. A denied row counts as none so the
+ * viewer can send a new request.
+ */
+export function personRelation(
+  state: { status: string } | null | undefined,
+): PersonRelation {
+  if (!state) return "none";
+  if (state.status === "accepted") return "friend";
+  if (state.status === "pending") return "pending";
+  return "none";
+}
+
+/** Escape the LIKE wildcards in a literal search term. */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+/** A case-insensitive partial match pattern for a person name query. */
+export function personSearchPattern(query: string): string {
+  return `%${escapeLikePattern(query.trim())}%`;
+}

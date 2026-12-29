@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { rankFriendSuggestions } from "@rezeptor/core";
-import { ThemeChoice, type Profile } from "@rezeptor/contracts";
+import { escapeLikePattern, personRelation, personSearchPattern, rankFriendSuggestions } from "@rezeptor/core";
+import { ThemeChoice, type PersonSearchResult, type Profile } from "@rezeptor/contracts";
 import { db } from "@rezeptor/db";
 import { requireUser } from "../auth";
 import { buildAssets } from "../build-info";
 import { env } from "../env";
 import { forbidden, invalid, notFound, ok } from "../errors";
+import { rateLimit } from "../ai";
 import { currentLimits } from "../limits";
 import { randomToken, sha256hex } from "../crypto";
 import { notify } from "../notify";
@@ -27,7 +28,7 @@ import { body, idParam, linkToken } from "../validate";
 export const social = new Hono<AppEnv>();
 /* This router mounts at `/api`, next to open routes such as an invite
    redeem. A wildcard here would close them, so the guard names its paths. */
-for (const path of ["/me", "/friends", "/friends/*", "/profiles/*", "/links/*"]) {
+for (const path of ["/me", "/friends", "/friends/*", "/profiles/*", "/links/*", "/people/*"]) {
   social.use(path, requireUser);
 }
 
@@ -178,6 +179,53 @@ async function suggestionsFor(userId: string) {
     };
   });
 }
+
+social.get("/people/search", async (c) => {
+  const user = c.get("user");
+  const q = (c.req.query("q") ?? "").trim();
+  if (q.length < 2) return ok(c, { people: [] satisfies PersonSearchResult[] });
+  if (q.length > 80) throw invalid("query_too_long");
+  rateLimit(`people-search:${user.id}`, 60, 60_000);
+
+  const pattern = personSearchPattern(q);
+  const prefix = `${escapeLikePattern(q)}%`;
+  const sql = db();
+  const rows = await sql<
+    {
+      id: string;
+      name: string;
+      avatarUrl: string | null;
+      deletedAt: Date | null;
+      relationStatus: string | null;
+    }[]
+  >`
+    select u.id, u.name, u.avatar_url as "avatarUrl", u.deleted_at as "deletedAt",
+           f.status as "relationStatus"
+    from users u
+    left join friendships f
+      on f.user_low = least(${user.id}::uuid, u.id)
+     and f.user_high = greatest(${user.id}::uuid, u.id)
+    where u.deleted_at is null
+      and u.id <> ${user.id}
+      and (u.name ilike ${pattern} escape '\\'
+           or u.first_name ilike ${pattern} escape '\\'
+           or u.last_name ilike ${pattern} escape '\\')
+    order by (lower(u.name) = lower(${q})) desc,
+             (u.name ilike ${prefix} escape '\\') desc,
+             u.name, u.id
+    limit 20
+  `;
+  const people: PersonSearchResult[] = rows.map((row) => ({
+    ...publicUser({
+      id: row.id,
+      name: row.name,
+      avatarUrl: row.avatarUrl,
+      deletedAt: row.deletedAt,
+    }),
+    relation: personRelation(row.relationStatus ? { status: row.relationStatus } : null),
+  }));
+  return ok(c, { people });
+});
 
 social.get("/friends", async (c) => {
   return ok(c, await friendsFor(c.get("user").id));

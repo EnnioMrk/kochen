@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PublicUser } from "@rezeptor/contracts";
-import { Check, Copy, QrCode, RefreshCw, UserPlus, Users, X } from "lucide-react";
+import type { PersonSearchResponse, PersonSearchResult, PublicUser } from "@rezeptor/contracts";
+import { Check, Copy, QrCode, RefreshCw, Search, UserPlus, Users, X } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import { cssVar } from "../lib/theme";
 import { useMe } from "../lib/session";
@@ -73,6 +73,52 @@ export function FriendsPage() {
 
   const [removing, setRemoving] = useState<PublicUser | null>(null);
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
+
+  const [peopleQuery, setPeopleQuery] = useState("");
+  const [peopleTerm, setPeopleTerm] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setPeopleTerm(peopleQuery.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [peopleQuery]);
+
+  const peopleSearch = useQuery({
+    queryKey: qk.peopleSearch(peopleTerm),
+    queryFn: () =>
+      api<PersonSearchResponse>(`/api/people/search?q=${encodeURIComponent(peopleTerm)}`),
+    enabled: peopleTerm.length >= 2,
+  });
+  const people = peopleSearch.data?.people ?? [];
+
+  const sendRequest = useMutation({
+    mutationFn: (person: PersonSearchResult) =>
+      api<{ status: string }>("/api/friends/requests", {
+        method: "POST",
+        body: { userId: person.id },
+      }),
+    onSuccess: (result, person) => {
+      toast.push(
+        result.status === "accepted" ? "Freundschaft bestätigt." : "Anfrage gesendet.",
+        "success",
+      );
+      void queryClient.invalidateQueries({ queryKey: qk.friendsOverview });
+      void queryClient.invalidateQueries({ queryKey: qk.me });
+      void queryClient.invalidateQueries({ queryKey: qk.profile(person.id) });
+      void queryClient.setQueryData<PersonSearchResponse>(
+        qk.peopleSearch(peopleTerm),
+        (current) =>
+          current
+            ? {
+                people: current.people.map((row) =>
+                  row.id === person.id
+                    ? { ...row, relation: result.status === "accepted" ? "friend" : "pending" }
+                    : row,
+                ),
+              }
+            : current,
+      );
+    },
+    onError: () => toast.push("Die Anfrage konnte nicht gesendet werden.", "error"),
+  });
 
   const respond = useMutation({
     mutationFn: ({ id, action }: { id: string; action: "accept" | "deny" }) =>
@@ -376,6 +422,81 @@ export function FriendsPage() {
             )}
           </Card>
         )}
+
+        <Card className="p-4 sm:p-4">
+          <h2 className="flex items-center gap-2 text-lg">
+            <Search className="size-5 text-sage" />
+            Personen suchen
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            Finde Mitglieder nach Name und sende ihnen direkt eine Freundschaftsanfrage.
+          </p>
+          <div className="mt-3">
+            <Input
+              type="search"
+              value={peopleQuery}
+              onChange={(event) => setPeopleQuery(event.target.value)}
+              placeholder="Name eingeben …"
+              aria-label="Personen nach Name suchen"
+              autoComplete="off"
+            />
+          </div>
+
+          {peopleTerm.length < 2 ? (
+            <p className="mt-3 text-sm text-ink-soft">
+              Gib mindestens zwei Buchstaben ein, um Personen zu finden.
+            </p>
+          ) : peopleSearch.isPending ? (
+            <div className="mt-3 space-y-2">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <Skeleton key={index} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : peopleSearch.isError ? (
+            <p className="mt-3 text-sm text-danger">
+              Die Suche hat nicht geklappt. Bitte versuche es erneut.
+            </p>
+          ) : people.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-soft">
+              Keine Personen für „{peopleTerm}“ gefunden.
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-line/60">
+              {people.map((person) => (
+                <li key={person.id} className="flex items-center gap-3 py-2.5">
+                  <Avatar name={person.name} url={person.avatarUrl} size={38} />
+                  <Link
+                    to={`/profil/${person.id}`}
+                    className="flex min-h-11 min-w-0 flex-1 items-center truncate text-sm font-medium text-ink underline-offset-4 hover:underline"
+                  >
+                    {person.name}
+                  </Link>
+                  {person.relation === "friend" ? (
+                    <Button variant="secondary" size="sm" disabled>
+                      <Check className="size-4" />
+                      Bereits befreundet
+                    </Button>
+                  ) : person.relation === "pending" ? (
+                    <Button variant="secondary" size="sm" disabled>
+                      <Check className="size-4" />
+                      Anfrage gesendet
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      loading={sendRequest.isPending && sendRequest.variables?.id === person.id}
+                      disabled={sendRequest.isPending}
+                      onClick={() => sendRequest.mutate(person)}
+                    >
+                      <UserPlus className="size-4" />
+                      Freund hinzufügen
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
 
       <Modal

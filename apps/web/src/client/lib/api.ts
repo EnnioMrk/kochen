@@ -140,6 +140,7 @@ export const qk = {
   friendsOverview: ["friends-overview"] as const,
   friendSuggestions: ["friend-suggestions"] as const,
   friendRequests: ["friend-requests"] as const,
+  peopleSearch: (q: string) => ["people-search", q] as const,
   profile: (id: string) => ["profile", id] as const,
   notifications: ["notifications"] as const,
   limits: ["limits"] as const,

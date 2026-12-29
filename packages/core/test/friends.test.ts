@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { rankFriendSuggestions, type SuggestionEdge } from "../src/friends";
+import {
+  escapeLikePattern,
+  personRelation,
+  personSearchPattern,
+  rankFriendSuggestions,
+  type SuggestionEdge,
+} from "../src/friends";
 
 const at = (day: number) => new Date(2026, 0, day);
 
@@ -64,5 +70,26 @@ describe("rankFriendSuggestions", () => {
       { excludeIds: ["friend", "me"] },
     );
     expect(ranked).toEqual([]);
+  });
+});
+
+describe("personRelation", () => {
+  it("maps accepted, pending, denied and a missing row", () => {
+    expect(personRelation({ status: "accepted" })).toBe("friend");
+    expect(personRelation({ status: "pending" })).toBe("pending");
+    expect(personRelation({ status: "denied" })).toBe("none");
+    expect(personRelation(null)).toBe("none");
+    expect(personRelation(undefined)).toBe("none");
+  });
+});
+
+describe("personSearchPattern", () => {
+  it("trims and wraps the query for a partial match", () => {
+    expect(personSearchPattern("  anna ")).toBe("%anna%");
+  });
+
+  it("escapes LIKE wildcards and backslashes", () => {
+    expect(escapeLikePattern("50%_a\\b")).toBe("50\\%\\_a\\\\b");
+    expect(personSearchPattern("a%b_c")).toBe("%a\\%b\\_c%");
   });
 });
