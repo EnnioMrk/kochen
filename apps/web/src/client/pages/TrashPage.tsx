@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api, qk } from "../lib/api";
+import { useMe } from "../lib/session";
 import { errorText, plural } from "../lib/utils";
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton, useToast } from "../components/ui";
 
@@ -18,6 +19,7 @@ function daysLeft(deletedAt: string, retentionDays: number): number {
 export function TrashPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const me = useMe();
 
   const list = useQuery({
     queryKey: qk.trash,
@@ -87,16 +89,22 @@ export function TrashPage() {
           <div className="space-y-3">
             {items.map((recipe) => {
               const left = recipe.deletedAt ? daysLeft(recipe.deletedAt, retentionDays) : 0;
+              const mine = me.data?.id === recipe.owner.id;
               return (
                 <Card key={recipe.id} className="flex flex-wrap items-center gap-3 p-4">
                   <div className="min-w-0 flex-1">
-                    <Link
-                      to={`/rezept/${recipe.id}`}
-                      className="block truncate text-lg text-ink underline-offset-4 hover:underline"
-                    >
-                      {recipe.title}
-                    </Link>
+                    {mine ? (
+                      <Link
+                        to={`/rezept/${recipe.id}`}
+                        className="block truncate text-lg text-ink underline-offset-4 hover:underline"
+                      >
+                        {recipe.title}
+                      </Link>
+                    ) : (
+                      <p className="block truncate text-lg text-ink">{recipe.title}</p>
+                    )}
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                      {!mine && <span>von {recipe.owner.name}</span>}
                       {recipe.deletedAt && (
                         <span>
                           Gelöscht am{" "}

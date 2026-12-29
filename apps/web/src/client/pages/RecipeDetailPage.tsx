@@ -416,6 +416,7 @@ export function RecipeDetailPage() {
   const gallery = photos.slice(1);
   const friends = recipe.variedByFriends ?? [];
   const isOwner = Boolean(me.data && me.data.id === recipe.owner.id);
+  const isAdmin = me.data?.role === "admin" || me.data?.role === "owner";
   const canRate = cookStatus?.state === "cooked";
   const ratingText = recipe.myRating
     ? `${decimal(recipe.myRating)} von 5`
@@ -914,18 +915,20 @@ export function RecipeDetailPage() {
             </Card>
           )}
 
-          {recipe.canEdit && (
+          {(recipe.canEdit || isAdmin) && (
             <Card className="space-y-2 p-4">
               <h2 className="text-base">Verwalten</h2>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full"
-                onClick={() => setConfirm("archive")}
-              >
-                <Archive className="size-4" />
-                Archivieren
-              </Button>
+              {recipe.canEdit && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => setConfirm("archive")}
+                >
+                  <Archive className="size-4" />
+                  Archivieren
+                </Button>
+              )}
               <Button
                 variant="danger"
                 size="sm"

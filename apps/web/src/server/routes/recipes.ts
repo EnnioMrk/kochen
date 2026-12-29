@@ -26,6 +26,7 @@ import {
   requireRecipeRow,
   requireVisible,
   sharedDetail,
+  accessForRecipe,
   toSummaries,
   type FlatRecipe,
 } from "../repo";
@@ -43,6 +44,11 @@ import { body, idParam, linkToken, query } from "../validate";
 import { bumpSearchCache } from "../search-cache";
 
 export const recipes = new Hono<AppEnv>();
+
+/** Admins and owners can manage any recipe. Other members manage their own. */
+function isAdminRole(role: string): boolean {
+  return role === "admin" || role === "owner";
+}
 
 /* A share link can be opened after the link session is gone. That one read
    skips the member guard and lets GET /:id resolve the token itself. Every
@@ -166,10 +172,15 @@ recipes.get("/trash", async (c) => {
   const user = c.get("user");
   void purgeExpiredRecipes().catch(() => undefined);
   const sql = db();
-  const rows = await sql.unsafe<FlatRecipe[]>(
-    `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is not null order by r.deleted_at desc`,
-    [user.id],
-  );
+  const rows = isAdminRole(user.role)
+    ? await sql.unsafe<FlatRecipe[]>(
+        `${RECIPE_SELECT} where r.deleted_at is not null order by r.deleted_at desc`,
+        [],
+      )
+    : await sql.unsafe<FlatRecipe[]>(
+        `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is not null order by r.deleted_at desc`,
+        [user.id],
+      );
   const summaries = await toSummaries(rows.map(mapFlat), user.id);
   return ok(c, { items: summaries, retentionDays: TRASH_RETENTION_DAYS });
 });
@@ -306,18 +317,19 @@ recipes.post("/:id/archive", async (c) => {
 recipes.post("/:id/restore", async (c) => {
   const user = c.get("user");
   const row = await requireRecipeRow(idParam(c));
-  if (row.ownerId !== user.id) throw forbidden();
+  if (row.ownerId !== user.id && !isAdminRole(user.role)) throw forbidden();
   const sql = db();
   await sql`update recipes set archived_at = null, deleted_at = null where id = ${row.id}`;
   bumpSearchCache();
   const fresh = await requireRecipeRow(row.id);
-  return ok(c, await detailFor(fresh, { view: true, comment: true, edit: true, share: true }, user.id));
+  const access = await accessForRecipe(user.id, fresh);
+  return ok(c, await detailFor(fresh, access, user.id));
 });
 
 recipes.delete("/:id", async (c) => {
   const user = c.get("user");
   const row = await requireRecipeRow(idParam(c));
-  if (row.ownerId !== user.id) throw forbidden();
+  if (row.ownerId !== user.id && !isAdminRole(user.role)) throw forbidden();
   const sql = db();
   // Soft delete. Variations stay readable and show the deleted original marker.
   // The recipe stays in the trash for TRASH_RETENTION_DAYS.
