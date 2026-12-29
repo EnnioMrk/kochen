@@ -52,6 +52,9 @@ const SettingsPage = lazy(() =>
 const AdminPage = lazy(() =>
   import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })),
 );
+const AdminPersonProfilePage = lazy(() =>
+  import("./pages/AdminPersonProfilePage").then((m) => ({ default: m.AdminPersonProfilePage })),
+);
 const TrashPage = lazy(() =>
   import("./pages/TrashPage").then((m) => ({ default: m.TrashPage })),
 );
@@ -144,6 +147,7 @@ export function App() {
                   <Route path="benachrichtigungen" element={<NotificationsPage />} />
                   <Route path="einstellungen" element={<SettingsPage />} />
                   <Route path="admin" element={<AdminPage />} />
+                  <Route path="admin/personen/:id" element={<AdminPersonProfilePage />} />
                   {/* The old name stays reachable, so a saved link still works. */}
                   <Route path="verwaltung" element={<Navigate to="/admin" replace />} />
                   <Route path="teilen" element={<ShareTargetPage />} />

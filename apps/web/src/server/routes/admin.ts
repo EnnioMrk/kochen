@@ -7,6 +7,8 @@ import {
   PlatformTestResult,
   type AdminPeoplePage,
   type AdminPerson,
+  type AdminPersonProfile,
+  type Profile,
 } from "@rezeptor/contracts";
 import { personSearchPattern, sealSecret, cookieSessionProblem } from "@rezeptor/core";
 import { db } from "@rezeptor/db";
@@ -14,6 +16,13 @@ import { forgetInviteGrant, requireUser } from "../auth";
 import { ACCESS_INVITE_ANNOUNCEMENT_KEY, announceAccessInvites } from "../announcement";
 import { forbidden, invalid, notFound, ok, ApiError } from "../errors";
 import { buildLogQuery, parseLogFilters, toLogEntry, type LogRow } from "../log-query";
+import {
+  RECIPE_SELECT,
+  mapFlat,
+  toSummaries,
+  type FlatRecipe,
+} from "../repo";
+import { publicUser } from "../serializers";
 import { body, idParam } from "../validate";
 import type { AppEnv } from "../types";
 
@@ -284,6 +293,94 @@ admin.get("/people", async (c) => {
     offset,
     nextOffset,
   } satisfies AdminPeoplePage);
+});
+
+/**
+ * One person for the admin view. Admins see the full profile even when the
+ * person hides the friend list or keeps recipes private. Members never reach
+ * this route, and their profile rule stays unchanged.
+ */
+admin.get("/people/:id", async (c) => {
+  const user = c.get("user");
+  requireAdmin(user.role);
+  const targetId = idParam(c);
+  const sql = db();
+  const users = await sql<
+    {
+      id: string;
+      name: string;
+      email: string | null;
+      role: AdminPerson["role"];
+      avatarUrl: string | null;
+      createdAt: Date;
+      deletedAt: Date | null;
+      friendListVisible: boolean;
+    }[]
+  >`
+    select id, name, email, role, avatar_url as "avatarUrl",
+           created_at as "createdAt", deleted_at as "deletedAt",
+           friend_list_visible as "friendListVisible"
+    from users
+    where id = ${targetId} and deleted_at is null
+  `;
+  const target = users[0];
+  if (!target) throw notFound();
+
+  // No visibility filter here: the admin view lists every recipe of the person.
+  const recipeRows = await sql.unsafe<FlatRecipe[]>(
+    `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
+       and r.parent_id is null
+     order by r.updated_at desc limit 100`,
+    [targetId],
+  );
+  const variationRows = await sql.unsafe<FlatRecipe[]>(
+    `${RECIPE_SELECT} where r.owner_id = $1 and r.deleted_at is null and r.archived_at is null
+       and r.parent_id is not null
+     order by r.updated_at desc limit 100`,
+    [targetId],
+  );
+
+  const friends = await sql<{ id: string; name: string; avatarUrl: string | null; deletedAt: Date | null }[]>`
+    select u.id, u.name, u.avatar_url as "avatarUrl", u.deleted_at as "deletedAt"
+    from friendships f
+    join users u on u.id = case when f.user_low = ${targetId} then f.user_high else f.user_low end
+    where f.status = 'accepted' and (f.user_low = ${targetId} or f.user_high = ${targetId})
+    order by u.name limit 200
+  `;
+
+  const low = user.id < targetId ? user.id : targetId;
+  const high = user.id < targetId ? targetId : user.id;
+  const relation = await sql<{ status: string }[]>`
+    select status from friendships
+    where user_low = ${low} and user_high = ${high} and status = 'accepted'
+  `;
+
+  const profile: Profile = {
+    user: publicUser({
+      id: target.id,
+      name: target.name,
+      avatarUrl: target.avatarUrl,
+      deletedAt: target.deletedAt,
+    }),
+    isFriend: relation.length > 0,
+    friendListVisible: target.friendListVisible,
+    friendRequest: null,
+    friends: friends.map((friend) => publicUser(friend)),
+    recipes: await toSummaries(recipeRows.map(mapFlat), user.id),
+    variations: await toSummaries(variationRows.map(mapFlat), user.id),
+  };
+
+  return ok(c, {
+    person: {
+      id: target.id,
+      name: target.name,
+      email: target.email,
+      role: target.role,
+      avatarUrl: target.avatarUrl,
+      createdAt: target.createdAt.toISOString(),
+    },
+    profile,
+  } satisfies AdminPersonProfile);
 });
 
 /* ---- access through an invite ------------------------------------------- */

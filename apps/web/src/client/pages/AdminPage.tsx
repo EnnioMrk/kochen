@@ -8,7 +8,8 @@ import type {
   PlatformTestStatus,
   Role,
 } from "@rezeptor/contracts";
-import { KeyRound, RefreshCw, ScrollText, Search, UserPlus, Users } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ChevronRight, KeyRound, RefreshCw, ScrollText, Search, UserPlus, Users } from "lucide-react";
 import { api, qk } from "../lib/api";
 import { useMe } from "../lib/session";
 import { cn, errorText, formatDate, formatDateTime } from "../lib/utils";
@@ -511,8 +512,17 @@ function roleTone(role: Role): "gold" | "sage" | "neutral" {
   return "neutral";
 }
 
-function PeoplePanel({ meId }: { meId: string | undefined }) {
-  const [search, setSearch] = useState("");
+function PeoplePanel({
+  meId,
+  search,
+  onSearchChange,
+  peopleHref,
+}: {
+  meId: string | undefined;
+  search: string;
+  onSearchChange: (value: string) => void;
+  peopleHref: string;
+}) {
   const query = useDebouncedValue(search.trim(), 250);
 
   const people = useInfiniteQuery({
@@ -541,7 +551,7 @@ function PeoplePanel({ meId }: { meId: string | undefined }) {
           <Input
             type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => onSearchChange(event.target.value)}
             placeholder="Suche nach Name oder E-Mail"
             className="pl-9"
           />
@@ -604,22 +614,29 @@ function PeoplePanel({ meId }: { meId: string | undefined }) {
         <Card className="p-4">
           <ul className="divide-y divide-line/60">
             {items.map((person) => (
-              <li key={person.id} className="flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0">
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 break-words text-sm font-medium text-ink">
-                      {person.name.trim() || "Ohne Namen"}
+              <li key={person.id} className="first:pt-0 last:pb-0">
+                <Link
+                  to={`/admin/personen/${person.id}`}
+                  state={{ from: peopleHref }}
+                  className="tap -mx-2 flex min-w-0 items-start gap-3 rounded-xl px-2 py-3 transition hover:bg-paper-2/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink/40"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 break-words text-sm font-medium text-ink">
+                        {person.name.trim() || "Ohne Namen"}
+                      </span>
+                      <Badge tone={roleTone(person.role)}>{ROLE_LABELS[person.role]}</Badge>
+                      {person.id === meId && <Badge tone="sage">Du</Badge>}
                     </span>
-                    <Badge tone={roleTone(person.role)}>{ROLE_LABELS[person.role]}</Badge>
-                    {person.id === meId && <Badge tone="sage">Du</Badge>}
+                    <span className="mt-0.5 block break-all text-xs text-ink-soft">
+                      {person.email ?? "ohne E-Mail"}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-ink-soft">
+                      Beigetreten am {formatDate(person.createdAt)}
+                    </span>
                   </span>
-                  <span className="mt-0.5 block break-all text-xs text-ink-soft">
-                    {person.email ?? "ohne E-Mail"}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-ink-soft">
-                    Beigetreten am {formatDate(person.createdAt)}
-                  </span>
-                </span>
+                  <ChevronRight className="mt-1 size-4 shrink-0 text-ink-soft" aria-hidden="true" />
+                </Link>
               </li>
             ))}
           </ul>
@@ -652,7 +669,28 @@ export function AdminPage() {
   const me = useMe();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<"zugaenge" | "personen" | "logs">("zugaenge");
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get("tab");
+  const tab: "zugaenge" | "personen" | "logs" =
+    rawTab === "personen" || rawTab === "logs" ? rawTab : "zugaenge";
+  const peopleSearch = params.get("q") ?? "";
+  const peopleHref = `/admin?tab=personen${peopleSearch ? `&q=${encodeURIComponent(peopleSearch)}` : ""}`;
+
+  function setTab(next: "zugaenge" | "personen" | "logs") {
+    const updated = new URLSearchParams(params);
+    if (next === "zugaenge") updated.delete("tab");
+    else updated.set("tab", next);
+    if (next !== "personen") updated.delete("q");
+    setParams(updated, { replace: true });
+  }
+
+  function setPeopleSearch(value: string) {
+    const updated = new URLSearchParams(params);
+    if (value) updated.set("q", value);
+    else updated.delete("q");
+    setParams(updated, { replace: true });
+  }
+
   const admin = me.data?.role === "admin" || me.data?.role === "owner";
   const credentials = useQuery({
     queryKey: qk.platformCredentials,
@@ -715,7 +753,12 @@ export function AdminPage() {
       {tab === "logs" ? (
         <LogsPanel />
       ) : tab === "personen" ? (
-        <PeoplePanel meId={me.data?.id} />
+        <PeoplePanel
+          meId={me.data?.id}
+          search={peopleSearch}
+          onSearchChange={setPeopleSearch}
+          peopleHref={peopleHref}
+        />
       ) : (
       <div className="space-y-4">
         <Card className="border-gold/40 bg-gold/5 p-4">
