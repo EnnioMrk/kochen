@@ -314,7 +314,8 @@ platform session but no `kochen` grant: the server writes the platform subject
 into `access_grants` and the next request passes `requireUser`. The client gate
 sees `/e/<code>`, redeems, and reloads into the app. An account that already
 has the platform grant does not spend a code. The platform admin does not see
-this grant, so the app admin lists and revokes it at `/admin`.
+this grant, so the app admin lists and revokes it at `/admin`. A member can
+make and read their own code and cannot revoke an invite or a grant.
 
 **Risk:** a code is a bearer capability. Treat it like a password: hash at
 rest, never log it, rate limit redeem. A revoked local grant disappears from

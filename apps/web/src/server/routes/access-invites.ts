@@ -14,7 +14,7 @@ import { invalid, notFound, ok, unauthenticated } from "../errors";
 import { rateLimit } from "../ai";
 import { INVITE_CODE_LENGTH, newInviteCode, normalizeInviteCode } from "../access-invite-code";
 import { sha256hex } from "../crypto";
-import { body, idParam } from "../validate";
+import { body } from "../validate";
 import { env } from "../env";
 
 /**
@@ -122,7 +122,7 @@ accessInviteOpen.post("/redeem", async (c) => {
   return ok(c, { granted: true }, 201);
 });
 
-/** Everything below needs a member: make, read and withdraw own codes. */
+/** Everything below needs a member: make and read own code. Only an admin revokes access. */
 export const accessInvites = new Hono<AppEnv>();
 
 accessInvites.get("/", requireUser, async (c) => {
@@ -186,20 +186,4 @@ accessInvites.post("/", requireUser, async (c) => {
     }
   }
   throw new Error("invite_code_failed");
-});
-
-accessInvites.delete("/:id", requireUser, async (c) => {
-  const user = c.get("user");
-  const sql = db();
-  const rows = await sql<{ id: string }[]>`
-    update access_invites
-    set revoked_at = now()
-    where id = ${idParam(c)}
-      and creator_id = ${user.id}
-      and used_at is null
-      and revoked_at is null
-    returning id
-  `;
-  if (!rows[0]) throw notFound();
-  return ok(c, { revoked: true });
 });

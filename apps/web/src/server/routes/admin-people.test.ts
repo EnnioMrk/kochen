@@ -9,14 +9,7 @@ import { Hono } from "hono";
 const state = vi.hoisted(() => ({
   user: { id: "22222222-2222-4222-8222-222222222222", role: "admin" },
   count: 0,
-  rows: [] as Array<{
-    id: string;
-    name: string;
-    email: string | null;
-    role: string;
-    avatarUrl: string | null;
-    createdAt: Date;
-  }>,
+  rows: [] as unknown[],
   calls: [] as Array<{ text: string; values: unknown[] }>,
 }));
 
@@ -54,6 +47,12 @@ app.route("/api/admin", admin);
 
 function get(query = "") {
   return app.fetch(new Request(`http://localhost/api/admin/people${query}`));
+}
+
+function revokeInvited(sub: string) {
+  return app.fetch(
+    new Request(`http://localhost/api/admin/invited-access/${encodeURIComponent(sub)}`, { method: "DELETE" }),
+  );
 }
 
 const person = (index: number) => ({
@@ -170,5 +169,34 @@ describe("GET /api/admin/people", () => {
     const body = await response.json();
     expect(body.data.limit).toBe(200);
     expect(body.data.offset).toBe(0);
+  });
+});
+
+describe("DELETE /api/admin/invited-access/:sub", () => {
+  const sub = "55555555-5555-4555-8555-555555555555";
+
+  it("lets an admin revoke an invited grant", async () => {
+    state.rows = [{ platformSub: sub }];
+    const response = await revokeInvited(sub);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, data: { revoked: true } });
+    const update = state.calls.find((call) => call.text.includes("update access_grants"));
+    expect(update).toBeDefined();
+    expect(update!.text).toContain("set revoked_at = now()");
+    expect(update!.values).toContain(sub);
+  });
+
+  it("lets an owner revoke an invited grant", async () => {
+    state.user = { id: "22222222-2222-4222-8222-222222222222", role: "owner" };
+    state.rows = [{ platformSub: sub }];
+    const response = await revokeInvited(sub);
+    expect(response.status).toBe(200);
+  });
+
+  it("refuses a member and runs no query", async () => {
+    state.user = { id: "22222222-2222-4222-8222-222222222222", role: "member" };
+    const response = await revokeInvited(sub);
+    expect(response.status).toBe(403);
+    expect(state.calls).toHaveLength(0);
   });
 });

@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   },
   reserved: true,
   grants: 0,
+  calls: [] as string[],
 }));
 
 vi.mock("../auth", () => ({
@@ -43,6 +44,7 @@ vi.mock("@rezeptor/db", () => {
   const sql = Object.assign(
     (strings: TemplateStringsArray) => {
       const text = strings.join(" ").replace(/\s+/g, " ");
+      state.calls.push(text);
       if (text.includes("from access_invites i")) {
         return Promise.resolve(state.invite ? [state.invite] : []);
       }
@@ -66,12 +68,13 @@ vi.mock("@rezeptor/db", () => {
   return { db: () => sql };
 });
 
-const { accessInviteOpen } = await import("./access-invites");
+const { accessInviteOpen, accessInvites } = await import("./access-invites");
 const { errorResponse } = await import("../errors");
 
 const app = new Hono();
 app.onError((error, c) => errorResponse(error, c));
 app.route("/api/access-invites", accessInviteOpen);
+app.route("/api/access-invites", accessInvites);
 
 function redeem(body: unknown, token = "a-token") {
   return app.fetch(
@@ -108,6 +111,7 @@ beforeEach(() => {
   state.invite = { ...invite };
   state.reserved = true;
   state.grants = 0;
+  state.calls = [];
 });
 
 describe("POST /api/access-invites/redeem", () => {
@@ -161,5 +165,15 @@ describe("POST /api/access-invites/redeem", () => {
     const response = await redeem({ code: "ABCD-2345" });
     expect(response.status).toBe(404);
     expect(state.grants).toBe(0);
+  });
+});
+
+describe("DELETE /api/access-invites/:id", () => {
+  it("is gone, so a member cannot revoke an invite", async () => {
+    const response = await app.fetch(
+      new Request(`http://localhost/api/access-invites/${invite.id}`, { method: "DELETE" }),
+    );
+    expect(response.status).toBe(404);
+    expect(state.calls).toHaveLength(0);
   });
 });

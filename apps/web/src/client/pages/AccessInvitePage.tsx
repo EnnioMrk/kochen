@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Link2, QrCode, RefreshCw, Trash2, UserPlus } from "lucide-react";
+import { Copy, Link2, QrCode, RefreshCw, UserPlus } from "lucide-react";
 import { ApiError, api, qk } from "../lib/api";
 import { cssVar } from "../lib/theme";
 import { formatDate } from "../lib/utils";
@@ -30,7 +30,6 @@ export function AccessInvitePage() {
   const queryClient = useQueryClient();
   const [qr, setQr] = useState<string | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   const inviteQuery = useQuery({
     queryKey: qk.accessInvite,
@@ -41,19 +40,7 @@ export function AccessInvitePage() {
     mutationFn: () => api<Invite>("/api/access-invites", { method: "POST" }),
     onSuccess: (data) => {
       toast.push("Einladung erstellt.", "success");
-      setConfirmRevoke(false);
       queryClient.setQueryData(qk.accessInvite, data);
-      void queryClient.invalidateQueries({ queryKey: qk.accessInvite });
-    },
-    onError: (error) => toast.push(inviteError(error), "error"),
-  });
-
-  const revoke = useMutation({
-    mutationFn: (id: string) => api(`/api/access-invites/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      toast.push("Einladung zurückgezogen.", "info");
-      setConfirmRevoke(false);
-      queryClient.setQueryData(qk.accessInvite, null);
       void queryClient.invalidateQueries({ queryKey: qk.accessInvite });
     },
     onError: (error) => toast.push(inviteError(error), "error"),
@@ -118,7 +105,7 @@ export function AccessInvitePage() {
               <h2 className="text-lg">Neue Person einladen</h2>
               <p className="mt-1 text-sm leading-relaxed text-ink-soft">
                 Wer den Link öffnet und sich mit einem ennio.vip-Konto anmeldet, ist sofort dabei. Der Code gilt sieben
-                Tage und nur einmal. Du kannst ihn jederzeit zurückziehen. Ein neuer Code ersetzt den alten.
+                Tage und nur einmal. Ein neuer Code ersetzt den alten.
               </p>
             </div>
           </div>
@@ -202,26 +189,6 @@ export function AccessInvitePage() {
                       <RefreshCw className="size-4" />
                       Neuen Code erstellen
                     </Button>
-                    {confirmRevoke ? (
-                      <>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          loading={revoke.isPending}
-                          onClick={() => revoke.mutate(invite.id)}
-                        >
-                          Wirklich zurückziehen
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setConfirmRevoke(false)}>
-                          Abbrechen
-                        </Button>
-                      </>
-                    ) : (
-                      <Button variant="ghost" size="sm" onClick={() => setConfirmRevoke(true)}>
-                        <Trash2 className="size-4" />
-                        Zurückziehen
-                      </Button>
-                    )}
                   </div>
                 </div>
               </div>
@@ -240,8 +207,8 @@ export function AccessInvitePage() {
             <li>Der Zugang ist sofort offen. Ein Code gilt für genau eine Person.</li>
           </ol>
           <p className="mt-3 text-xs leading-relaxed text-ink-soft">
-            Behandle den Code wie ein Passwort. Wer ihn hat, kommt hinein. Wenn ein Code verloren geht, zieh ihn zurück
-            und erstelle einen neuen.
+            Behandle den Code wie ein Passwort. Wer ihn hat, kommt hinein. Wenn ein Code verloren geht, erstelle einen
+            neuen. Der alte wird dann ungültig.
           </p>
         </Card>
       </div>
